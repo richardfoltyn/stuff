@@ -34,14 +34,10 @@ fn resolved_path(path: &Path) -> io::Result<PathBuf> {
 fn aliases_input<'a>(file: &fs::File, inputs: impl Iterator<Item = &'a Path>) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
     let report = file.metadata()?;
-    // Explicit paths and symlinks were compared by canonical name. Only a
-    // multiply linked file can also occur under a different directory entry.
-    if report.nlink() > 1 {
-        for input in inputs {
-            let metadata = input.metadata()?;
-            if metadata.dev() == report.dev() && metadata.ino() == report.ino() {
-                return Ok(true);
-            }
+    for input in inputs {
+        let metadata = input.metadata()?;
+        if metadata.dev() == report.dev() && metadata.ino() == report.ino() {
+            return Ok(true);
         }
     }
     Ok(false)
@@ -58,6 +54,29 @@ fn aliases_input<'a>(file: &fs::File, inputs: impl Iterator<Item = &'a Path>) ->
     Ok(false)
 }
 
+fn report_inputs(path: &Path, inputs: &[&Path]) -> Result<Vec<PathBuf>> {
+    let target = resolved_path(path)?;
+    let source = matches!(
+        target.extension().and_then(|ext| ext.to_str()),
+        Some("do" | "ado")
+    );
+    let conflict = || format!("Output file would overwrite an input: {}", path.display());
+    let mut explicit = Vec::new();
+    for input in inputs {
+        let input = resolved_path(input)
+            .or_else(|_| std::path::absolute(input).map(|p| normalize_path(&p)))?;
+        ensure!(
+            target != input && !((source || !input.exists()) && target.starts_with(&input)),
+            "{}",
+            conflict()
+        );
+        if input.is_file() {
+            explicit.push(input);
+        }
+    }
+    Ok(explicit)
+}
+
 /// Open without truncating. Check the actual file handle before running any
 /// source edits, including when a differently named report is a hard link.
 pub(crate) fn open_report<'a>(
@@ -66,28 +85,18 @@ pub(crate) fn open_report<'a>(
     files: &[ResolvedFile],
     stdin: bool,
 ) -> Result<fs::File> {
-    let target = resolved_path(path)?;
-    let source = matches!(
-        target.extension().and_then(|ext| ext.to_str()),
-        Some("do" | "ado")
-    );
-    let conflict = || format!("Output file would overwrite an input: {}", path.display());
-    let mut explicit = Vec::new();
-    for input in inputs.filter(|p| *p != Path::new("-")) {
-        let input = resolved_path(input)
-            .or_else(|_| std::path::absolute(input).map(|p| normalize_path(&p)))?;
-        ensure!(
-            target != input && !(source && target.starts_with(&input)),
-            "{}",
-            conflict()
-        );
-        if input.is_file() {
-            explicit.push(input);
-        }
-    }
-    if let Some(parent) = path.parent() {
+    let inputs: Vec<_> = inputs.filter(|p| *p != Path::new("-")).collect();
+    if let Some(parent) = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty() && !p.is_dir())
+    {
+        // Avoid creating a missing input as a parent. Then resolve again, as
+        // a missing component before `..` may have hidden a symlink.
+        report_inputs(path, &inputs)?;
         fs::create_dir_all(parent)?;
     }
+    let explicit = report_inputs(path, &inputs)?;
+    let conflict = || format!("Output file would overwrite an input: {}", path.display());
     let file = OpenOptions::new()
         .write(true)
         .create(true)
@@ -99,11 +108,10 @@ pub(crate) fn open_report<'a>(
             let report = same_file::Handle::from_file(file.try_clone()?)?;
             ensure!(report != same_file::Handle::stdin()?, "{}", conflict());
         }
-        let nested = files
+        let inputs = explicit
             .iter()
-            .filter(|file| !file.is_root())
-            .map(ResolvedFile::target);
-        let inputs = explicit.iter().map(PathBuf::as_path).chain(nested);
+            .map(PathBuf::as_path)
+            .chain(files.iter().map(ResolvedFile::target));
         ensure!(!aliases_input(&file, inputs)?, "{}", conflict());
     }
     Ok(file)

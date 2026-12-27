@@ -6,7 +6,7 @@ use crate::{
 };
 use ruff_formatter::{FormatRefWithRule, prelude::*};
 use ruff_text_size::{Ranged, TextRange};
-use stuff_stata_ast::{Stmt, Suite};
+use stuff_stata_ast::{ProtectedKind, Stmt, Suite};
 use stuff_stata_stdlib::builtins;
 
 pub(crate) struct FormatSuite(pub(crate) TextRange);
@@ -25,6 +25,15 @@ impl FormatRule<Suite, StataFormatContext<'_>> for FormatSuite {
                         && matches!(statements.get(i+1), Some(Stmt::Program(_)))));
             leading(stmt.start(), blank, Position::Next, f)?;
             FormatStmt.fmt_fields(stmt, f)?;
+        }
+        // The last input row can end at EOF. Even an added terminal newline
+        // would change the bytes in the protected range in that case.
+        if statements
+            .last()
+            .and_then(super::protected)
+            .is_some_and(|p| p.kind == ProtectedKind::Input && p.end.is_none())
+        {
+            return Ok(());
         }
         leading(
             self.0.end(),

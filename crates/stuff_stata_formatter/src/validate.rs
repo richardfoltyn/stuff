@@ -183,6 +183,11 @@ mod tests {
         ));
         for (input, invalid) in [
             ("generate x = 1 + 2", "generate x = 1 - 2"),
+            (
+                "egen z = rowtotal(x* other)",
+                "egen z = rowtotal(x * other)",
+            ),
+            ("egen z = std(y+1)", "egen z = std(y + 1)"),
             ("sum x", "summarize x"),
             ("*note", "// note"),
             ("*! version", "    *! version"),

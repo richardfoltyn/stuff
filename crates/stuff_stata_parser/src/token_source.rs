@@ -119,8 +119,8 @@ impl<'src> TokenSource<'src> {
         Some(language)
     }
 
-    pub(crate) fn protected(&mut self, kind: ProtectedKind) -> (Token, bool) {
-        let (token, found) = self.lexer.protected(kind);
+    pub(crate) fn protected(&mut self, kind: ProtectedKind, braced: bool) -> (Token, bool) {
+        let (token, found) = self.lexer.protected(kind, braced);
         if !token.range().is_empty() {
             self.tokens.push(token);
         }

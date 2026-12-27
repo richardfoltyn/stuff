@@ -22,8 +22,9 @@ pub(crate) struct Parser<'src> {
     errors: Vec<ParseError>,
     statement: Vec<Token>,
     boundary: Token,
-    // Only expose option spans for a user command after seeing its syntax.
-    programs: std::collections::HashSet<&'src str>,
+    // This is only a parsing hint. The semantic model decides whether a
+    // declaration is live and a particular call can use its option names.
+    option_syntax: std::collections::HashSet<&'src str>,
 }
 
 fn span(tokens: &[Token]) -> TextRange {
@@ -37,7 +38,7 @@ impl<'src> Parser<'src> {
             tokens: TokenSource::from_source(source, options.mode, TextSize::default()),
             errors: Vec::new(),
             statement: Vec::new(),
-            programs: std::collections::HashSet::new(),
+            option_syntax: std::collections::HashSet::new(),
             boundary: Token::new(TokenKind::EndOfFile, TextRange::default()),
         }
     }

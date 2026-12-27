@@ -17,6 +17,17 @@ use stuff_stata_stdlib::builtins;
 
 struct FormatStmt;
 
+fn protected(mut stmt: &Stmt) -> Option<&stuff_stata_ast::StmtProtected> {
+    while let Stmt::If(branch) = stmt {
+        stmt = &branch.body;
+    }
+    if let Stmt::Protected(node) = stmt {
+        Some(node)
+    } else {
+        None
+    }
+}
+
 impl FormatNodeRule<Stmt> for FormatStmt {
     fn fmt_fields(&self, node: &Stmt, f: &mut StataFormatter) -> FormatResult<()> {
         match node {
@@ -26,7 +37,7 @@ impl FormatNodeRule<Stmt> for FormatStmt {
                 f.context_mut().delimiter = directive.delimiter;
                 piece(node.range(), Separator::Keep, f)
             }
-            Stmt::Protected(_) => piece(node.range(), Separator::Keep, f),
+            _ if protected(node).is_some() => piece(node.range(), Separator::Keep, f),
             _ => logical_line(node.range(), format_with(|f| simple(node, f)), f),
         }
     }
@@ -106,7 +117,10 @@ fn logical_line<'a>(
         });
     if context.comments.suppressed(range.start())
         || noqa
-        || context.last_read.is_some_and(|last| range.start() < last)
+        || context
+            .reads
+            .last_cmdline_read()
+            .is_some_and(|last| range.start() < last)
     {
         return piece(range, Separator::Keep, f);
     }

@@ -69,6 +69,10 @@ reg y x [pw=w], nocons
             "local text = e( ///\n    cmdline)",
             "display \"`e(cmdline)'\"",
             "local text `r(cmdline)'",
+            "local field cmdline\nassert strpos(e(`field'), \"[pw=\") > 0",
+            "display \"`e(`field')'\"",
+            "local text `r(`field')'",
+            "display e(${field})",
         ] {
             let source = format!("regress y x [pw=w]\n{read}\n");
             let fix = |mode| lint_fix(path, Noqa::Enabled, mode, &settings, &source).unwrap();
@@ -94,6 +98,9 @@ reg y x [pw=w], nocons
 display e(cmdline)
 regress y x [pw=w] // e(cmdline)
 display "e(cmdline)"
+display "e(`field')"
+display "`e(wexp)'"
+display e(other`field')
 "#;
         let fixed = lint_fix(
             Path::new("-"),
@@ -294,6 +301,57 @@ sum reg [aw=w], d
         .unwrap();
         assert_eq!(result.transformed, source);
         assert_eq!(result.result.diagnostics.len(), 3);
+    }
+
+    #[test]
+    fn local_options_require_a_live_unconditional_declaration() {
+        let definition = "program define tabstat\nsyntax varlist [, Summary(string)]\nend\n";
+        let call = "tabstat mpg, s(mean)\n";
+        let full = "tabstat mpg, summary(mean)\n";
+        let settings = LinterSettings::for_rule(Rule::AbbreviatedOption);
+        let fixed = |source: &str| {
+            lint_fix(
+                Path::new("-"),
+                Noqa::Enabled,
+                UnsafeFixes::Enabled,
+                &settings,
+                source,
+            )
+            .unwrap()
+            .transformed
+            .into_owned()
+        };
+        for invalidation in [
+            "clear programs",
+            "clear all",
+            "program drop tabstat",
+            "cap prog drop _all",
+            "cl/*split*/ear programs",
+            "pr/*split*/ogram drop tabstat",
+            "program drop `which'",
+            "if 1 clear programs",
+            "if 0 {\nprogram drop tabstat\n}",
+        ] {
+            let source = format!(
+                "{call}capture program drop tabstat\n{definition}{call}{invalidation}\n{call}"
+            );
+            assert_eq!(
+                fixed(&source),
+                format!(
+                    "{call}capture program drop tabstat\n{definition}{full}{invalidation}\n{call}"
+                )
+            );
+        }
+        for source in [
+            format!("if 0 {{\n{definition}}}\n{call}"),
+            format!("capture {definition}{call}"),
+            format!("if 1 {definition}{call}"),
+            format!("{definition}program define wrapper\n{call}end\nclear programs\nwrapper\n"),
+        ] {
+            assert_eq!(fixed(&source), source);
+        }
+        let unaffected = format!("{definition}clear\nprogram drop other\n{call}");
+        assert_eq!(fixed(&unaffected), unaffected.replace(call, full));
     }
 
     #[test]

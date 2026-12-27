@@ -2,7 +2,7 @@ use super::{Parser, span};
 use crate::ParseErrorType;
 use ruff_text_size::{Ranged, TextRange};
 use stuff_stata_ast::{
-    InRange, OptionArgument, Plot, Prefix, Stmt, StmtCommand, Weight,
+    Expr, ExprOpaque, InRange, OptionArgument, Plot, Prefix, Stmt, StmtCommand, Weight,
     token::{Token, TokenKind as K},
 };
 use stuff_stata_stdlib::builtins;
@@ -204,7 +204,7 @@ impl Parser<'_> {
             || name == "assert"
             || has_options(name)
             || takes_raw_arguments(name)
-            || self.programs.contains(spelling) && args.iter().any(|t| t.kind() == K::Comma);
+            || self.option_syntax.contains(spelling) && args.iter().any(|t| t.kind() == K::Comma);
         if !known {
             command.opaque.push(span(tokens));
             return Stmt::Command(Box::new(command));
@@ -392,6 +392,13 @@ impl Parser<'_> {
         }
         match self.text(marker) {
             "if" => command.qualifier = self.parse_expression(tokens),
+            // egen functions can take varlists (x* is a wildcard), and
+            // others derive permanent variable labels from the literal RHS.
+            "=" if &self.source[command.name] == "egen" => {
+                command.assignment = Some(Expr::Opaque(ExprOpaque {
+                    range: span(tokens),
+                }));
+            }
             "=" => command.assignment = self.parse_expression(tokens),
             "using" => command.using = Some(span(tokens)),
             "in" => {

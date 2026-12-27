@@ -1,4 +1,4 @@
-15840 bytes, 338 statements, 79 comments, 45 continuations, 112 opaque ranges
+15840 bytes, 338 statements, 79 comments, 45 continuations, 115 opaque ranges
 Input 3308..3668 block
 Mata 5912..5948 inline
 Mata 5950..5987 inline
@@ -46,6 +46,9 @@ Mata 5950..5987 inline
 4221..4255 sjlog
 4303..4323 sjlog
 4777..4797 cross
+4939..4950 total(size)
+5057..5075 total(trip_getoff)
+5265..5283 total(trip_getoff)
 6285..6319 sjlog
 6349..6406 table
 6408..6466 table

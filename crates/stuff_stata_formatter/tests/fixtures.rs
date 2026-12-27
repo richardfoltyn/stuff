@@ -79,6 +79,21 @@ end"#;
 }
 
 #[test]
+fn egen_preserves_varlists_and_derived_labels() {
+    let options = StataFormatOptions::default();
+    for rhs in ["rowtotal(x* other)", "std(y+1)", "rank(y+1)"] {
+        let input = format!("egen z={rhs} if x>0\ngenerate w=x*y\n");
+        let expected = format!("egen z = {rhs} if x > 0\ngenerate w = x * y\n");
+        assert_format(&input, &expected, &options);
+    }
+    assert_format(
+        "egen z=rowtotal(x* ///\n    other) if x>0\n",
+        "egen z = rowtotal(x* ///\n    other) ///\n    if x > 0\n",
+        &options,
+    );
+}
+
+#[test]
 fn empty_suites_and_delimiters() {
     let source = "#delimit ;\nif 1 {; display 1;\n  display 2; };\n#delimit cr\nif 1 {\n // x\n }";
     let expected =
@@ -207,6 +222,21 @@ fn endings_and_suppressed_bytes() {
 }
 
 #[test]
+fn skip_follows_multiline_block_trivia() {
+    let options = StataFormatOptions::default();
+    for gap in [" /*abc\n*/ ", " /*a /*b*/\r\n*/ /*c*/ "] {
+        let source = format!("generate text = `left' + a+b + `right'{gap}// fmt: skip\ngen x=1\n");
+        assert_format(&source, &source.replace("gen x=1", "gen x = 1"), &options);
+    }
+    let detached = "gen x=1\n/*abc\n*/  // fmt: skip\n";
+    assert_format(
+        detached,
+        &detached.replace("gen x=1", "gen x = 1"),
+        &options,
+    );
+}
+
+#[test]
 fn skip_on_terminator_protects_the_whole_statement() {
     let short = "#d ;\ngen x=1\n    ; // fmt: skip\n#d cr\n";
     let long = "#d ;\nregress price mpg weight headroom trunk length turn displacement, level(95)    vce(robust)\n    ; // fmt: skip\n#d cr\n";
@@ -240,6 +270,10 @@ fn command_text_and_local_calls() {
     let options = StataFormatOptions::default();
     for input in [
         "regress y   x [pw = z],   level(95)\nassert e(cmdline) != \"\"\n",
+        "quietly regress y [aw=1+y]\ndisplay \"`e(wexp)'\"\n",
+        "quietly regress y [aw = 1+y]\ndisplay e(w/* split */exp)\n",
+        "quietly regress price mpg [pw = weight]\nlocal field cmdline\nassert strpos(e(`field'), \"[pw=\") > 0\n",
+        "quietly regress price mpg [pw = weight]\ndisplay \"`e(`field')'\"\n",
         "program define p\n    display r(cmd/* join */line)\nend\nsum x   y, meanonly\np\n",
         "program define reg\n    display \"`0'\"\nend\nreg y   x [pw = z],   level(95)\n",
         "program define `name'\n    display \"`0'\"\nend\nreg y   x [pw = z],   level(95)\n",

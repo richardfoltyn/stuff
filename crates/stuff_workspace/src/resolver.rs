@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 use ignore::{WalkBuilder, WalkState};
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -78,16 +78,18 @@ pub fn resolve_root_settings(
     origin: ConfigurationOrigin,
 ) -> Result<Project> {
     let cwd = std::env::current_dir()?;
-    let path = cwd.join(path);
+    let path = normalize_path(&cwd.join(path));
     let mut next = Some(path.clone());
     let mut seen = HashSet::new();
     let mut configuration = Configuration::default();
     while let Some(file) = next {
-        let file = file
+        // A linked config inherits the directory of its lexical name. Use
+        // the canonical identity only to detect cycles through other links.
+        let identity = file
             .canonicalize()
             .with_context(|| format!("Failed to load configuration {}", file.display()))?;
         ensure!(
-            seen.insert(file.clone()),
+            seen.insert(identity),
             "Circular configuration detected at {}",
             file.display()
         );
@@ -97,7 +99,10 @@ pub fn resolve_root_settings(
             ConfigurationOrigin::Ancestor => parent,
         };
         let layer = Configuration::from_options(load_options(&file)?, root)?;
-        next = layer.extend.as_ref().map(|extend| parent.join(extend));
+        next = layer
+            .extend
+            .as_ref()
+            .map(|extend| normalize_path(&parent.join(extend)));
         configuration = configuration.combine(layer);
     }
     let root = match origin {
@@ -132,8 +137,15 @@ impl<'a> Resolver<'a> {
 
     #[must_use]
     pub fn resolve_with_path(&self, path: &Path) -> &Project {
+        let invocation = self.root.project.config_path().and_then(Path::parent);
         path.ancestors()
-            .find_map(|dir| self.projects.get(dir))
+            .find_map(|dir| {
+                if Some(dir) == invocation {
+                    Some(&self.root.project)
+                } else {
+                    self.projects.get(dir)
+                }
+            })
             .unwrap_or(&self.root.project)
     }
 
@@ -143,9 +155,13 @@ impl<'a> Resolver<'a> {
         path: &Path,
         transformer: &dyn ConfigurationTransformer,
         errors: &mut BTreeMap<PathBuf, String>,
+        excluded: &mut HashSet<PathBuf>,
     ) -> Result<Option<PathBuf>> {
         self.discover(path, true, transformer)?;
         if !project_file_at_path(path, self) {
+            if let Ok(target) = input.canonicalize() {
+                excluded.insert(target);
+            }
             return Ok(None);
         }
         let target = match input.canonicalize() {
@@ -158,6 +174,7 @@ impl<'a> Resolver<'a> {
         if path != target {
             self.discover(&target, true, transformer)?;
             if is_excluded(&target, &self.resolve(&target).file_resolver) {
+                excluded.insert(target);
                 return Ok(None);
             }
         }
@@ -202,29 +219,29 @@ pub enum ResolvedFile {
         path: PathBuf,
         target: PathBuf,
         root: bool,
+        additional: Vec<(PathBuf, bool)>,
     },
 }
 
 impl ResolvedFile {
-    fn nested(target: &Path, alias: Option<PathBuf>) -> Self {
-        match alias {
-            Some(path) => Self::Alias {
-                path,
-                target: target.to_owned(),
-                root: false,
-            },
-            None => Self::Nested(target.to_owned()),
-        }
-    }
-
-    fn explicit(path: PathBuf, target: PathBuf) -> Self {
-        if path == target {
-            Self::Root(path)
+    fn from_candidates(target: PathBuf, paths: BTreeMap<PathBuf, bool>) -> Self {
+        // Prefer explicitly named files, then lexical order. This selects
+        // a diagnostic path, never a winner among conflicting permissions.
+        let mut paths: Vec<_> = paths.into_iter().collect();
+        paths.sort_by_key(|(_, root)| !root);
+        let (path, root) = paths.remove(0);
+        if path == target && paths.is_empty() {
+            if root {
+                Self::Root(path)
+            } else {
+                Self::Nested(path)
+            }
         } else {
             Self::Alias {
                 path,
                 target,
-                root: true,
+                root,
+                additional: paths,
             }
         }
     }
@@ -265,7 +282,20 @@ impl ResolvedFile {
         if self.excluded(settings, patterns(settings)) {
             return true;
         }
-        if let Self::Alias { target, .. } = self {
+        if let Self::Alias {
+            target, additional, ..
+        } = self
+        {
+            for (path, root) in additional {
+                let settings = resolver.resolve(path);
+                if (!root || settings.file_resolver.force_exclude)
+                    && patterns(settings)
+                        .iter()
+                        .any(|pattern| pattern.is_match(path))
+                {
+                    return true;
+                }
+            }
             let settings = resolver.resolve(target);
             return patterns(settings)
                 .iter()
@@ -278,16 +308,21 @@ impl ResolvedFile {
     #[must_use]
     pub fn linter_settings<'a>(&self, resolver: &'a Resolver) -> Cow<'a, LinterSettings> {
         let settings = &resolver.resolve(self.path()).linter;
-        let Self::Alias { target, .. } = self else {
+        let Self::Alias {
+            target, additional, ..
+        } = self
+        else {
             return Cow::Borrowed(settings);
         };
-        let target_rules = resolver.resolve(target).linter.rules_for_path(target);
         let mut settings = settings.clone();
-        for &rule in Rule::ALL {
-            if !target_rules.enabled(rule) {
-                settings.rules.disable(rule);
-            } else if settings.rules.enabled(rule) && !target_rules.should_fix(rule) {
-                settings.rules.enable(rule, false);
+        for path in std::iter::once(target).chain(additional.iter().map(|(path, _)| path)) {
+            let rules = resolver.resolve(path).linter.rules_for_path(path);
+            for &rule in Rule::ALL {
+                if !rules.enabled(rule) {
+                    settings.rules.disable(rule);
+                } else if settings.rules.enabled(rule) && !rules.should_fix(rule) {
+                    settings.rules.enable(rule, false);
+                }
             }
         }
         Cow::Owned(settings)
@@ -307,18 +342,69 @@ fn is_excluded(path: &Path, settings: &crate::settings::FileResolverSettings) ->
         .any(|candidate| settings.is_excluded(candidate))
 }
 
-/// Directory traversal uses real roots. Recover the requested name for children
-/// of explicitly supplied links, without canonicalizing each directory entry.
-fn directory_alias(
-    aliases: &BTreeMap<PathBuf, PathBuf>,
-    path: &Path,
-    depth: usize,
-) -> Option<PathBuf> {
-    if aliases.is_empty() {
-        return None;
+type Directories = BTreeMap<PathBuf, BTreeSet<PathBuf>>;
+type Candidates = BTreeMap<PathBuf, BTreeMap<PathBuf, bool>>;
+
+/// A real directory may be reached both through an ancestor and through
+/// several named links. Apply all those names even on the first visit so
+/// skipping an excluded subtree through one name can't expose it through another.
+fn visit_entry(
+    entry: &ignore::DirEntry,
+    aliases: &Directories,
+    excluded: &HashSet<PathBuf>,
+    resolver: &mut Resolver,
+    files: &mut Candidates,
+    transformer: &dyn ConfigurationTransformer,
+) -> Result<WalkState> {
+    let path = entry.path();
+    if excluded.contains(path) {
+        return Ok(WalkState::Skip);
     }
-    let root = path.ancestors().nth(depth)?;
-    Some(aliases.get(root)?.join(path.strip_prefix(root).ok()?))
+    let mut names = Vec::new();
+    let mut direct = true;
+    if !aliases.is_empty() {
+        for (depth, root) in path.ancestors().enumerate() {
+            if let Some(paths) = aliases.get(root) {
+                if depth == entry.depth() {
+                    direct = paths.contains(root);
+                }
+                let relative = path.strip_prefix(root)?;
+                names.extend(
+                    paths
+                        .iter()
+                        .filter(|p| *p != root)
+                        .map(|p| p.join(relative)),
+                );
+            }
+        }
+    }
+    if entry.depth() > 0
+        && std::iter::once(path)
+            .chain(names.iter().map(PathBuf::as_path))
+            .any(|name| resolver.resolve(name).file_resolver.is_excluded(name))
+    {
+        return Ok(WalkState::Skip);
+    }
+    if entry.file_type().is_some_and(|ty| ty.is_dir()) {
+        resolver.discover(path, false, transformer)?;
+        for name in names {
+            resolver.discover(&name, false, transformer)?;
+        }
+    } else if entry.file_type().is_some_and(|ty| ty.is_file())
+        && matches!(
+            path.extension().and_then(|ext| ext.to_str()),
+            Some("do" | "ado")
+        )
+    {
+        let paths = files.entry(path.to_owned()).or_default();
+        if direct {
+            paths.entry(path.to_owned()).or_insert(false);
+        }
+        for name in names {
+            paths.entry(name).or_insert(false);
+        }
+    }
+    Ok(WalkState::Continue)
 }
 
 /// Keep path-specific errors alongside usable inputs. Invalid configuration
@@ -362,21 +448,22 @@ pub fn project_files_in_path<'a>(
     transformer: &(dyn ConfigurationTransformer + Sync),
 ) -> Result<ProjectFiles<'a>> {
     let mut resolver = Resolver::new(root);
-    let mut files = BTreeMap::new();
-    let mut directories = BTreeMap::new();
+    let mut files = Candidates::new();
+    let mut directories = Directories::new();
+    let mut excluded = HashSet::new();
     let mut errors = BTreeMap::new();
     let cwd = std::env::current_dir()?;
     for input in paths {
         let path = normalize_path(&cwd.join(input));
-        let Some(target) = resolver.explicit_target(input, &path, transformer, &mut errors)? else {
+        let Some(target) =
+            resolver.explicit_target(input, &path, transformer, &mut errors, &mut excluded)?
+        else {
             continue;
         };
         if target.is_dir() {
-            directories.entry(target).or_insert(path);
+            directories.entry(target).or_default().insert(path);
         } else {
-            files
-                .entry(target.clone())
-                .or_insert_with(|| ResolvedFile::explicit(path, target));
+            files.entry(target).or_default().insert(path, true);
         }
     }
     let mut roots = directories.keys();
@@ -385,7 +472,7 @@ pub fn project_files_in_path<'a>(
         for dir in roots {
             builder.add(dir);
         }
-        directories.retain(|target, path| target != path);
+        directories.retain(|target, paths| paths.len() > 1 || !paths.contains(target));
         builder
             .standard_filters(root.project.settings.file_resolver.respect_gitignore)
             .hidden(false);
@@ -409,33 +496,14 @@ pub fn project_files_in_path<'a>(
                             return Err(err.into());
                         }
                     };
-                    let path = entry.path();
-                    let alias = directory_alias(&directories, path, entry.depth());
-                    if entry.depth() > 0 && resolver.resolve(path).file_resolver.is_excluded(path) {
-                        return Ok(WalkState::Skip);
-                    }
-                    if let Some(alias) = &alias
-                        && entry.depth() > 0
-                        && resolver.resolve(alias).file_resolver.is_excluded(alias)
-                    {
-                        return Ok(WalkState::Skip);
-                    }
-                    if entry.file_type().is_some_and(|ty| ty.is_dir()) {
-                        resolver.discover(path, false, transformer)?;
-                        if let Some(alias) = &alias {
-                            resolver.discover(alias, false, transformer)?;
-                        }
-                    } else if entry.file_type().is_some_and(|ty| ty.is_file())
-                        && matches!(
-                            path.extension().and_then(|ext| ext.to_str()),
-                            Some("do" | "ado")
-                        )
-                    {
-                        files
-                            .entry(path.to_owned())
-                            .or_insert_with(|| ResolvedFile::nested(path, alias));
-                    }
-                    Ok(WalkState::Continue)
+                    visit_entry(
+                        &entry,
+                        &directories,
+                        &excluded,
+                        resolver,
+                        files,
+                        transformer,
+                    )
                 };
                 step().unwrap_or_else(|err| {
                     *error = Some(err);
@@ -450,7 +518,11 @@ pub fn project_files_in_path<'a>(
             return Err(error);
         }
     }
-    let mut files: Vec<_> = files.into_values().collect();
+    let mut files: Vec<_> = files
+        .into_iter()
+        .filter(|(target, _)| !excluded.contains(target))
+        .map(|(target, paths)| ResolvedFile::from_candidates(target, paths))
+        .collect();
     files.sort_unstable_by(|a, b| a.path().cmp(b.path()));
     Ok(ProjectFiles {
         files,

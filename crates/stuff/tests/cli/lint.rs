@@ -339,6 +339,131 @@ fn settings_origins_and_precedence() {
 }
 
 #[test]
+fn invocation_config_beats_discovered_ancestor() {
+    let test = CliTest::new();
+    test.write("stuff.toml", "");
+    test.write(
+        "child/stuff.toml",
+        "[lint]\nignore=['ABR001']\n[format]\nexclude=['a.do']\n",
+    );
+    test.write("child/a.do", "gen x=1\n");
+    test.write("b.do", "gen y=2\n");
+    for args in [&["check", "-n", "--fix", ".."][..], &["format", "-n", ".."]] {
+        let output = super::command()
+            .current_dir(test.0.join("child"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(fs::read(test.0.join("child/a.do")).unwrap(), b"gen x=1\n");
+    }
+    assert_eq!(fs::read(test.0.join("b.do")).unwrap(), b"generate y = 2\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_config_uses_lexical_paths_and_canonical_cycle_detection() {
+    use std::os::unix::fs::symlink;
+    let test = CliTest::new();
+    test.write(
+        "common/stuff.toml",
+        "exclude=['./skip.*']\nextend='base.toml'\n",
+    );
+    test.write("common/base.toml", "");
+    test.write(
+        "work/base.toml",
+        "[lint.per-file-ignores]\n'./hold.do'=['ABR001']\n",
+    );
+    symlink("../common/stuff.toml", test.0.join("work/stuff.toml")).unwrap();
+    for name in ["skip.do", "hold.do", "edit.do"] {
+        test.write(&format!("work/{name}"), "sum x\n");
+    }
+    test.run(&["check", "--fix", "work"], b"", 0);
+    assert_eq!(fs::read(test.0.join("work/skip.do")).unwrap(), b"sum x\n");
+    assert_eq!(fs::read(test.0.join("work/hold.do")).unwrap(), b"sum x\n");
+    assert_eq!(
+        fs::read(test.0.join("work/edit.do")).unwrap(),
+        b"summarize x\n"
+    );
+    test.write("work/base.toml", "extend='../common/stuff.toml'");
+    let output = test.run(&["check", "work"], b"", 2);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Circular configuration"));
+}
+
+#[cfg(unix)]
+#[test]
+fn overlapping_aliases_intersect_permissions_before_dispatch() {
+    use std::os::unix::fs::symlink;
+    let test = CliTest::new();
+    let original = "gen x=1\n";
+    test.write("data/a.do", original);
+    test.write(
+        "stuff.toml",
+        "[lint.per-file-ignores]\n'./link/*.do'=['ABR001']\n[format]\nexclude=['./link/*.do']\n",
+    );
+    for name in ["alias", "link"] {
+        symlink("data", test.0.join(name)).unwrap();
+    }
+    let path = test.0.join("data/a.do");
+    for (inputs, selected) in [
+        (&[".", "link"][..], "data/a.do"),
+        (&["link", "."], "data/a.do"),
+        (&["data", "link"], "data/a.do"),
+        (&["link", "data"], "data/a.do"),
+        (&["alias", "link", "data"], "alias/a.do"),
+        (&["link", "alias"], "alias/a.do"),
+        (&["data/a.do", "link/a.do"], "data/a.do"),
+        (&["link/a.do", "data/a.do"], "data/a.do"),
+    ] {
+        let listing = test.run(&[&["check", "--show-files"], inputs].concat(), b"", 0);
+        assert_eq!(
+            String::from_utf8(listing.stdout).unwrap(),
+            format!("{}\n", test.0.join(selected).display())
+        );
+        for args in [
+            &["check", "--fix", "-n"][..],
+            &["check", "--fix"],
+            &["check", "--add-noqa"],
+            &["format", "--force-exclude"],
+        ] {
+            test.run(&[args, inputs].concat(), b"", 0);
+            assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        }
+    }
+    // A cached result for aliases cannot suppress an unrestricted call.
+    test.run(&["check", "--fix", "data"], b"", 0);
+    test.run(&["format", "data"], b"", 0);
+    assert_eq!(fs::read_to_string(path).unwrap(), "generate x = 1\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_file_aliases_keep_every_fix_restriction() {
+    use std::os::unix::fs::symlink;
+    let test = CliTest::new();
+    test.write("data/a.do", "sum x\n");
+    test.write("links/stuff.toml", "[lint]\nunfixable=['ABR001']\n");
+    symlink("../data/a.do", test.0.join("links/b.do")).unwrap();
+    for paths in [["data/a.do", "links/b.do"], ["links/b.do", "data/a.do"]] {
+        test.run(&["check", "--fix", paths[0], paths[1]], b"", 1);
+        test.run(
+            &[
+                "check",
+                "--fix",
+                "--force-exclude",
+                "--exclude",
+                "./links/*.do",
+                paths[0],
+                paths[1],
+            ],
+            b"",
+            0,
+        );
+        assert_eq!(fs::read(test.0.join("data/a.do")).unwrap(), b"sum x\n");
+    }
+}
+
+#[test]
 fn normalize_paths_before_matching_patterns() {
     let test = CliTest::new();
     let input = "if 1 {\nsummarize x [aw=w]\n}\n";
@@ -605,6 +730,83 @@ su x, d
             "{name}"
         );
     }
+}
+
+#[test]
+fn data_and_mata_are_untouched_by_every_write_mode() {
+    let test = CliTest::new();
+    for protected in [
+        "set obs 1\nif 1 input str10 name\nsum\ndisplay name[1]\n",
+        "set obs 2\nquietly input str10 name\nsum\n* data",
+        "if 1 quietly inp str10 name\nsum\n* data\nend\n",
+        "if 1 mata: 1 + /*\n*/ 2\ndisplay \"REACHED\"\n",
+        "mata {\nsum = 42\nsum\n}\n",
+        "mata:\nsum = 42\nsum\n/* close */ end mata\n",
+    ] {
+        for (command, first, last) in [
+            (
+                &["check", "--fix", "sample.do"][..],
+                "gen x=1+2",
+                "generate x=1+2",
+            ),
+            (
+                &["check", "--add-noqa", "sample.do"],
+                "gen x=1+2",
+                "gen x=1+2  // noqa: ABR001",
+            ),
+            (&["format", "sample.do"], "gen x=1+2", "gen x = 1 + 2"),
+        ] {
+            test.write("sample.do", format!("{first}\n{protected}"));
+            test.run(command, b"", 0);
+            assert_eq!(
+                fs::read_to_string(test.0.join("sample.do")).unwrap(),
+                format!("{last}\n{protected}")
+            );
+        }
+    }
+    let invalid = "gen x=1\nmata: 1 + /*\nsum\n";
+    test.write("sample.do", invalid);
+    test.run(&["check", "--fix", "sample.do"], b"", 1);
+    test.run(&["check", "--add-noqa", "sample.do"], b"", 2);
+    test.run(&["format", "sample.do"], b"", 2);
+    assert_eq!(
+        fs::read_to_string(test.0.join("sample.do")).unwrap(),
+        invalid
+    );
+}
+
+#[test]
+fn macro_suffix_is_not_a_command() {
+    let test = CliTest::new();
+    let input = "scalar old = 1\nlocal base ol\nif `base'd display 123\nif ${base}d  gen y=1\nif `base' d x\n";
+    let fixed = test.run(&["check", "--fix", "-"], input.as_bytes(), 0);
+    assert_eq!(
+        fixed.stdout,
+        input.replace(" d x", " describe x").as_bytes()
+    );
+    let formatted = test.run(&["format", "-"], input.as_bytes(), 0);
+    assert_eq!(formatted.stdout, input.as_bytes());
+}
+
+#[test]
+fn modifiers_and_delimiter_forms_keep_command_boundaries() {
+    let test = CliTest::new();
+    let source = b"cap noi\ndisplay _rc\n#delimit\ndisplay 1\n+ 2;\n#d cr;\n*note\nsum x\n";
+    assert_eq!(
+        test.run(&["check", "--fix", "-"], source, 0).stdout,
+        b"cap noi\ndisplay _rc\n#delimit\ndisplay 1\n+ 2;\n#d cr;\n// note\nsummarize x\n"
+    );
+}
+
+#[test]
+fn star_fixes_do_not_change_formatter_scope() {
+    let test = CliTest::new();
+    let input = "// fmt: off\n* fmt: on\ngenerate text = `left' + a+b + `right'\n// fmt: on\n*fmt:off\n*ordinary\ngenerate y=1\n";
+    let fixed = input.replace("*ordinary", "// ordinary");
+    let output = test.run(&["check", "--fix", "-"], input.as_bytes(), 0);
+    assert_eq!(output.stdout, fixed.as_bytes());
+    let formatted = test.run(&["format", "-"], &output.stdout, 0);
+    assert_eq!(formatted.stdout, fixed.replace("y=1", "y = 1").as_bytes());
 }
 
 #[test]
@@ -911,6 +1113,32 @@ fn report_hard_links_rejected_before_writes() {
 
 #[cfg(unix)]
 #[test]
+fn newly_resolvable_report_symlink_cannot_overwrite_input() {
+    for input in ["src/sample.do", "src"] {
+        for flag in ["--fix", "--add-noqa", "-n"] {
+            let test = CliTest::new();
+            let source = b"sum x\n";
+            test.write("src/sample.do", source);
+            std::os::unix::fs::symlink("src/sample.do", test.0.join("report")).unwrap();
+            test.run(
+                &[
+                    "check",
+                    "--isolated",
+                    flag,
+                    "-o",
+                    "missing/../report",
+                    input,
+                ],
+                b"",
+                2,
+            );
+            assert_eq!(fs::read(test.0.join("src/sample.do")).unwrap(), source);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn report_symlinks_and_devices() {
     use std::os::unix::fs::symlink;
     let test = CliTest::new();
@@ -930,6 +1158,8 @@ fn report_symlinks_and_devices() {
 fn missing_reports_must_not_create_inputs() {
     let test = CliTest::new();
     test.write("src/input.ado", "sum x\n");
+    test.run(&["check", "-o", "missing.do/report", "missing.do"], b"", 2);
+    assert!(!test.0.join("missing.do").exists());
     for (input, output) in [
         ("missing.do", "./missing.do"),
         ("src", "src/new.do"),

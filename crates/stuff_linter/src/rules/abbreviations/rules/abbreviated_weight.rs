@@ -38,5 +38,11 @@ pub(crate) fn abbreviated_weight(
         abbreviation: &context.source[range],
         target,
     };
-    super::report(context, violation, range, target, declaration);
+    super::report(
+        context,
+        violation,
+        range,
+        target,
+        stuff_stata_semantic::NameKind::Weight { declaration },
+    );
 }

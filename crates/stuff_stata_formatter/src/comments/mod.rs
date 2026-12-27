@@ -33,9 +33,9 @@ impl<'a> Comments<'a> {
                 None
             } else if let Some(action) = raw
                 .strip_prefix("//")
-                .and_then(|s| s.trim().strip_prefix("fmt:"))
+                .and_then(stuff_stata_index::format_directive)
             {
-                Some(action.trim_start())
+                Some(action)
             } else {
                 continue;
             };
@@ -70,15 +70,7 @@ impl<'a> Comments<'a> {
                     let Some(stmt) = previous else {
                         continue;
                     };
-                    // The index stops at the last code token. A terminating
-                    // semicolon can carry the directive on a later line.
-                    let end = tokens
-                        .in_range(TextRange::new(stmt.end(), token.start()))
-                        .iter()
-                        .find(|t| !t.kind().is_trivia())
-                        .filter(|t| t.kind() == TokenKind::Semicolon)
-                        .map_or(stmt.end(), Ranged::end);
-                    if end < line {
+                    if !attached(tokens, TextRange::new(stmt.end(), token.start())) {
                         continue;
                     }
                     let start = line_start(source, stmt.start());
@@ -122,6 +114,22 @@ impl<'a> Comments<'a> {
     pub(crate) fn suppressed_ranges(&self) -> &[TextRange] {
         &self.suppressed
     }
+}
+
+// A block comment may span physical lines without ending a statement.
+// In semicolon mode allow a terminator on a later line, but do not reach
+// back over the newline after a terminator to suppress an earlier command.
+fn attached(tokens: &Tokens, gap: TextRange) -> bool {
+    let mut terminated = false;
+    for token in tokens.in_range(gap) {
+        match token.kind() {
+            TokenKind::Whitespace | TokenKind::BlockComment | TokenKind::Continuation => {}
+            TokenKind::NonLogicalNewline if !terminated => {}
+            TokenKind::Semicolon if !terminated => terminated = true,
+            _ => return false,
+        }
+    }
+    true
 }
 
 fn line_start(source: &str, offset: TextSize) -> TextSize {

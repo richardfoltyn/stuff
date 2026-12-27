@@ -34,12 +34,15 @@ pub(crate) fn star_comments<'a>(
     tokens.iter().filter_map(move |token| {
         let text = &source[token.range()];
         match token.kind() {
-            TokenKind::Directive => newline_mode = text.ends_with("cr"),
+            TokenKind::Directive => newline_mode = text.trim_end_matches(';').ends_with("cr"),
             TokenKind::Newline => standalone = true,
             TokenKind::Whitespace | TokenKind::Bom => {}
             TokenKind::StarComment if newline_mode && standalone => {
                 let body = &text[1..];
-                if !body.starts_with('!') && !body.contains(['\n', '\r']) {
+                if !body.starts_with('!')
+                    && !body.contains(['\n', '\r'])
+                    && stuff_stata_index::format_directive(body).is_none()
+                {
                     let marker = if body.is_empty() || body.starts_with(char::is_whitespace) {
                         "//"
                     } else {

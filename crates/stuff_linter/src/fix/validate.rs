@@ -81,6 +81,8 @@ mod tests {
         assert!(!same("*note\nqui sum  reg, d\n"));
         for (a, b) in [
             ("*! meta", "// ! meta"),
+            ("* fmt: on", "// fmt: on"),
+            ("*fmt:off", "// fmt:off"),
             ("#d ;\n* note;", "#d ;\n// note;"),
             ("syntax [, Detail]", "syntax [, detail]"),
             ("reg y x, l(reg)", "reg y x, l(regress)"),

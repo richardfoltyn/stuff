@@ -15,13 +15,9 @@ fn report(
     violation: impl Violation,
     range: TextRange,
     target: &str,
-    declaration: bool,
+    kind: stuff_stata_semantic::NameKind,
 ) {
-    let applicability = if !declaration
-        && context
-            .last_cmdline_read
-            .is_some_and(|read| read >= range.end())
-    {
+    let applicability = if context.reads.observes_spelling(range.end(), kind, target) {
         Applicability::Unsafe
     } else {
         Applicability::Safe

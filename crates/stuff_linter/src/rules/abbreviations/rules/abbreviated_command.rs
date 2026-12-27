@@ -36,15 +36,15 @@ pub(crate) fn abbreviated_command(
     kind: stuff_stata_semantic::NameKind,
 ) {
     use stuff_stata_semantic::NameKind;
-    let kind = match kind {
+    let label = match kind {
         NameKind::Prefix => "prefix",
         NameKind::Subcommand => "subcommand",
         _ => "command",
     };
     let violation = AbbreviatedCommand {
-        kind,
+        kind: label,
         abbreviation: &context.source[range],
         target,
     };
-    super::report(context, violation, range, target, false);
+    super::report(context, violation, range, target, kind);
 }

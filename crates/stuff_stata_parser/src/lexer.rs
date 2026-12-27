@@ -93,6 +93,10 @@ impl<'src> Lexer<'src> {
             } else if c == '"' || kind == ProtectedKind::Python && c == '\'' {
                 quoted = Some(c);
                 self.cursor.bump();
+            } else if kind == ProtectedKind::Mata && self.cursor.rest().starts_with("/*") {
+                let comment = self.cursor.offset();
+                self.cursor.advance(2);
+                self.block_comment(comment);
             } else if kind == ProtectedKind::Mata && self.cursor.rest().starts_with("//")
                 || kind == ProtectedKind::Python && c == '#'
             {
@@ -291,12 +295,19 @@ impl<'src> Lexer<'src> {
         if keyword.is_empty() || !"delimit".starts_with(keyword) {
             return false;
         }
+        let keyword_end = cursor.clone();
         cursor.eat_while(is_space);
         let start = self.cursor.offset();
-        if cursor.eat(";") {
+        if cursor.first().is_none_or(is_newline)
+            || cursor.offset() != keyword_end.offset() && cursor.rest().starts_with("//")
+        {
+            cursor = keyword_end;
+            self.delimiter = Delimiter::Semicolon;
+        } else if cursor.eat(";") {
             self.delimiter = Delimiter::Semicolon;
         } else if cursor.eat("cr") {
             self.delimiter = Delimiter::Cr;
+            cursor.eat(";");
         } else {
             self.cursor = cursor;
             self.error(ParseErrorType::InvalidDelimiter, start);
@@ -407,28 +418,46 @@ impl<'src> Lexer<'src> {
     }
 
     /// Embedded source is never lexed as Stata. Keep the closing marker for the parser.
-    pub(crate) fn protected(&mut self, kind: ProtectedKind) -> (Token, bool) {
+    pub(crate) fn protected(&mut self, kind: ProtectedKind, braced: bool) -> (Token, bool) {
         let start = self.cursor.offset();
         let mut found = false;
-        let mut comment_depth = 0;
+        let mut depth = usize::from(braced);
+        let mut continued = false;
         let mut triple = None;
         while !self.cursor.rest().is_empty() {
-            let row = self.cursor.rest();
-            let word = row.trim_start_matches(is_space);
-            if comment_depth == 0
-                && triple.is_none()
-                && word.strip_prefix("end").is_some_and(|tail| {
-                    let tail = tail.trim_start_matches(is_space);
-                    tail.is_empty()
-                        || tail.starts_with(['\r', '\n'])
-                        || tail.starts_with("//")
-                        || tail.starts_with("/*")
-                        || self.delimiter == Delimiter::Semicolon && tail.starts_with(';')
-                })
-            {
-                self.cursor.advance(row.len() - word.len());
-                found = true;
-                break;
+            if triple.is_none() && !std::mem::take(&mut continued) {
+                self.cursor.eat_while(is_space);
+                // A leading block comment is transparent to Mata's closing
+                // keyword, even when it contains nested comments or newlines.
+                if kind == ProtectedKind::Mata {
+                    while self.cursor.eat("/*") {
+                        if !self.cursor.block_comment_body() {
+                            break;
+                        }
+                        self.cursor.eat_while(is_space);
+                    }
+                }
+                let marker = if braced { "}" } else { "end" };
+                if (!braced || depth == 1)
+                    && self.cursor.rest().strip_prefix(marker).is_some_and(|tail| {
+                        let mut rest = tail.trim_start_matches(is_space);
+                        if kind == ProtectedKind::Mata
+                            && !braced
+                            && tail.starts_with(is_space)
+                            && let Some(after) = rest.strip_prefix("mata")
+                        {
+                            rest = after.trim_start_matches(is_space);
+                        }
+                        rest.is_empty()
+                            || rest.starts_with(['\r', '\n'])
+                            || rest.starts_with("//")
+                            || rest.starts_with("/*")
+                            || self.delimiter == Delimiter::Semicolon && rest.starts_with(';')
+                    })
+                {
+                    found = true;
+                    break;
+                }
             }
             let mut quote = None;
             while let Some(c) = self.cursor.first() {
@@ -441,14 +470,6 @@ impl<'src> Lexer<'src> {
                     } else {
                         self.cursor.bump();
                     }
-                } else if comment_depth > 0 {
-                    if self.cursor.eat("*/") {
-                        comment_depth -= 1;
-                    } else if self.cursor.eat("/*") {
-                        comment_depth += 1;
-                    } else {
-                        self.cursor.bump();
-                    }
                 } else if let Some(q) = quote {
                     self.cursor.bump();
                     if c == q {
@@ -457,7 +478,7 @@ impl<'src> Lexer<'src> {
                         self.cursor.bump();
                     }
                 } else if kind == ProtectedKind::Mata && self.cursor.eat("/*") {
-                    comment_depth += 1;
+                    self.cursor.block_comment_body();
                 } else if kind == ProtectedKind::Python && self.cursor.eat("\"\"\"") {
                     triple = Some("\"\"\"");
                 } else if kind == ProtectedKind::Python && self.cursor.eat("'''") {
@@ -468,7 +489,15 @@ impl<'src> Lexer<'src> {
                 } else if kind == ProtectedKind::Python && c == '#'
                     || kind == ProtectedKind::Mata && self.cursor.rest().starts_with("//")
                 {
+                    continued =
+                        kind == ProtectedKind::Mata && self.cursor.rest().starts_with("///");
                     self.cursor.eat_while(|c| !is_newline(c));
+                } else if braced && c == '{' {
+                    depth += 1;
+                    self.cursor.bump();
+                } else if braced && c == '}' {
+                    depth = depth.saturating_sub(1);
+                    self.cursor.bump();
                 } else if self.delimiter == Delimiter::Semicolon && self.cursor.eat(";") {
                     break;
                 } else {

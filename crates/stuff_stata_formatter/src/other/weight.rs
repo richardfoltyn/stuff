@@ -11,6 +11,9 @@ pub(crate) struct FormatWeight;
 
 impl FormatNodeRule<Weight> for FormatWeight {
     fn fmt_fields(&self, node: &Weight, f: &mut StataFormatter) -> FormatResult<()> {
+        if !node.declaration && f.context().reads.observes_weight(node.start()) {
+            return piece(node.range, Separator::Soft, f);
+        }
         punctuation(
             if node.declaration {
                 Separator::Space

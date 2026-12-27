@@ -7,7 +7,7 @@ use stuff_stata_ast::{
 };
 use stuff_stata_index::Indexer;
 use stuff_stata_parser::Parsed;
-use stuff_stata_semantic::{SemanticModel, last_cmdline_read};
+use stuff_stata_semantic::{SemanticModel, StoredResultReads};
 
 #[derive(Debug)]
 pub struct StataFormatContext<'a> {
@@ -16,7 +16,7 @@ pub struct StataFormatContext<'a> {
     tokens: &'a Tokens,
     pub(crate) comments: Comments<'a>,
     pub(crate) model: SemanticModel<'a>,
-    pub(crate) last_read: Option<TextSize>,
+    pub(crate) reads: StoredResultReads,
     pub(crate) delimiter: Delimiter,
     pub(crate) indent_level: usize,
     /// End of the last source slice emitted in document order.
@@ -59,7 +59,7 @@ impl<'a> StataFormatContext<'a> {
             tokens,
             comments: Comments::from_tokens(trivia, tokens, contents),
             model: SemanticModel::new(parsed.syntax(), tokens, contents),
-            last_read: last_cmdline_read(parsed.syntax(), tokens, contents),
+            reads: StoredResultReads::from_tokens(parsed.syntax(), tokens, contents),
             delimiter: Delimiter::Cr,
             indent_level: 0,
             cursor: TextSize::default(),

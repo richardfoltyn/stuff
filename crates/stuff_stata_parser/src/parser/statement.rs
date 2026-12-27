@@ -24,6 +24,17 @@ pub(crate) fn simple_prefix(word: &str) -> bool {
     ) || word == "nobreak"
 }
 
+fn protected_command(word: &str, rest: &[Token]) -> Option<ProtectedKind> {
+    if matches!(word, "inp" | "inpu" | "input") {
+        return Some(ProtectedKind::Input);
+    }
+    let language = embedded_language(word)?;
+    (rest.len() == 1
+        || rest.get(1).is_some_and(|t| t.kind() == K::Colon)
+        || language == ProtectedKind::Mata && rest.len() == 2 && rest[1].kind() == K::Lbrace)
+        .then_some(language)
+}
+
 impl<'src> Parser<'src> {
     fn head(&self, tokens: &[Token]) -> Cow<'src, str> {
         if tokens.is_empty() || name_end(tokens) != 1 {
@@ -35,8 +46,14 @@ impl<'src> Parser<'src> {
 
     pub(super) fn parse_statement(&mut self, depth: usize) -> Stmt {
         let tokens = std::mem::take(&mut self.statement);
-        let range = span(&tokens);
-        let (prefixes, rest) = self.prefixes(&tokens);
+        self.parse_statement_tokens(&tokens, depth)
+    }
+
+    // A one-line conditional can start the same multi-line protected region
+    // as a top-level command. Only the innermost statement advances the lexer.
+    fn parse_statement_tokens(&mut self, tokens: &[Token], depth: usize) -> Stmt {
+        let range = span(tokens);
+        let (prefixes, rest) = self.prefixes(tokens);
         let word = self.head(rest);
         let word = word.as_ref();
         if tokens[0].kind() == K::Directive {
@@ -68,15 +85,8 @@ impl<'src> Parser<'src> {
                         Some("dir" | "list")
                     )
             });
-        let protected = if matches!(word, "inp" | "inpu" | "input") {
-            Some(ProtectedKind::Input)
-        } else if rest.len() == 1 || rest.get(1).is_some_and(|t| t.kind() == K::Colon) {
-            embedded_language(word)
-        } else {
-            None
-        };
-        if let Some(kind) = protected {
-            return self.parse_protected(&tokens, rest, kind);
+        if let Some(kind) = protected_command(word, rest) {
+            return self.parse_protected(tokens, rest, kind);
         }
         if depth >= 128 && (program || block.is_some()) {
             self.error(ParseErrorType::NestingLimit, range);
@@ -84,7 +94,20 @@ impl<'src> Parser<'src> {
             return self.parse_program(rest, range, prefixes, depth);
         } else if let Some(kind) = block {
             let condition_start = if kind == BlockKind::ElseIf { 2 } else { 1 };
-            if tokens.last().is_some_and(|t| t.kind() == K::Lbrace) {
+            let braced = tokens.last().is_some_and(|t| t.kind() == K::Lbrace);
+            if matches!(kind, BlockKind::If | BlockKind::ElseIf | BlockKind::Else) {
+                let arguments = &rest[condition_start..];
+                let split = if kind == BlockKind::Else {
+                    0
+                } else {
+                    condition_end(self.source, arguments)
+                };
+                let (condition, body) = arguments.split_at(split);
+                if !body.is_empty() && (!braced || self.is_mata_block(body)) {
+                    return self.parse_if(tokens, prefixes, condition, body, depth);
+                }
+            }
+            if braced {
                 let condition =
                     if matches!(kind, BlockKind::If | BlockKind::ElseIf | BlockKind::While) {
                         let condition = &rest[condition_start..rest.len() - 1];
@@ -107,30 +130,48 @@ impl<'src> Parser<'src> {
                     end,
                 });
             }
-            if matches!(kind, BlockKind::If | BlockKind::ElseIf | BlockKind::Else) {
-                let arguments = &rest[condition_start..];
-                let split = if kind == BlockKind::Else {
-                    0
-                } else {
-                    condition_end(self.source, arguments)
-                };
-                if split < arguments.len() {
-                    let condition = self.parse_expression(&arguments[..split]);
-                    let body = self.parse_simple(&arguments[split..]);
-                    self.advance();
-                    return Stmt::If(StmtIf {
-                        range,
-                        prefixes,
-                        condition,
-                        body: Box::new(body),
-                    });
-                }
-            }
             self.error(ParseErrorType::ExpectedCommand, range);
         }
-        let stmt = self.parse_simple(&tokens);
+        let stmt = self.parse_simple(tokens);
         self.advance();
         stmt
+    }
+
+    fn is_mata_block(&self, tokens: &[Token]) -> bool {
+        let (_, rest) = self.prefixes(tokens);
+        protected_command(&self.head(rest), rest) == Some(ProtectedKind::Mata)
+    }
+
+    fn parse_if(
+        &mut self,
+        tokens: &[Token],
+        prefixes: Vec<Prefix>,
+        condition: &[Token],
+        body: &[Token],
+        depth: usize,
+    ) -> Stmt {
+        if condition.last().is_some_and(|last| {
+            last.end() == body[0].start()
+                && last.kind().is_name_part()
+                && body[0].kind().is_name_part()
+        }) {
+            // A suffix joined to a macro can be part of the condition's
+            // name. Don't expose this ambiguous boundary to any edit.
+            let (_, rest) = self.prefixes(&body[name_end(body)..]);
+            if let Some(kind) = protected_command(&self.head(rest), rest) {
+                return self.parse_protected(tokens, rest, kind);
+            }
+            self.advance();
+            return self.parse_command(span(tokens), Vec::new(), tokens);
+        }
+        let condition = self.parse_expression(condition);
+        let body = self.parse_statement_tokens(body, depth + 1);
+        Stmt::If(StmtIf {
+            range: span(tokens).cover(body.range()),
+            prefixes,
+            condition,
+            body: Box::new(body),
+        })
     }
 
     fn parse_program(
@@ -163,7 +204,7 @@ impl<'src> Parser<'src> {
         }) && rest.get(name_index).is_some_and(|t| t.kind() == K::Name)
             && name_end(&rest[name_index..]) == 1
         {
-            self.programs.insert(&self.source[name]);
+            self.option_syntax.insert(&self.source[name]);
         }
         Stmt::Program(StmtProgram {
             keyword: rest[0].range(),
@@ -186,6 +227,11 @@ impl<'src> Parser<'src> {
     fn parse_simple(&mut self, tokens: &[Token]) -> Stmt {
         let (prefixes, rest) = self.prefixes(tokens);
         let range = span(tokens);
+        // Standalone capture is used to reset _rc. Leave the whole form
+        // literal instead of interpreting its last modifier as a command.
+        if rest.is_empty() && prefixes.iter().all(|p| simple_prefix(&self.source[p.name])) {
+            return self.parse_command(range, Vec::new(), tokens);
+        }
         let word = self.head(rest);
         let word = word.as_ref();
         if matches!(word, "local" | "global") {
@@ -216,18 +262,6 @@ impl<'src> Parser<'src> {
                 expression,
             });
         }
-        if let Some(kind) = embedded_language(word)
-            && rest.get(1).is_some_and(|t| t.kind() == K::Colon)
-            && rest.len() > 2
-        {
-            return Stmt::Protected(StmtProtected {
-                range,
-                kind,
-                header: span(&tokens[..tokens.len() - rest.len() + 2]),
-                body: span(&rest[2..]),
-                end: None,
-            });
-        }
         self.parse_command(range, prefixes, rest)
     }
 
@@ -245,20 +279,34 @@ impl<'src> Parser<'src> {
                 end: None,
             });
         }
-        let (token, found) = self.tokens.protected(kind);
+        let braced =
+            kind == ProtectedKind::Mata && rest.last().is_some_and(|t| t.kind() == K::Lbrace);
+        let (token, found) = self.tokens.protected(kind, braced);
         let body = token.range();
         self.advance();
         let end = if found
             && self
                 .statement
                 .first()
-                .is_some_and(|t| self.text(*t) == "end")
+                .is_some_and(|t| self.text(*t) == if braced { "}" } else { "end" })
         {
-            let end = self.statement[0].range();
+            let end = span(&self.statement);
             self.advance();
             Some(end)
+        } else if kind == ProtectedKind::Input && !self.source[body].trim().is_empty() {
+            // Stata can stop reading rows when it fills an existing dataset.
+            // Without a marker the count is runtime-dependent. Keep the
+            // remainder verbatim rather than treating possible data as code.
+            None
         } else {
-            self.error(ParseErrorType::ExpectedEnd, body);
+            self.error(
+                if braced {
+                    ParseErrorType::ExpectedClosingBrace
+                } else {
+                    ParseErrorType::ExpectedEnd
+                },
+                body,
+            );
             None
         };
         Stmt::Protected(StmtProtected {

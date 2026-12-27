@@ -1,6 +1,6 @@
 use crate::binding::{OptionBinding, bindings, resolve_option};
 use ruff_text_size::{Ranged, TextRange};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use stuff_stata_ast::{
     BlockKind, Expr, ModModule, Prefix, Stmt, StmtCommand, Weight,
     token::{Token, TokenKind, Tokens},
@@ -73,23 +73,6 @@ impl<'a> Visitor<'a> for SemanticModel<'a> {
                     .and_modify(|table| *table = None)
                     .or_insert_with(|| bindings(program, self.source, self.tokens));
             }
-        } else if let Stmt::Command(command) = stmt
-            && builtins::command(&self.source[command.name]) == Some("program")
-            && let Some(drop) = command.subcommand
-            && &self.source[drop] == "drop"
-        {
-            // A later call may now target an installed ado-file instead.
-            let args = TextRange::new(drop.end(), command.end());
-            for token in self.tokens.in_range(args) {
-                let name = &self.source[token.range()];
-                if name == "_all" || token.kind().is_macro() {
-                    for table in self.programs.values_mut() {
-                        *table = None;
-                    }
-                } else if let Some(table) = self.programs.get_mut(name) {
-                    *table = None;
-                }
-            }
         }
         walk_stmt(self, stmt);
     }
@@ -116,7 +99,13 @@ impl<'a> SemanticModel<'a> {
         module: &ModModule,
         emit: impl FnMut(NameKind, TextRange, &'m str),
     ) {
-        Resolver { model: self, emit }.visit_body(&module.body);
+        Resolver {
+            model: self,
+            emit,
+            live: HashSet::new(),
+            nested: false,
+        }
+        .visit_body(&module.body);
     }
 
     fn unresolved_shadow(&self, spelling: &str, target: &str) -> bool {
@@ -182,9 +171,65 @@ impl<'a> SemanticModel<'a> {
 struct Resolver<'m, F> {
     model: &'m SemanticModel<'m>,
     emit: F,
+    // File-wide shadows can veto a change. Only a preceding, unconditional
+    // declaration can authorize one, and only while it is still live.
+    live: HashSet<&'m str>,
+    nested: bool,
 }
 
 impl<'m, F: FnMut(NameKind, TextRange, &'m str)> Resolver<'m, F> {
+    fn invalidate_programs(&mut self, command: &StmtCommand) {
+        if self.live.is_empty() {
+            return;
+        }
+        let source = self.model.source;
+        let spelling = &source[command.name];
+        if spelling.contains("/*") {
+            // A split name can still execute as clear or program drop.
+            self.live.clear();
+            return;
+        }
+        let args = command
+            .arguments
+            .map_or(&[][..], |r| self.model.tokens.in_range(r));
+        let dynamic = args
+            .iter()
+            .any(|token| token.kind().is_macro() || token.kind() == TokenKind::BlockComment);
+        match builtins::command(spelling).unwrap_or(spelling) {
+            "program" if dynamic => self.live.clear(),
+            "program" if command.subcommand.is_some_and(|s| &source[s] == "drop") => {
+                for token in args.iter().skip(1) {
+                    let name = &source[token.range()];
+                    if name == "_all" {
+                        self.live.clear();
+                    } else {
+                        self.live.remove(name);
+                    }
+                }
+            }
+            "clear"
+                if dynamic
+                    || args
+                        .first()
+                        .is_some_and(|t| matches!(&source[t.range()], "all" | "programs")) =>
+            {
+                self.live.clear();
+            }
+            "do" | "run" | "include" | "discard" => self.live.clear(),
+            // A user program with an unmodeled body may itself clear or
+            // reload programs. Do not rely on earlier bindings afterwards.
+            _ if self
+                .model
+                .programs
+                .get(spelling)
+                .is_some_and(Option::is_none) =>
+            {
+                self.live.clear();
+            }
+            _ => {}
+        }
+    }
+
     fn keyword(&mut self, range: TextRange) {
         let word = &self.model.source[range];
         if let Some(full) = builtins::command(word)
@@ -214,6 +259,8 @@ impl<'m, F: FnMut(NameKind, TextRange, &'m str)> Resolver<'m, F> {
         if local.is_some() || model.programs.contains_key(name) {
             // Neither a wrapper nor its target is necessarily the built-in.
             if let Some(Some(table)) = local
+                && !self.nested
+                && self.live.contains(spelling)
                 && builtins::command(spelling).is_none()
                 && model.variant(command, spelling).is_some()
             {
@@ -270,6 +317,7 @@ impl<'a, 'm, F: FnMut(NameKind, TextRange, &'m str)> Visitor<'a> for Resolver<'m
         if let Stmt::Command(cmd) = stmt
             && dynamic(cmd.name)
         {
+            self.live.clear();
             return;
         }
         // A shadowed prefix receives the entire tail as raw arguments.
@@ -281,10 +329,12 @@ impl<'a, 'm, F: FnMut(NameKind, TextRange, &'m str)> Visitor<'a> for Resolver<'m
                     .shadowed(word, builtins::prefix(word).unwrap_or(word))
                 || prefix.arguments.is_some_and(dynamic)
         }) {
+            self.live.clear();
             return;
         }
         match stmt {
             Stmt::Command(command) => {
+                self.invalidate_programs(command);
                 for prefix in &command.prefixes {
                     self.visit_prefix(prefix);
                 }
@@ -293,6 +343,13 @@ impl<'a, 'm, F: FnMut(NameKind, TextRange, &'m str)> Visitor<'a> for Resolver<'m
             }
             Stmt::Program(program) if !self.model.shadowed(&source[program.keyword], "program") => {
                 self.keyword(program.keyword);
+                let name = &source[program.name];
+                if !self.nested
+                    && program.prefixes.is_empty()
+                    && self.model.programs.get(name).is_some_and(Option::is_some)
+                {
+                    self.live.insert(name);
+                }
                 if let Some(define) = program.define
                     && builtins::subcommand("program", &source[define]) == Some("define")
                 {
@@ -303,7 +360,9 @@ impl<'a, 'm, F: FnMut(NameKind, TextRange, &'m str)> Visitor<'a> for Resolver<'m
             Stmt::Macro(definition) => self.keyword(definition.keyword),
             _ => {}
         }
+        let nested = std::mem::replace(&mut self.nested, true);
         walk_stmt(self, stmt);
+        self.nested = nested;
     }
 
     fn visit_prefix(&mut self, prefix: &'a Prefix) {

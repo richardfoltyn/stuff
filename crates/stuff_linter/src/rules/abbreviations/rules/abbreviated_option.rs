@@ -33,5 +33,11 @@ pub(crate) fn abbreviated_option(context: &mut LintContext, range: TextRange, ta
         abbreviation: &context.source[range],
         target,
     };
-    super::report(context, violation, range, target, false);
+    super::report(
+        context,
+        violation,
+        range,
+        target,
+        stuff_stata_semantic::NameKind::Option,
+    );
 }

@@ -1,15 +1,15 @@
 use crate::{
     Violation, message::Diagnostic, registry::Rule, rules::abbreviations, settings::LinterSettings,
 };
-use ruff_text_size::{TextRange, TextSize};
+use ruff_text_size::TextRange;
 use stuff_stata_ast::{ModModule, token::Tokens};
-use stuff_stata_semantic::{NameKind, SemanticModel};
+use stuff_stata_semantic::{NameKind, SemanticModel, StoredResultReads};
 
 pub(crate) struct LintContext<'a> {
     pub(crate) source: &'a str,
     pub(crate) rules: crate::settings::rule_table::RuleTable,
     pub(crate) diagnostics: Vec<Diagnostic>,
-    pub(crate) last_cmdline_read: Option<TextSize>,
+    pub(crate) reads: StoredResultReads,
 }
 
 impl LintContext<'_> {
@@ -34,8 +34,7 @@ pub(crate) fn check_ast(module: &ModModule, tokens: &Tokens, context: &mut LintC
     {
         return;
     }
-    context.last_cmdline_read =
-        stuff_stata_semantic::last_cmdline_read(module, tokens, context.source);
+    context.reads = StoredResultReads::from_tokens(module, tokens, context.source);
     let model = SemanticModel::new(module, tokens, context.source);
     model.resolve_names(module, |kind, range, target| {
         if &context.source[range] == target {
@@ -65,7 +64,7 @@ impl<'a> LintContext<'a> {
             source,
             rules,
             diagnostics: Vec::new(),
-            last_cmdline_read: None,
+            reads: StoredResultReads::default(),
         }
     }
 }

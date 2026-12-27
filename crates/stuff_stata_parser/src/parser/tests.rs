@@ -325,6 +325,131 @@ fn short_delimiter_directives() {
 }
 
 #[test]
+fn bare_delimiter_and_terminated_cr() {
+    for header in ["#delimit", "#d", "#de // switch"] {
+        let source = format!("{header}\ndisplay 1\n+ 2;\n#delimit cr;\ncount\ncount");
+        let parsed = parse_module(&source).unwrap();
+        let [
+            Stmt::Directive(start),
+            Stmt::Command(display),
+            Stmt::Directive(end),
+            Stmt::Command(_),
+            Stmt::Command(_),
+        ] = parsed.suite().as_slice()
+        else {
+            panic!()
+        };
+        assert_eq!(start.delimiter, Delimiter::Semicolon);
+        assert_eq!(end.delimiter, Delimiter::Cr);
+        assert_eq!(&source[display.range], "display 1\n+ 2");
+    }
+    for invalid in ["#d x", "#delimit crx", "#d cr; extra", "#d ; extra"] {
+        assert_eq!(
+            parse_module(invalid).unwrap_err().error,
+            ParseErrorType::InvalidDelimiter
+        );
+    }
+}
+
+#[test]
+fn standalone_modifiers_preserve_return_code_idioms() {
+    for modifier in [
+        "capture",
+        "capture noisily",
+        "capture quietly",
+        "quietly capture",
+        "capture:",
+        "cap noi",
+        "quietly",
+        "nobreak",
+    ] {
+        let source = format!("{modifier}\ndisplay _rc");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::Command(command), Stmt::Command(display)] = parsed.suite().as_slice() else {
+            panic!()
+        };
+        assert_eq!(&source[command.range], modifier);
+        assert_eq!(&source[display.range], "display _rc");
+    }
+    assert_eq!(
+        parse_module("by x:").unwrap_err().error,
+        ParseErrorType::ExpectedCommand
+    );
+}
+
+#[test]
+fn conditional_data_uses_protected_statement_boundaries() {
+    for head in [
+        "if 1 input",
+        "if 1 quietly inp",
+        "else if 1 inpu",
+        "if 1 if 1 inp",
+    ] {
+        let source = format!("{head} str10 name\nsum\n* data\nend\ncount");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::If(branch), Stmt::Command(count)] = parsed.suite().as_slice() else {
+            panic!()
+        };
+        assert_eq!(
+            &source[branch.range],
+            source.strip_suffix("\ncount").unwrap()
+        );
+        assert_eq!(&source[count.name], "count");
+        let index = Indexer::from_tokens(parsed.tokens(), &source);
+        assert_eq!(index.protected_ranges().len(), 1);
+        assert_eq!(&source[index.protected_ranges()[0]], "sum\n* data\n");
+        assert!(index.comment_ranges().is_empty());
+    }
+    assert_eq!(
+        parse_module("input x\n").unwrap_err().error,
+        ParseErrorType::ExpectedEnd
+    );
+}
+
+#[test]
+fn mata_comments_and_block_terminators() {
+    for (header, end) in [
+        ("mata {", "}"),
+        ("if 1 quietly mata {", "}"),
+        ("mata", "end mata"),
+        ("if 1 mata:", "end"),
+        ("qui m:", "/* close */ end"),
+    ] {
+        let source = format!("{header}\nif (1) {{\nsum = 42\n}}\nsum\n{end}\ncount");
+        let parsed = parse_module(&source).unwrap();
+        let [block, Stmt::Command(count)] = parsed.suite().as_slice() else {
+            panic!()
+        };
+        assert_eq!(
+            &source[block.range()],
+            source.strip_suffix("\ncount").unwrap()
+        );
+        assert_eq!(&source[count.name], "count");
+        let index = Indexer::from_tokens(parsed.tokens(), &source);
+        assert_eq!(index.protected_ranges().len(), 1);
+        assert!(source[index.protected_ranges()[0]].contains("sum = 42\n}\nsum\n"));
+    }
+    for header in ["mata:", "quietly m:", "if 1 mata:"] {
+        let source = format!("{header} 1 + /*\r\n/* nested */\r\n*/ 2\r\ncount");
+        let parsed = parse_module(&source).unwrap();
+        let index = Indexer::from_tokens(parsed.tokens(), &source);
+        assert_eq!(
+            &source[index.protected_ranges()[0]],
+            " 1 + /*\r\n/* nested */\r\n*/ 2"
+        );
+        assert!(index.comment_ranges().is_empty());
+        assert_eq!(parsed.suite().len(), 2);
+    }
+    for source in [
+        "mata {\nsum\n",
+        "mata:\n/* end\nsum\n",
+        "mata: 1 + /*\nsum\n",
+    ] {
+        assert!(parse_module(source).is_err());
+    }
+}
+
+#[test]
 fn frame_blocks_and_colon_prefixes() {
     let source = "frame create data\nframe data {\n    frame `name' {\n        count\n    }\n}\nframe data: count";
     let parsed = parse_module(source).unwrap();

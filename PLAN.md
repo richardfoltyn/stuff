@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 4C.1 is complete. Phase 5 is next.** Start with the [phase 5 handoff](#phase-5-handoff), [CLI matrix](#phase-4c-cli-parity), [shared interfaces](#phase-3-interfaces) and [release criteria](#release-criteria).
+**Phase 5.1 is complete. Phase 5.2 is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -48,7 +48,10 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 4B.1. Formatter review corrections (complete) | Preserve suppression scope in semicolon mode, indent annotated continuations and document the macro assumption. | Check lint results before and after formatting, exact skipped bytes, macro-generated strings in Stata 18 and 19 and second-pass stability. |
 | 4C. CLI and integration (complete) | Implemented the [agreed Ruff interface](#phase-4c-cli-parity), configuration, output, suppressions and cache. | Verified [CLI parity, cache behavior and the combined workflow](#phase-4c-verification). |
 | 4C.1. CLI review corrections (complete) | Protected output destinations and cache paths, preserved per-file diagnostics, reported suppression writes and refreshed active cache entries. | Verified [mixed inputs, aliases, suppression batches and cache aging](#phase-4c1-review-corrections). |
-| 5. Integration and release review | Run the final review on the phase 4C.1 commit. | Check the release criteria below against the final tree. |
+| 5. Integration audit (complete) | Review phase 4C.1 against Ruff 0.17.7 and Stata 18 and 19. | Eight independent reviews, concrete reproductions, verification and baselines. This read-only audit had no phase commit. |
+| 5.1. Correctness and safety (complete) | Addressed the audit's P0 and P1 findings with targeted regressions. | Verified the [corrections](#phase-51-corrections) in both Stata editions, checked filesystem protections and repeated the offline suite and SSC measurements. |
+| 5.2. Architecture and code quality | Review Ruff alignment, remove redundant logic and address remaining P2 and P3 findings. | Record justified differences and measure time, memory and scaling before and after changes. |
+| 6. Expanded testing | Extend the real-world corpus, differential checks, property testing and fuzzing. | Verify idempotence, protected bytes and independently observed behavior. Keep the offline suite independent of Stata. |
 
 ### Sequential work in phase 4
 
@@ -58,13 +61,45 @@ Work through 4A, 4A.1, 4B, 4B.1, 4C and 4C.1 in order on `main`, with one implem
 
 Read the implementation contract, the current handoff and the row for the assigned phase first. Load the relevant sections and upstream files on demand. The integration owner replaces the handoff at each checkpoint. Aim for 200 words covering the phase, branch or revision, completed behavior, checks and outcomes, outstanding failures or decisions, material API deviations and the next task with its files. Keep raw logs, source dumps and conversation history out of the handoff. Follow the user's global instructions to delegate builds and end-of-task test runs to subagents. Return concise failures and relevant paths to the owner.
 
-### Phase 5 handoff
+### Current handoff
 
-Start phase 5 on `main` at the phase 4C.1 commit (parent `c631de8`). Review that tree against the [release criteria](#release-criteria). Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. Work from the [CLI matrix](#phase-4c-cli-parity), [review corrections](#phase-4c1-review-corrections) and [Ruff comparison](#phase-4c-comparison-with-ruff-0177). See the [vocabulary](#phase-4a-vocabulary) and [macro assumption](#canonical-formatting) for the scope of static analysis.
+Phase 5.1 corrected the P0 and P1 findings on `main` from parent `422eb18`. The [verification](#phase-51-verification) includes targeted Stata 18 and 19 comparisons, original and corrected binaries, and the ten SSC files. Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. Runtime macro expansion remains outside the static model. Read the [macro assumption](#canonical-formatting) and [vocabulary](#phase-4a-vocabulary) before changing edit eligibility.
 
-1. Audit dispatch, output streams and cache invalidation in `crates/stuff/src/{args,lib,cache,diagnostics,printer}.rs` and `commands/`. Recheck layered settings and symlink restrictions in `stuff_workspace/src/{configuration,resolver,settings}.rs`.
-2. Review physical-line suppressions in `stuff_linter/src/{noqa,linter}.rs` and their interaction with formatting, including semicolon lines, existing explanations and protected text. Recheck failed writes and malformed input through the release binary.
-3. Reproduce the offline export, size, dependency and timing checks and the [combined workflow](crates/stuff/tests/cli/ssc.rs). Delegate builds, Clippy and final tests. Record review findings and remaining limitations before the phase 5 commit.
+Next, review the P2 and P3 findings against Ruff 0.17.7. Start in `stuff_workspace/src/resolver.rs`, `stuff/src/{stdin,printer}.rs`, `stuff_linter/src/{registry,linter,noqa}.rs` and the Stata parser, formatter and semantic crates. Check effective settings for stdin aliases, mixed-input listings, quiet errors, directive recognition, brace diagnostics and division beside block comments. Evaluate duplicate rule metadata, worker error handling, JSON memory use and repeated scans of lines, macro references and unresolved program names. Keep the broader corpus, fuzzing and differential infrastructure for phase 6.
+
+### Phase 5.1 corrections
+
+- **Reports.** In `stuff/src/fs.rs`, check destinations before and after creating missing parents. Compare the opened file's identity with every input even when its hard link count is one. A path such as `missing/../report` can expose a symlink after directory creation.
+- **Expressions.** In `stuff_stata_parser/src/parser/command.rs`, preserve the right-hand side of `egen` as an opaque expression. A wildcard in a varlist and a multiplication sign can have identical tokens. Even spacing in a real expression can affect a generated variable label. Three new opaque spans in `wgtcollapse-example.do` are the arguments to `egen` on lines 190, 193 and 198.
+- **Protected source.** In `stuff_stata_parser/src/{lexer,parser/statement}.rs`, use the same protected-command handling inside single-line conditions. Keep ambiguous input rows through EOF when there is no explicit terminator. Track inline Mata block comments across physical lines and recognize braced Mata and alternative closing markers.
+- **Statement boundaries.** Preserve single-line conditions when a macro joins a possible command name. Accept standalone simple modifiers such as `capture noisily` and the bare `#delimit` and `#delimit cr;` forms. Retain the strict diagnostic for unsupported delimiter arguments.
+- **Local options.** In `stuff_stata_semantic/src/model.rs`, possible program definitions still veto unsafe edits file-wide. Only an earlier unconditional definition can authorize an option expansion at a direct top-level call. Invalidate those bindings on drops, clears and uncertain dispatch. The parser's set of known declarations only helps locate option spans.
+- **Stored results.** `stuff_stata_semantic/src/cmdline.rs` distinguishes literal command reads, potentially sensitive computed keys and weight-expression reads. Protect the original weight expression before an observable `e(wexp)`. For possible command-text reads, exempt simple prefixes removed by Stata and keywords known not to supply stored command lines. Literal `cmdline` reads retain the broader restriction.
+- **Directives.** Keep `// fmt: skip` attached across multiline block comments. C001 preserves star comments whose conversion would activate formatter controls. The linter and formatter share the marker recognizer from `stuff_stata_trivia` through `stuff_stata_index`. Keep `noqa` scoped to the physical line.
+- **Discovery.** As in Ruff's `ruff_workspace/src/resolver.rs`, include the invocation project in nearest-ancestor lookup and resolve discovered configuration paths at their lexical location. Use canonical identity to detect inheritance cycles. Stuff additionally groups requested names by canonical target before dispatch. Prefer explicit files and then lexical order for reporting. Combine the restrictions from each applicable name before linting or writing.
+
+### Phase 5.1 verification
+
+The new and extended regression checks produced 19 failing tests on `422eb18`. All 136 tests passed with none ignored on the corrected tree and a private export without Git metadata, references, Stata or Python on the toolchain path. Rustfmt, strict all-target Clippy and the locked offline release build passed. Both stripped binaries were byte-identical at 4,527,968 bytes, up 45,056. The normal and build dependency tree still has 96 distinct external packages.
+
+Stata SE 18 and 19 each ran 29 original programs and five variants per program covering default fixes, formatting, both orders and suppression insertion. All 348 runs passed the return-code, completion and case-specific result checks. The filesystem and configuration probes passed 521 cases. In read-only scans of installed ado files, syntax diagnostics affected 226 files in 18 and 237 in 19, down 30 and 31 respectively with no new rejections.
+
+All ten SSC input digests matched. The snapshots contain 8,348 statements and 792 opaque spans. Default fixes still applied 1,157 edits and formatting changed ten files. Cached and uncached second diffs were empty and repeat writes byte-identical. Two final outputs differ from the parent. Computed result reads in `estout.ado` conservatively restrict reflow across the file because programs can execute out of order. A conditional inline Mata call in `reghdfe.ado` keeps its original layout.
+
+**Release process times in milliseconds.** Follow the [4C procedure](#phase-4c-verification) with both binaries interleaved, seed 4, using each binary's own converged copies. Each cell gives the first launch / median of the next 15. The final column gives the parent's pristine uncached median. All four warm converged modes logged ten hits. Changes in formatter coverage affect the timing comparison.
+
+| Command | Pristine `-n` | Pristine cache | Converged `-n` | Converged cache | Parent pristine `-n` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `check` | 11.492 / 11.337 | 12.552 / 12.218 | 9.299 / 9.320 | 9.130 / 4.321 | 11.603 |
+| `check --fix` | 16.550 / 16.087 | 16.664 / 15.949 | 9.509 / 9.313 | 10.387 / 4.352 | 15.835 |
+| `format --check` | 27.968 / 26.434 | 25.972 / 26.789 | 9.054 / 10.495 | 11.883 / 4.192 | 32.409 |
+| `format` | 16.923 / 17.229 | 17.501 / 17.006 | 9.856 / 11.609 | 10.647 / 4.269 | 19.160 |
+
+### Phase 5 audit baseline
+
+The original 120 tests passed offline. The stripped binary measured 4,482,912 bytes with 96 external packages. The [combined workflow](crates/stuff/tests/cli/ssc.rs) applied 1,157 default fixes and formatted ten files. The audit still found four critical failures. Report output could overwrite a source, `egen` formatting changed a row total from 6 to 14, and default fixes could rewrite input data or swallow commands following inline Mata. An end-of-program marker detected lost execution even when Stata returned success.
+
+The installed base ado trees contained 4,419 distinct file contents. Stuff reported syntax diagnostics in 256 of 3,872 files in Stata 18 and 268 of 4,094 in Stata 19. Classify these by cause before treating them as parser defects. All 3,825 successfully formatted Stata 19 files were stable on repetition. This check alone cannot establish equal results.
 
 ### Phase 4C.1 review corrections
 
@@ -284,7 +319,7 @@ local right = char(34)
 generate text = `left' + a+b + `right'  // fmt: skip
 ```
 
-- **Expressions.** Use one space around binary operators, including `^`, and around assignment `=`. Keep unary operators tight. Remove alignment padding. Write `local delta = -x[_n - 1] + A[1, 2]`, `inlist(x, 1, 2)` and `if (x > 0) {`. Preserve parentheses and operator spelling. Keep weight assignments tight, as in `[pw=w + 1]`.
+- **Expressions.** Use one space around binary operators, including `^`, and around assignment `=`. Keep unary operators tight. Remove alignment padding. Write `local delta = -x[_n - 1] + A[1, 2]`, `inlist(x, 1, 2)` and `if (x > 0) {`. Preserve parentheses and operator spelling. Keep weight assignments tight, as in `[pw=w + 1]`. Preserve the exact right-hand side of `egen`, including varlist wildcards and expressions used in variable labels.
 - **Commands.** Use no space before a comma and one after it. Use one space between options and tight parentheses, as in `reg y i.group##c.age L.x x1-x5 [pw=w], vce(cluster id) level(95)`. Preserve factor, time-series and range syntax. Retain strings, compound quotes, macro spelling, nesting, joins and both global macro forms. A macro joined to an operator takes precedence over spacing. Leave unparsed arguments and opaque fragments intact. Only lint expands abbreviations or changes comment markers.
 - **Continuations.** Preserve delimiter modes and directive spelling, even for long commands, plots and `syntax`. Rejoin bare continuations where a modeled command fits. Break at clause boundaries, between options or simple varlist terms, and within parsed expressions and argument lists. Use one extra indentation level, with ` ///` before each new break in newline mode. Keep annotated continuations attached. There is no ten-character minimum. In semicolon mode use plain newlines, with `;` attached on single lines and on a separate continuation line for expanded commands.
 - **Plots and declarations.** Keep short commands on one line. For multiline `twoway`, put recognized parenthesized layers on separate continuation lines, then graph options. Keep axis titles together when possible. For long `syntax` declarations, place one option per line. Preserve declaration case, option order, defaults, brackets, weight order, trailing slash, catch-all `*` and existing descriptions. Do not invent documentation.
