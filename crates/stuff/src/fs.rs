@@ -2,14 +2,111 @@ use anyhow::{Context, Result, ensure};
 use similar::TextDiff;
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
-    path::Path,
+    io::{self, Write},
+    path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
 };
+use stuff_linter::fs::normalize_path;
+use stuff_workspace::resolver::ResolvedFile;
 
 pub(crate) fn relativize_path(path: &Path) -> String {
     let cwd = std::env::current_dir().unwrap_or_default();
     path.strip_prefix(cwd).unwrap_or(path).display().to_string()
+}
+
+/// Resolve symlinked parents even for a report or input that does not exist yet.
+fn resolved_path(path: &Path) -> io::Result<PathBuf> {
+    let path = std::path::absolute(path)?;
+    for ancestor in path.ancestors() {
+        match ancestor.canonicalize() {
+            Ok(base) => {
+                let suffix = path.strip_prefix(ancestor).expect("ancestor of path");
+                return Ok(normalize_path(&base.join(suffix)));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound && !ancestor.is_symlink() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::ErrorKind::NotFound.into())
+}
+
+#[cfg(unix)]
+fn aliases_input<'a>(file: &fs::File, inputs: impl Iterator<Item = &'a Path>) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let report = file.metadata()?;
+    // Explicit paths and symlinks were compared by canonical name. Only a
+    // multiply linked file can also occur under a different directory entry.
+    if report.nlink() > 1 {
+        for input in inputs {
+            let metadata = input.metadata()?;
+            if metadata.dev() == report.dev() && metadata.ino() == report.ino() {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(not(unix))]
+fn aliases_input<'a>(file: &fs::File, inputs: impl Iterator<Item = &'a Path>) -> io::Result<bool> {
+    let report = same_file::Handle::from_file(file.try_clone()?)?;
+    for input in inputs {
+        if same_file::Handle::from_path(input)? == report {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Open without truncating. Check the actual file handle before running any
+/// source edits, including when a differently named report is a hard link.
+pub(crate) fn open_report<'a>(
+    path: &Path,
+    inputs: impl Iterator<Item = &'a Path>,
+    files: &[ResolvedFile],
+    stdin: bool,
+) -> Result<fs::File> {
+    let target = resolved_path(path)?;
+    let source = matches!(
+        target.extension().and_then(|ext| ext.to_str()),
+        Some("do" | "ado")
+    );
+    let conflict = || format!("Output file would overwrite an input: {}", path.display());
+    let mut explicit = Vec::new();
+    for input in inputs.filter(|p| *p != Path::new("-")) {
+        let input = resolved_path(input)
+            .or_else(|_| std::path::absolute(input).map(|p| normalize_path(&p)))?;
+        ensure!(
+            target != input && !(source && target.starts_with(&input)),
+            "{}",
+            conflict()
+        );
+        if input.is_file() {
+            explicit.push(input);
+        }
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    if file.metadata()?.is_file() {
+        // Shell redirection can supply a source without naming it in the CLI.
+        if stdin {
+            let report = same_file::Handle::from_file(file.try_clone()?)?;
+            ensure!(report != same_file::Handle::stdin()?, "{}", conflict());
+        }
+        let nested = files
+            .iter()
+            .filter(|file| !file.is_root())
+            .map(ResolvedFile::target);
+        let inputs = explicit.iter().map(PathBuf::as_path).chain(nested);
+        ensure!(!aliases_input(&file, inputs)?, "{}", conflict());
+    }
+    Ok(file)
 }
 
 pub(crate) fn diff(original: &str, modified: &str, path: Option<&Path>) -> String {
@@ -22,9 +119,8 @@ pub(crate) fn diff(original: &str, modified: &str, path: Option<&Path>) -> Strin
     format!("{unified}\n")
 }
 
-/// Stage beside the source so an interrupted or failed write cannot truncate it.
-pub(crate) fn write_if_unchanged(path: &Path, original: &str, modified: &str) -> Result<()> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
+/// Check the destination without truncating it, including on batch preflight.
+pub(crate) fn check_writable(path: &Path) -> Result<fs::Permissions> {
     let permissions = fs::metadata(path)?.permissions();
     ensure!(
         !permissions.readonly(),
@@ -32,6 +128,13 @@ pub(crate) fn write_if_unchanged(path: &Path, original: &str, modified: &str) ->
         path.display()
     );
     OpenOptions::new().write(true).open(path)?;
+    Ok(permissions)
+}
+
+/// Stage beside the source so an interrupted or failed write cannot truncate it.
+pub(crate) fn write_if_unchanged(path: &Path, original: &str, modified: &str) -> Result<()> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let permissions = check_writable(path)?;
     let temp = path.with_file_name(format!(
         ".stuff-{}-{}.tmp",
         std::process::id(),

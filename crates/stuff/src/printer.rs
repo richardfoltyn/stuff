@@ -9,8 +9,7 @@ use similar::{ChangeTag, TextDiff};
 use std::{cmp::Reverse, collections::BTreeMap, io::Write, path::Path};
 use stuff_linter::{
     logging::LogLevel,
-    message::Diagnostic,
-    registry::Rule,
+    message::{Diagnostic, DiagnosticKind},
     settings::{
         flags::FixMode,
         types::{OutputFormat, UnsafeFixes},
@@ -49,9 +48,10 @@ impl Printer<'_> {
     ) -> Result<()> {
         let mut groups = BTreeMap::new();
         for diagnostic in files.iter().flat_map(|file| &file.inner) {
-            let name = diagnostic.rule.map_or("invalid-syntax", Rule::name);
+            let name = diagnostic.name();
             let group = groups.entry(name).or_insert(ExpandedStatistics {
-                code: diagnostic.rule.map(Rule::noqa_code),
+                code: (diagnostic.kind != DiagnosticKind::InvalidSyntax)
+                    .then_some(diagnostic.code()),
                 name,
                 count: 0,
                 fixable: true,
@@ -109,9 +109,13 @@ impl Printer<'_> {
             return Ok(());
         }
         let format = self.settings.output_format;
-        if !self.settings.fix_only && self.mode != FixMode::Diff {
+        let show = !self.settings.fix_only && self.mode != FixMode::Diff;
+        if show || files.iter().any(|file| file.write_failed) {
             let mut emitter = Emitter::new(format, self.color, writer);
-            for file in files.iter().filter(|file| !file.inner.is_empty()) {
+            for file in files
+                .iter()
+                .filter(|file| !file.inner.is_empty() && (show || file.write_failed))
+            {
                 let index = LineIndex::from_source_text(&file.source);
                 for diagnostic in &file.inner {
                     emitter.write(
@@ -121,7 +125,8 @@ impl Printer<'_> {
                             index: &index,
                             range: diagnostic.range(),
                             code: diagnostic.code(),
-                            rule: diagnostic.rule,
+                            name: diagnostic.name(),
+                            has_source: diagnostic.kind != DiagnosticKind::IoError,
                             message: &diagnostic.message,
                             fix: diagnostic.fix.as_ref(),
                             help: diagnostic.fix_title.as_deref(),
@@ -254,7 +259,8 @@ pub(crate) struct Report<'a> {
     pub index: &'a LineIndex,
     pub range: TextRange,
     pub code: &'static str,
-    pub rule: Option<Rule>,
+    pub name: &'static str,
+    pub has_source: bool,
     pub message: &'a str,
     pub fix: Option<&'a Fix>,
     pub help: Option<&'a str>,
@@ -350,13 +356,17 @@ fn write_text(
     let index = report.index;
     let at = index.line_column(report.range.start(), source);
     let name = relativize_path(report.path);
-    let location = format!("{name}:{}:{}", at.line, at.column);
+    let location = if report.has_source || report.code == "E902" || format == OutputFormat::Full {
+        format!("{name}:{}:{}", at.line, at.column)
+    } else {
+        name
+    };
     let marker = if fixable {
         format!(" [{}]", paint(color, "36", "*"))
     } else {
         String::new()
     };
-    let separator = if report.rule.is_none() { ":" } else { "" };
+    let separator = if report.name == report.code { ":" } else { "" };
     let message = format!(
         "{}{separator}{marker} {}",
         paint(color, "1;31", report.code),
@@ -369,7 +379,7 @@ fn write_text(
     writeln!(writer, "{message}\n --> {location}")?;
     if let Some(formatted) = report.formatted {
         write_patch(writer, source, formatted, color)?;
-    } else {
+    } else if report.has_source {
         let line = &source[TextRange::new(
             index.line_start(at.line, source),
             index.line_end(at.line, source),
@@ -431,6 +441,9 @@ fn write_patch(writer: &mut dyn Write, source: &str, formatted: &str, color: boo
 
 fn json_record(report: &Report) -> Value {
     let location = |offset: TextSize| {
+        if !report.has_source && report.code != "E902" {
+            return Value::Null;
+        }
         let at = report.index.line_column(offset, report.source);
         json!({"row":at.line.get(),"column":at.column.get()})
     };
@@ -459,8 +472,8 @@ fn json_record(report: &Report) -> Value {
         "end_location":location(report.range.end()),
         "filename":report.path.to_string_lossy(), "fix":fix, "location":location(report.range.start()),
         "message":report.message,
-        "name":report.rule.map_or(report.code,Rule::name),
-        "noqa_row":report.rule.map(|_|report.index.line_index(report.range.start()).get()),
+        "name":report.name,
+        "noqa_row":(report.has_source && report.name != report.code).then(||report.index.line_index(report.range.start()).get()),
         "severity":"error", "url":null,
     })
 }

@@ -875,6 +875,100 @@ fn report_destination_cannot_overwrite_input() {
 }
 
 #[test]
+fn report_hard_links_rejected_before_writes() {
+    let test = CliTest::new();
+    let source = b"sum x\n";
+    test.write("src/sample.do", source);
+    let path = test.0.join("src/sample.do");
+    fs::hard_link(&path, test.0.join("report.txt")).unwrap();
+    let redirected = super::command()
+        .current_dir(&test.0)
+        .args(["check", "-o", "report.txt", "-"])
+        .stdin(fs::File::open(&path).unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(redirected.status.code(), Some(2));
+    assert_eq!(fs::read(&path).unwrap(), source);
+    for args in [
+        &["check", "-o", "report.txt", "src/sample.do"][..],
+        &["check", "--fix", "-o", "report.txt", "src"],
+        &["check", "--add-noqa", "-o", "report.txt", "src"],
+        &["check", "--show-files", "-o", "report.txt", "src"],
+        &["check", "--show-settings", "-o", "report.txt", "src"],
+        &[
+            "check",
+            "--stdin-filename",
+            "src/sample.do",
+            "-o",
+            "report.txt",
+        ],
+    ] {
+        test.run(args, b"", 2);
+        assert_eq!(fs::read(&path).unwrap(), source);
+        assert_eq!(fs::read(test.0.join("report.txt")).unwrap(), source);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn report_symlinks_and_devices() {
+    use std::os::unix::fs::symlink;
+    let test = CliTest::new();
+    let source = b"sum x\n";
+    test.write("src/sample.do", source);
+    let path = test.0.join("src/sample.do");
+    symlink(&path, test.0.join("report.txt")).unwrap();
+    symlink(test.0.join("src"), test.0.join("alias")).unwrap();
+    test.run(&["check", "--fix", "-o", "report.txt", "src"], b"", 2);
+    test.run(&["check", "-o", "alias/new.ado", "src"], b"", 2);
+    test.run(&["check", "-o", "/dev/null", "src"], b"", 1);
+    assert_eq!(fs::read(path).unwrap(), source);
+    assert!(!test.0.join("src/new.ado").exists());
+}
+
+#[test]
+fn missing_reports_must_not_create_inputs() {
+    let test = CliTest::new();
+    test.write("src/input.ado", "sum x\n");
+    for (input, output) in [
+        ("missing.do", "./missing.do"),
+        ("src", "src/new.do"),
+        ("src", "src/nested/new.ado"),
+    ] {
+        test.run(&["check", "-o", output, input], b"", 2);
+        assert!(!test.0.join(output).exists());
+    }
+    test.run(
+        &["check", "--stdin-filename", "new.do", "-o", "new.do"],
+        b"",
+        2,
+    );
+    assert!(!test.0.join("new.do").exists());
+}
+
+#[test]
+fn report_survives_invalid_invocations_and_loses_stale_tail_on_success() {
+    let test = CliTest::new();
+    let previous = "previous report\n".repeat(32);
+    let path = test.0.join("result.txt");
+    test.write("result.txt", &previous);
+    test.write("good.do", "display 1\n");
+    test.write("bad.do", "generate x =\n");
+    for args in [
+        ["--add-noqa", "-"],
+        ["--add-noqa=broken\nreason", "good.do"],
+        ["--add-noqa", "bad.do"],
+        ["--show-files", "missing.do"],
+        ["--show-settings", "missing.do"],
+    ] {
+        test.run(&["check", "-o", "result.txt", args[0], args[1]], b"", 2);
+        assert_eq!(fs::read_to_string(&path).unwrap(), previous);
+    }
+    test.run(&["check", "-o", "result.txt", "good.do"], b"", 0);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "All checks passed!\n");
+}
+
+#[test]
 fn mixed_fix_statistics_and_hints() {
     let test = CliTest::new();
     let input = b"sum x\ndisplay r(cmdline)\nsum y\n";
@@ -977,4 +1071,43 @@ fn suppression_explanations_never_select_additional_rules() {
         test.run(&add, b"", 0);
         assert_eq!(fs::read_to_string(&path).unwrap(), saved);
     }
+}
+
+#[test]
+fn suppression_preflight_checks_every_input_before_writing() {
+    let test = CliTest::new();
+    let input = "sum x\n";
+    test.write("a.do", input);
+    test.write("b.do", "generate y =\n");
+    test.write("c.do", input);
+    let path = test.0.join("c.do");
+    let permissions = fs::metadata(&path).unwrap().permissions();
+    let mut readonly = permissions.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&path, readonly.clone()).unwrap();
+
+    let output = test.run(
+        &["check", "--add-noqa", "missing.do", "c.do", "a.do", "b.do"],
+        b"",
+        2,
+    );
+    let report = String::from_utf8(output.stderr).unwrap();
+    assert!(report.contains("No source files changed"));
+    assert!(report.find("b.do").unwrap() < report.find("c.do").unwrap());
+    assert!(report.find("c.do").unwrap() < report.find("missing.do").unwrap());
+    for bad in ["missing.do", "c.do", "b.do"] {
+        test.run(&["check", "--add-noqa", "a.do", bad], b"", 2);
+        assert_eq!(fs::read_to_string(test.0.join("a.do")).unwrap(), input);
+    }
+
+    // A read-only file without pending changes does not block the batch.
+    fs::set_permissions(&path, permissions.clone()).unwrap();
+    test.write("c.do", "summarize x\n");
+    fs::set_permissions(&path, readonly).unwrap();
+    test.run(&["check", "--add-noqa", "a.do", "c.do"], b"", 0);
+    fs::set_permissions(&path, permissions).unwrap();
+    assert_eq!(
+        fs::read_to_string(test.0.join("a.do")).unwrap(),
+        "sum x  // noqa: ABR001\n"
+    );
 }

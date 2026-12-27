@@ -54,6 +54,48 @@ fn cache_hits_and_invalidation() {
 }
 
 #[test]
+fn cache_hits_survive_expiration_when_saving_new_results() {
+    let test = CliTest::new();
+    for file in ["active.do", "idle.do", "new.do"] {
+        test.write(file, "display 1\n");
+    }
+    test.run(&["check", "active.do", "idle.do"], b"", 0);
+    let dir = test.0.join(".stuff_cache").join(env!("CARGO_PKG_VERSION"));
+    let shard = fs::read_dir(dir).unwrap().next().unwrap().unwrap().path();
+    let mut entries: serde_json::Value =
+        serde_json::from_slice(&fs::read(&shard).unwrap()).unwrap();
+    let entries = entries.as_object_mut().unwrap();
+    assert_eq!(entries.len(), 2);
+    for entry in entries.values_mut() {
+        entry["last_seen"] = 0.into();
+    }
+    let aged = serde_json::to_vec(entries).unwrap();
+
+    let check_hits = |files: &[&str], expected: usize| {
+        let output = test.run(files, b"", 0);
+        let debug = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            debug.contains(&format!("Cache hits: {expected} ")),
+            "{debug}"
+        );
+    };
+    // Both a mixed hit/miss and an all-hit run must renew an old entry.
+    fs::write(&shard, &aged).unwrap();
+    check_hits(&["check", "-v", "active.do", "new.do"], 1);
+    check_hits(&["check", "-v", "active.do", "new.do"], 2);
+    check_hits(&["check", "-v", "idle.do"], 0);
+
+    fs::write(&shard, &aged).unwrap();
+    check_hits(&["check", "-v", "active.do"], 1);
+    let refreshed = fs::read(&shard).unwrap();
+    assert_ne!(refreshed, aged);
+    check_hits(&["check", "-v", "active.do"], 1);
+    assert_eq!(fs::read(&shard).unwrap(), refreshed);
+    check_hits(&["check", "-v", "new.do"], 0);
+    check_hits(&["check", "-v", "active.do"], 1);
+}
+
+#[test]
 fn format_cache_and_settings() {
     let test = CliTest::new();
     test.write("nested/file.do", "if 1 {\ndisplay 1\n}\n");
@@ -114,6 +156,39 @@ fn cache_environment_and_clean() {
         test.run(&["clean", "-q"], b"", 0);
         assert!(cache.is_symlink() && test.0.join("custom").is_dir());
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn cache_links_cannot_hide_source_files() {
+    use std::os::unix::fs::symlink;
+
+    let test = CliTest::new();
+    fs::create_dir(test.0.join(".git")).unwrap();
+    test.write("src/a.do", "sum x\n");
+    let src = test.0.join("src");
+    let cache = test.0.join(".stuff_cache");
+    symlink(&src, &cache).unwrap();
+    for _ in 0..2 {
+        let output = test.run(&["check"], b"", 1);
+        assert!(String::from_utf8_lossy(&output.stdout).contains("ABR001"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("cache symlink"));
+    }
+    test.run(&["check", "--no-cache"], b"", 1);
+    assert!(cache.is_symlink());
+    assert_eq!(fs::read_dir(&src).unwrap().count(), 1);
+
+    let missing = test.0.join("missing");
+    symlink(&missing, test.0.join("custom")).unwrap();
+    test.run(&["format", "--check", "--cache-dir=custom"], b"", 0);
+    assert!(!missing.exists());
+
+    let custom = test.0.join("other");
+    fs::create_dir(&custom).unwrap();
+    symlink(&src, custom.join(env!("CARGO_PKG_VERSION"))).unwrap();
+    test.run(&["format", "--check", "--cache-dir=other"], b"", 0);
+    assert_eq!(fs::read_dir(&src).unwrap().count(), 1);
+    assert_eq!(fs::read_to_string(src.join("a.do")).unwrap(), "sum x\n");
 }
 
 #[test]

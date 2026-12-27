@@ -20,7 +20,7 @@ pub(crate) fn fix_file(
     let mut candidates: Vec<_> = diagnostics
         .iter()
         .filter_map(|diagnostic| {
-            let rule = diagnostic.rule?;
+            let rule = diagnostic.rule()?;
             let fix = diagnostic.fix.as_ref()?;
             fix.applies(unsafe_fixes.required_applicability())
                 .then_some((rule, fix))
@@ -71,7 +71,7 @@ mod tests {
 
     fn diagnostic(fix: Fix) -> Diagnostic {
         Diagnostic {
-            rule: Some(Rule::AbbreviatedWeight),
+            kind: crate::message::DiagnosticKind::Rule(Rule::AbbreviatedWeight),
             range: fix.edits()[0].range(),
             message: String::new(),
             fix_title: None,

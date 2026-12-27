@@ -5,6 +5,94 @@ const INPUT: &[u8] = b"if 1 {\nsu x [aw=w]\n}\n";
 const OUTPUT: &[u8] = b"if 1 {\n    su x [aw=w]\n}\n";
 
 #[test]
+fn io_errors_preserve_other_diagnostics() {
+    let test = CliTest::new();
+    test.write("b.do", "gen x=1\n");
+    for (command, status, error, finding) in [
+        (&["check"][..], 1, "E902", "ABR001"),
+        (&["format", "--check"][..], 2, "io", "unformatted"),
+    ] {
+        let run = |format| {
+            let mut args = command.to_vec();
+            args.extend([format, "c.do", "b.do", "a.do", "./a.do"]);
+            let output = test.run(&args, b"", status);
+            assert!(output.stderr.is_empty(), "{output:?}");
+            output.stdout
+        };
+        let rows: Vec<serde_json::Value> =
+            serde_json::from_slice(&run("--output-format=json")).unwrap();
+        let lines: Vec<serde_json::Value> = String::from_utf8(run("--output-format=json-lines"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(rows, lines);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[1]["code"], finding);
+        assert_eq!(rows[1]["fix"]["applicability"], "safe");
+        for (row, name) in [(&rows[0], "a.do"), (&rows[2], "c.do")] {
+            assert!(row["filename"].as_str().unwrap().ends_with(name));
+            assert_eq!(row["code"], error);
+            assert!(row["fix"].is_null() && row["noqa_row"].is_null());
+            assert_eq!(row["location"], row["end_location"]);
+            if error == "E902" {
+                assert_eq!(row["name"], "io-error");
+                assert_eq!(row["location"], serde_json::json!({"row": 1, "column": 1}));
+            } else {
+                assert!(row["location"].is_null());
+            }
+        }
+        let concise = String::from_utf8(run("--output-format=concise")).unwrap();
+        assert!(concise.contains(error) && concise.contains(finding));
+    }
+
+    let report = test.run(
+        &[
+            "check",
+            "--statistics",
+            "--output-format=json",
+            "a.do",
+            "c.do",
+        ],
+        b"",
+        1,
+    );
+    let stats: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(stats[0]["code"], "E902");
+    assert_eq!(stats[0]["count"], 2);
+    assert_eq!(stats[0]["fixable"], false);
+    assert_eq!(fs::read(test.0.join("b.do")).unwrap(), b"gen x=1\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_file_preserves_other_findings() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let test = CliTest::new();
+    test.write("a.do", "display 1\n");
+    let path = test.0.join("a.do");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    // Privileged processes may still read a file with mode 000.
+    if fs::File::open(&path).is_ok() {
+        return;
+    }
+    test.write("b.do", "gen x=1\n");
+    for (command, status, error, finding) in [
+        (&["check"][..], 1, "E902", "ABR001"),
+        (&["format", "--check"][..], 2, "io", "unformatted"),
+    ] {
+        let mut args = command.to_vec();
+        args.extend(["--output-format=json", "a.do", "b.do"]);
+        let output = test.run(&args, b"", status);
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["code"], error);
+        assert_eq!(rows[1]["code"], finding);
+    }
+}
+
+#[test]
 fn stdin_modes() {
     let test = CliTest::new();
     let check = test.run(&["format", "--check", "-"], INPUT, 1);

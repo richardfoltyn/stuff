@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 4C is complete. Phase 5 is next.** Start with the [phase 5 handoff](#phase-5-handoff), [CLI matrix](#phase-4c-cli-parity), [shared interfaces](#phase-3-interfaces) and [release criteria](#release-criteria).
+**Phase 4C.1 is complete. Phase 5 is next.** Start with the [phase 5 handoff](#phase-5-handoff), [CLI matrix](#phase-4c-cli-parity), [shared interfaces](#phase-3-interfaces) and [release criteria](#release-criteria).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -47,11 +47,12 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 4B. Formatter (complete) | Implemented the [agreed defaults](#canonical-formatting) with the shared parser and Ruff printer. | Verified [golden outputs, source preservation, idempotence and compatibility with safe fixes](#phase-4b-verification). |
 | 4B.1. Formatter review corrections (complete) | Preserve suppression scope in semicolon mode, indent annotated continuations and document the macro assumption. | Check lint results before and after formatting, exact skipped bytes, macro-generated strings in Stata 18 and 19 and second-pass stability. |
 | 4C. CLI and integration (complete) | Implemented the [agreed Ruff interface](#phase-4c-cli-parity), configuration, output, suppressions and cache. | Verified [CLI parity, cache behavior and the combined workflow](#phase-4c-verification). |
-| 5. Integration and release review | Run the final review on the phase 4C commit. | Check the release criteria below against the final tree. |
+| 4C.1. CLI review corrections (complete) | Protected output destinations and cache paths, preserved per-file diagnostics, reported suppression writes and refreshed active cache entries. | Verified [mixed inputs, aliases, suppression batches and cache aging](#phase-4c1-review-corrections). |
+| 5. Integration and release review | Run the final review on the phase 4C.1 commit. | Check the release criteria below against the final tree. |
 
 ### Sequential work in phase 4
 
-Work through 4A, 4A.1, 4B, 4B.1 and 4C in order on `main`, with one implementation agent at a time unless the user requests delegation. Start each in a fresh context from the preceding verified commit. Delegate builds, Clippy and end-of-task test runs as required by the global instructions. At each handoff, update the active phase and the next task in this plan, include the updated plan in the phase commit and stop for review.
+Work through 4A, 4A.1, 4B, 4B.1, 4C and 4C.1 in order on `main`, with one implementation agent at a time unless the user requests delegation. Start each in a fresh context from the preceding verified commit. Delegate builds, Clippy and end-of-task test runs as required by the global instructions. At each handoff, update the active phase and the next task in this plan, include the updated plan in the phase commit and stop for review.
 
 ### Resuming in a fresh context
 
@@ -59,11 +60,21 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Phase 5 handoff
 
-Start phase 5 on `main` at the commit with subject prefix `Phase 4C:` (parent `7e099d2`). Review that tree against the [release criteria](#release-criteria). Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. Work from the [CLI matrix](#phase-4c-cli-parity), [verification](#phase-4c-verification) and [Ruff comparison](#phase-4c-comparison-with-ruff-0177). The four rules, [vocabulary](#phase-4a-vocabulary), [macro assumption](#canonical-formatting) and formatter defaults are unchanged.
+Start phase 5 on `main` at the phase 4C.1 commit (parent `c631de8`). Review that tree against the [release criteria](#release-criteria). Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. Work from the [CLI matrix](#phase-4c-cli-parity), [review corrections](#phase-4c1-review-corrections) and [Ruff comparison](#phase-4c-comparison-with-ruff-0177). See the [vocabulary](#phase-4a-vocabulary) and [macro assumption](#canonical-formatting) for the scope of static analysis.
 
 1. Audit dispatch, output streams and cache invalidation in `crates/stuff/src/{args,lib,cache,diagnostics,printer}.rs` and `commands/`. Recheck layered settings and symlink restrictions in `stuff_workspace/src/{configuration,resolver,settings}.rs`.
 2. Review physical-line suppressions in `stuff_linter/src/{noqa,linter}.rs` and their interaction with formatting, including semicolon lines, existing explanations and protected text. Recheck failed writes and malformed input through the release binary.
 3. Reproduce the offline export, size, dependency and timing checks and the [combined workflow](crates/stuff/tests/cli/ssc.rs). Delegate builds, Clippy and final tests. Record review findings and remaining limitations before the phase 5 commit.
+
+### Phase 4C.1 review corrections
+
+- **Reports.** Discover inputs before opening a lint report. Compare resolved paths and file identities, including hard links to files found during directory traversal. Reject a missing input that doubles as an output destination. Use device and inode numbers for Unix paths and the existing `same-file` package for redirected stdin and non-Unix paths.
+- **Per-file errors.** The resolver returns file-specific failures alongside usable paths. `Diagnostic.kind` distinguishes lint rules, invalid syntax and file errors. Emit `E902` for lint and `io` for format checks in path order alongside the other findings. Missing inputs yield status 1 for ordinary lint checks and 2 for format checks. Invalid project configuration still stops discovery.
+- **Suppression writes.** Prepare all edits and check access to the files that need changes before writing. Fail the batch before writes on discovery, read, parse or preflight errors. A later write failure reports each successful and failed path. Each replacement retains the intervening-edit check.
+- **Cache isolation.** Before cache initialization, check the root, version directory and shard for symlinks. Use uncached processing if a link is present. This prevents a linked source directory from receiving the cache's wildcard `.gitignore`.
+- **Retention.** Refresh hits through the existing cache update queue after one day. This bounds writes on repeated runs and persists recent use even if every lookup hits. A later invocation scanning other files can then prune entries idle for over 30 days without dropping recently reused files.
+
+Rustfmt, strict Clippy, the locked offline release build and all 120 tests passed in the sandbox. The stripped Linux x86-64 binary measured 4,482,912 bytes. Independent checks covered 23 report destination and redirection cases, 12 mixed-input JSON and JSON Lines cases, suppression batches with preflight and late failures, cache symlinks and simulated 32-day aging. Seven small do-files preserved their results after suppression insertion in both Stata 18 and 19. The ten-file SSC workflow applied 1,157 fixes, formatted ten files and produced empty second diffs and byte-identical repeat writes.
 
 ### Phase 4C verification
 
@@ -180,7 +191,7 @@ Using the [phase 3 timing procedure](#phase-3-baseline) on pristine copies, each
 
 | Consumer | Contract to preserve |
 | --- | --- |
-| CLI and workspace | Each command partitions arguments, normalizes virtual paths and calls `resolve::resolve`. `project_files_in_path` returns sorted, deduplicated `ResolvedFile` values and a `Resolver`. For aliases use `path()` for reporting, `target()` for I/O and `linter_settings(&resolver)` to respect both sets of restrictions. Invocation modes come from `RootProject.project.settings`. |
+| CLI and workspace | Each command partitions arguments, normalizes virtual paths and calls `resolve::resolve`. `project_files_in_path` returns `ProjectFiles` with sorted, deduplicated `ResolvedFile` values, a `Resolver` and per-path discovery errors. For aliases use `path()` for reporting, `target()` for I/O and `linter_settings(&resolver)` to respect both sets of restrictions. Invocation modes come from `RootProject.project.settings`. |
 | Linter | `lint_only(path, settings, noqa, source)` returns `LinterResult`. `lint_fix(path, noqa, unsafe_fixes, settings, source)` returns a fallible `FixerResult` with the final diagnostics, `Cow<str>` and per-rule counts. Both call `check_path` with a recovering parse and `Indexer`. Syntax errors prevent AST fixes. Diagnostics and edits use half-open byte ranges in the corresponding buffer. |
 | Formatter | `format_module_source(&str, StataFormatOptions) -> Result<Printed, FormatModuleError>` uses `parse_module`, `Indexer::from_tokens` and `format_module_ast`. Changed output must reparse and pass the [phase 4B checks](#phase-4b-comparison-with-ruff-0177), including logical statement boundaries. Only the CLI renders Unicode locations, diffs and writes. |
 | Shared AST | `Weight::canonical_name` resolves the four static types. Only edit `Weight.names`. Generic weights, observation indices and unresolved syntax stay untouched. Dynamic lists beginning with a recognizable type are opaque. Both consumers use the same statement ranges and token trivia. |

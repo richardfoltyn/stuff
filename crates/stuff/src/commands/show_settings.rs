@@ -1,15 +1,9 @@
-use crate::args::ConfigArguments;
 use anyhow::{Context, Result};
-use std::{io::Write, path::PathBuf};
-use stuff_workspace::resolver::{RootProject, project_files_in_path};
+use std::io::Write;
+use stuff_workspace::resolver::ProjectFiles;
 
-pub(crate) fn show_settings(
-    files: &[PathBuf],
-    root: &RootProject,
-    config: &ConfigArguments,
-    writer: &mut impl Write,
-) -> Result<()> {
-    let (paths, resolver) = project_files_in_path(files, root, config)?;
+pub(crate) fn show_settings(project: ProjectFiles<'_>, writer: &mut dyn Write) -> Result<()> {
+    let (paths, resolver) = project.into_files()?;
     let path = paths.first().context("No Stata files found")?.path();
     let project = resolver.resolve_with_path(path);
     writeln!(writer, "Resolved settings for: \"{}\"", path.display())?;

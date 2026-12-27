@@ -2,9 +2,16 @@ use crate::registry::Rule;
 use ruff_diagnostics::Fix;
 use ruff_text_size::{Ranged, TextRange};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiagnosticKind {
+    Rule(Rule),
+    InvalidSyntax,
+    IoError,
+}
+
 #[derive(Debug)]
 pub struct Diagnostic {
-    pub rule: Option<Rule>,
+    pub kind: DiagnosticKind,
     pub range: TextRange,
     pub message: String,
     pub fix_title: Option<String>,
@@ -15,7 +22,7 @@ impl Diagnostic {
     #[must_use]
     pub fn invalid_syntax(range: TextRange, message: String) -> Self {
         Self {
-            rule: None,
+            kind: DiagnosticKind::InvalidSyntax,
             range,
             message,
             fix_title: None,
@@ -24,8 +31,40 @@ impl Diagnostic {
     }
 
     #[must_use]
-    pub fn code(&self) -> &'static str {
-        self.rule.map_or("invalid-syntax", Rule::noqa_code)
+    pub fn io_error(message: String) -> Self {
+        Self {
+            kind: DiagnosticKind::IoError,
+            range: TextRange::default(),
+            message,
+            fix_title: None,
+            fix: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn rule(&self) -> Option<Rule> {
+        match self.kind {
+            DiagnosticKind::Rule(rule) => Some(rule),
+            DiagnosticKind::InvalidSyntax | DiagnosticKind::IoError => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self.kind {
+            DiagnosticKind::Rule(rule) => rule.noqa_code(),
+            DiagnosticKind::InvalidSyntax => "invalid-syntax",
+            DiagnosticKind::IoError => "E902",
+        }
+    }
+
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self.kind {
+            DiagnosticKind::Rule(rule) => rule.name(),
+            DiagnosticKind::InvalidSyntax => "invalid-syntax",
+            DiagnosticKind::IoError => "io-error",
+        }
     }
 
     pub fn set_fix(&mut self, fix: Fix) {

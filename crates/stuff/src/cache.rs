@@ -23,6 +23,7 @@ use stuff_workspace::{
 
 pub(crate) const CACHE_DIR_NAME: &str = ".stuff_cache";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const DAY: u64 = 24 * 60 * 60;
 
 fn hash(value: impl Hash) -> u64 {
     let mut state = CacheKeyHasher::new();
@@ -89,14 +90,16 @@ pub(crate) struct Cache {
     files: BTreeMap<u64, FileCache>,
     changes: Mutex<Vec<FileCacheKey>>,
     hits: AtomicUsize,
+    opened_at: u64,
 }
 
 impl Cache {
     fn open(settings: &Settings) -> io::Result<Self> {
         let dir = &settings.cache_dir;
-        init(dir)?;
         let key = cache_key(settings);
         let path = dir.join(VERSION).join(format!("stuff-{key:016x}"));
+        check_cache_path(dir, &path)?;
+        init(dir)?;
         let files = match fs::read(&path) {
             Ok(data) => serde_json::from_slice(&data).unwrap_or_default(),
             Err(err) if err.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
@@ -107,18 +110,27 @@ impl Cache {
             files,
             changes: Mutex::default(),
             hits: AtomicUsize::default(),
+            opened_at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
         })
     }
 
     pub(crate) fn get(&self, key: FileCacheKey) -> bool {
-        let hit = self
-            .files
-            .get(&key.id)
-            .is_some_and(|entry| entry.fingerprint == key.fingerprint);
-        if hit {
-            self.hits.fetch_add(1, Ordering::Relaxed);
+        let Some(entry) = self.files.get(&key.id) else {
+            return false;
+        };
+        if entry.fingerprint != key.fingerprint {
+            return false;
         }
-        hit
+        // A later process can prune this shard without visiting this file.
+        // Persist a hit at most once a day, even on runs with no misses.
+        if self.opened_at.saturating_sub(entry.last_seen) >= DAY {
+            self.update(key);
+        }
+        self.hits.fetch_add(1, Ordering::Relaxed);
+        true
     }
 
     pub(crate) fn update(&self, key: FileCacheKey) {
@@ -130,12 +142,9 @@ impl Cache {
         if changes.is_empty() {
             return Ok(());
         }
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        let now = self.opened_at;
         self.files
-            .retain(|_, entry| now.saturating_sub(entry.last_seen) <= 30 * 86400);
+            .retain(|_, entry| now.saturating_sub(entry.last_seen) <= 30 * DAY);
         for key in changes {
             self.files.insert(
                 key.id,
@@ -160,6 +169,25 @@ impl Cache {
         }
         result
     }
+}
+
+/// Cache metadata includes a wildcard .gitignore. Check each cache-owned
+/// component before creating anything so a link cannot hide project sources.
+fn check_cache_path(dir: &Path, file: &Path) -> io::Result<()> {
+    for path in [dir, &dir.join(VERSION), file] {
+        match fs::symlink_metadata(path) {
+            Ok(meta) if meta.is_symlink() => {
+                return Err(io::Error::other(format!(
+                    "Refusing to follow cache symlink {}",
+                    path.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => break,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
 }
 
 fn init(dir: &Path) -> io::Result<()> {

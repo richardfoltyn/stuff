@@ -66,7 +66,7 @@ pub fn check_path(
     check_ast(module, parsed.tokens(), &mut context);
     let mut diagnostics = context.diagnostics;
     diagnostics.retain_mut(|diagnostic| {
-        let Some(rule) = diagnostic.rule else {
+        let Some(rule) = diagnostic.rule() else {
             return true;
         };
         if !settings.rules.should_fix(rule) {
@@ -74,7 +74,7 @@ pub fn check_path(
         }
         noqa == Noqa::Disabled || !rule_is_ignored(rule, diagnostic.start(), source, indexer)
     });
-    diagnostics.sort_by_key(|diagnostic| (diagnostic.start(), diagnostic.rule));
+    diagnostics.sort_by_key(|diagnostic| (diagnostic.start(), diagnostic.rule()));
     diagnostics
 }
 
@@ -143,11 +143,11 @@ pub fn add_suppressions_to_path(
             lint_parsed(path, settings, Noqa::Enabled, &transformed, &after).diagnostics;
         let expected = findings
             .iter()
-            .map(|d| (index.line_column(d.start(), source), d.rule))
+            .map(|d| (index.line_column(d.start(), source), d.rule()))
             .filter(|(at, _)| !added.contains(&at.line));
         let actual = remaining
             .iter()
-            .map(|d| (next.line_column(d.start(), &transformed), d.rule));
+            .map(|d| (next.line_column(d.start(), &transformed), d.rule()));
         ensure!(
             expected.eq(actual),
             "A suppression would change unrelated diagnostics"

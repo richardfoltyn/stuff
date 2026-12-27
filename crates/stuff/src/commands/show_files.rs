@@ -1,15 +1,14 @@
 use crate::args::ConfigArguments;
 use anyhow::Result;
-use std::{io::Write, path::PathBuf};
-use stuff_workspace::resolver::{RootProject, project_files_in_path};
+use std::io::Write;
+use stuff_workspace::resolver::ProjectFiles;
 
 pub(crate) fn show_files(
-    files: &[PathBuf],
-    root: &RootProject,
+    project: ProjectFiles<'_>,
     config: &ConfigArguments,
-    writer: &mut impl Write,
+    writer: &mut dyn Write,
 ) -> Result<()> {
-    let (paths, _) = project_files_in_path(files, root, config)?;
+    let (paths, _) = project.into_files()?;
     config.report_discovery(paths.len());
     for file in paths {
         writeln!(writer, "{}", file.path().display())?;

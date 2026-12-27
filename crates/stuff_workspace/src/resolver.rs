@@ -3,7 +3,7 @@ use crate::{
     configuration::Configuration,
     stuff_toml::{find_settings_toml, load_options, settings_toml},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use ignore::{WalkBuilder, WalkState};
 use std::{
     borrow::Cow,
@@ -142,14 +142,19 @@ impl<'a> Resolver<'a> {
         input: &Path,
         path: &Path,
         transformer: &dyn ConfigurationTransformer,
+        errors: &mut BTreeMap<PathBuf, String>,
     ) -> Result<Option<PathBuf>> {
         self.discover(path, true, transformer)?;
         if !project_file_at_path(path, self) {
             return Ok(None);
         }
-        let target = input
-            .canonicalize()
-            .with_context(|| format!("Failed to resolve {}", input.display()))?;
+        let target = match input.canonicalize() {
+            Ok(target) => target,
+            Err(error) => {
+                errors.insert(path.to_owned(), error.to_string());
+                return Ok(None);
+            }
+        };
         if path != target {
             self.discover(&target, true, transformer)?;
             if is_excluded(&target, &self.resolve(&target).file_resolver) {
@@ -201,6 +206,29 @@ pub enum ResolvedFile {
 }
 
 impl ResolvedFile {
+    fn nested(target: &Path, alias: Option<PathBuf>) -> Self {
+        match alias {
+            Some(path) => Self::Alias {
+                path,
+                target: target.to_owned(),
+                root: false,
+            },
+            None => Self::Nested(target.to_owned()),
+        }
+    }
+
+    fn explicit(path: PathBuf, target: PathBuf) -> Self {
+        if path == target {
+            Self::Root(path)
+        } else {
+            Self::Alias {
+                path,
+                target,
+                root: true,
+            }
+        }
+    }
+
     #[must_use]
     pub fn path(&self) -> &Path {
         match self {
@@ -293,38 +321,62 @@ fn directory_alias(
     Some(aliases.get(root)?.join(path.strip_prefix(root).ok()?))
 }
 
+/// Keep path-specific errors alongside usable inputs. Invalid configuration
+/// still aborts discovery before any source file can be changed.
+pub struct ProjectFiles<'a> {
+    pub files: Vec<ResolvedFile>,
+    pub resolver: Resolver<'a>,
+    pub errors: BTreeMap<PathBuf, String>,
+}
+
+impl<'a> ProjectFiles<'a> {
+    /// Require complete discovery for commands without a diagnostic stream.
+    ///
+    /// # Errors
+    /// Returns the first path-specific error in filename order.
+    pub fn into_files(self) -> Result<(Vec<ResolvedFile>, Resolver<'a>)> {
+        if let Some((path, message)) = self.errors.first_key_value() {
+            bail!("Failed to resolve {}: {message}", path.display());
+        }
+        Ok((self.files, self.resolver))
+    }
+}
+
+fn walk_error_path(error: &ignore::Error) -> Option<&Path> {
+    match error {
+        ignore::Error::WithPath { path, .. } => Some(path),
+        ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
+            walk_error_path(err)
+        }
+        _ => None,
+    }
+}
+
 /// Discover and deduplicate inputs before dispatching either command.
 ///
 /// # Errors
-/// Returns an error for inaccessible paths or invalid project settings.
+/// Returns an error for invalid project settings or a global traversal failure.
 pub fn project_files_in_path<'a>(
     paths: &[PathBuf],
     root: &'a RootProject,
     transformer: &(dyn ConfigurationTransformer + Sync),
-) -> Result<(Vec<ResolvedFile>, Resolver<'a>)> {
+) -> Result<ProjectFiles<'a>> {
     let mut resolver = Resolver::new(root);
     let mut files = BTreeMap::new();
     let mut directories = BTreeMap::new();
+    let mut errors = BTreeMap::new();
     let cwd = std::env::current_dir()?;
     for input in paths {
         let path = normalize_path(&cwd.join(input));
-        let Some(target) = resolver.explicit_target(input, &path, transformer)? else {
+        let Some(target) = resolver.explicit_target(input, &path, transformer, &mut errors)? else {
             continue;
         };
         if target.is_dir() {
             directories.entry(target).or_insert(path);
         } else {
-            files.entry(target.clone()).or_insert_with(|| {
-                if path == target {
-                    ResolvedFile::Root(path)
-                } else {
-                    ResolvedFile::Alias {
-                        path,
-                        target,
-                        root: true,
-                    }
-                }
-            });
+            files
+                .entry(target.clone())
+                .or_insert_with(|| ResolvedFile::explicit(path, target));
         }
     }
     let mut roots = directories.keys();
@@ -337,15 +389,26 @@ pub fn project_files_in_path<'a>(
         builder
             .standard_filters(root.project.settings.file_resolver.respect_gitignore)
             .hidden(false);
-        let state = Mutex::new((&mut resolver, &mut files, None));
+        let state = Mutex::new((&mut resolver, &mut files, &mut errors, None));
         builder.build_parallel().run(|| {
             Box::new(|result| {
                 let mut state = state
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let (resolver, files, error) = &mut *state;
+                let (resolver, files, errors, error) = &mut *state;
                 let step = || -> Result<WalkState> {
-                    let entry = result?;
+                    let entry = match result {
+                        Ok(entry) => entry,
+                        Err(err) => {
+                            if let (Some(path), Some(cause)) =
+                                (walk_error_path(&err), err.io_error())
+                            {
+                                errors.insert(path.to_owned(), cause.to_string());
+                                return Ok(WalkState::Continue);
+                            }
+                            return Err(err.into());
+                        }
+                    };
                     let path = entry.path();
                     let alias = directory_alias(&directories, path, entry.depth());
                     if entry.depth() > 0 && resolver.resolve(path).file_resolver.is_excluded(path) {
@@ -368,17 +431,9 @@ pub fn project_files_in_path<'a>(
                             Some("do" | "ado")
                         )
                     {
-                        files.entry(path.to_owned()).or_insert_with(|| {
-                            if let Some(alias) = alias {
-                                ResolvedFile::Alias {
-                                    path: alias,
-                                    target: path.to_owned(),
-                                    root: false,
-                                }
-                            } else {
-                                ResolvedFile::Nested(path.to_owned())
-                            }
-                        });
+                        files
+                            .entry(path.to_owned())
+                            .or_insert_with(|| ResolvedFile::nested(path, alias));
                     }
                     Ok(WalkState::Continue)
                 };
@@ -388,7 +443,7 @@ pub fn project_files_in_path<'a>(
                 })
             })
         });
-        if let (_, _, Some(error)) = state
+        if let (_, _, _, Some(error)) = state
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
         {
@@ -397,5 +452,9 @@ pub fn project_files_in_path<'a>(
     }
     let mut files: Vec<_> = files.into_values().collect();
     files.sort_unstable_by(|a, b| a.path().cmp(b.path()));
-    Ok((files, resolver))
+    Ok(ProjectFiles {
+        files,
+        resolver,
+        errors,
+    })
 }

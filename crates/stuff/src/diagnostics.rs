@@ -1,6 +1,6 @@
 use crate::cache::{Cache, FileCacheKey};
 use crate::fs::{diff, write_if_unchanged};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use ruff_text_size::{TextRange, TextSize};
 use std::{
     io::{self, Write},
@@ -23,6 +23,20 @@ pub(crate) struct Diagnostics {
     pub(crate) inner: Vec<Diagnostic>,
     pub(crate) fixed: FixTable,
     pub(crate) diff: Option<String>,
+    pub(crate) write_failed: bool,
+}
+
+impl Diagnostics {
+    pub(crate) fn io_error(path: PathBuf, message: String) -> Self {
+        Self {
+            path,
+            source: String::new(),
+            inner: vec![Diagnostic::io_error(message)],
+            fixed: FixTable::new(),
+            diff: None,
+            write_failed: false,
+        }
+    }
 }
 
 pub(crate) fn lint_path(
@@ -33,8 +47,15 @@ pub(crate) fn lint_path(
     mode: FixMode,
     unsafe_fixes: UnsafeFixes,
 ) -> Result<Diagnostics> {
-    let bytes = std::fs::read(file.target())
-        .with_context(|| format!("Failed to read {}", file.path().display()))?;
+    let bytes = match std::fs::read(file.target()) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            return Ok(Diagnostics::io_error(
+                file.path().to_owned(),
+                error.to_string(),
+            ));
+        }
+    };
     let cached = cache.filter(|_| noqa == Noqa::Enabled).and_then(|cache| {
         let key = FileCacheKey::new(
             file,
@@ -53,6 +74,7 @@ pub(crate) fn lint_path(
             inner: Vec::new(),
             fixed: FixTable::new(),
             diff: None,
+            write_failed: false,
         });
     }
     let diagnostics = lint_source(
@@ -108,6 +130,7 @@ fn lint_source(
                 inner: vec![Diagnostic::invalid_syntax(range, "Invalid UTF-8".into())],
                 fixed: FixTable::new(),
                 diff: None,
+                write_failed: false,
             });
         }
     };
@@ -126,7 +149,11 @@ fn lint_source(
                 .lock()
                 .write_all(fixed.transformed.as_bytes())?,
             (FixMode::Apply, Some(target)) if changed => {
-                write_if_unchanged(target, &source, &fixed.transformed)?;
+                if let Err(error) = write_if_unchanged(target, &source, &fixed.transformed) {
+                    let mut failure = Diagnostics::io_error(path, format!("{error:#}"));
+                    failure.write_failed = true;
+                    return Ok(failure);
+                }
             }
             (FixMode::Diff, _) if changed => {
                 diff_output = Some(diff(&source, &fixed.transformed, filename));
@@ -150,5 +177,6 @@ fn lint_source(
         inner: result.diagnostics,
         fixed,
         diff: diff_output,
+        write_failed: false,
     })
 }

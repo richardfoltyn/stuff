@@ -7,7 +7,7 @@ pub trait ViolationMetadata {
 pub trait Violation: ViolationMetadata + Sized {
     fn into_diagnostic(self, range: ruff_text_size::TextRange) -> crate::message::Diagnostic {
         crate::message::Diagnostic {
-            rule: Some(Self::rule()),
+            kind: crate::message::DiagnosticKind::Rule(Self::rule()),
             range,
             message: self.message(),
             fix_title: self.fix_title(),

@@ -18,7 +18,7 @@ use stuff_linter::logging::LogLevel;
 use stuff_stata_formatter::{FormatModuleError, format_module_source};
 use stuff_workspace::{
     FormatterSettings,
-    resolver::{ResolvedFile, RootProject, project_files_in_path},
+    resolver::{ProjectFiles, ResolvedFile, RootProject, project_files_in_path},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -78,6 +78,7 @@ enum FormatResult {
         range: TextRange,
         message: String,
     },
+    Io(String),
 }
 
 fn format_path(
@@ -87,8 +88,10 @@ fn format_path(
     mode: FormatMode,
 ) -> Result<FormatResult> {
     let path = file.path();
-    let bytes = std::fs::read(file.target())
-        .with_context(|| format!("Failed to read {}", path.display()))?;
+    let bytes = match std::fs::read(file.target()) {
+        Ok(bytes) => bytes,
+        Err(err) => return Ok(FormatResult::Io(err.to_string())),
+    };
     let key = |content: &[u8]| {
         let cache = cache?;
         let key = FileCacheKey::new(file, content, ("format", mode), ())?;
@@ -172,6 +175,7 @@ fn modified_range(before: &str, after: &str) -> (TextRange, TextRange) {
 
 fn write_changed(emitter: &mut Emitter, path: &Path, result: &FormatResult) -> Result<()> {
     let fix;
+    let io_message;
     let (source, range, code, message, edit, formatted) = match result {
         FormatResult::Diff {
             unformatted,
@@ -180,7 +184,7 @@ fn write_changed(emitter: &mut Emitter, path: &Path, result: &FormatResult) -> R
             let (old, new) = modified_range(unformatted, formatted);
             fix = Fix::safe_edit(Edit::range_replacement(formatted[new].to_owned(), old));
             (
-                unformatted,
+                unformatted.as_str(),
                 old,
                 "unformatted",
                 "File would be reformatted",
@@ -193,13 +197,24 @@ fn write_changed(emitter: &mut Emitter, path: &Path, result: &FormatResult) -> R
             range,
             message,
         } => (
-            source,
+            source.as_str(),
             *range,
             "invalid-syntax",
             message.as_str(),
             None,
             None,
         ),
+        FormatResult::Io(error) => {
+            io_message = format!("{}: {error}", path.display());
+            (
+                "",
+                TextRange::default(),
+                "io",
+                io_message.as_str(),
+                None,
+                None,
+            )
+        }
         _ => return Ok(()),
     };
     let index = LineIndex::from_source_text(source);
@@ -210,7 +225,8 @@ fn write_changed(emitter: &mut Emitter, path: &Path, result: &FormatResult) -> R
             index: &index,
             range,
             code,
-            rule: None,
+            name: code,
+            has_source: !matches!(result, FormatResult::Io(_)),
             message,
             fix: edit,
             help: None,
@@ -226,33 +242,57 @@ pub(crate) fn format(
     root: &RootProject,
 ) -> Result<ExitStatus> {
     let mode = FormatMode::from_cli(cli);
-    let (mut files, resolver) = project_files_in_path(&cli.files, root, config)?;
-    config.report_discovery(files.len());
-    if files.is_empty() {
+    let ProjectFiles {
+        mut files,
+        resolver,
+        errors,
+    } = project_files_in_path(&cli.files, root, config)?;
+    config.report_discovery(files.len() + errors.len());
+    if files.is_empty() && errors.is_empty() {
         return Ok(ExitStatus::Success);
     }
     files.retain(|file| !file.excluded_for(&resolver, |settings| &settings.formatter.exclude));
     let caches = PackageCacheMap::init(&files, &resolver, config);
-    let results: Vec<_> = files
+    let mut results: Vec<_> = files
         .par_iter()
         .map(|file| {
             let settings = resolver.resolve(file.path());
-            format_path(file, caches.get(settings), &settings.formatter, mode)
+            (
+                file.path(),
+                format_path(file, caches.get(settings), &settings.formatter, mode),
+            )
         })
         .collect();
     caches.persist();
+    if !errors.is_empty() {
+        results.extend(
+            errors
+                .iter()
+                .map(|(path, message)| (path.as_path(), Ok(FormatResult::Io(message.clone())))),
+        );
+        results.sort_unstable_by_key(|(path, _)| *path);
+    }
     let (mut changed, mut unchanged, mut failed) = (0, 0, false);
     let format = root.project.settings.output_format;
     let mut stdout = io::stdout().lock();
     let mut emitter = (mode == FormatMode::Check && config.log_level > LogLevel::Silent)
         .then(|| Emitter::new(format, config.color, &mut stdout));
-    for (file, result) in files.iter().zip(&results) {
+    for (path, result) in &results {
         match result {
             Ok(result) => {
                 if let Some(emitter) = &mut emitter {
-                    write_changed(emitter, file.path(), result)?;
+                    write_changed(emitter, path, result)?;
                 }
                 match result {
+                    FormatResult::Io(message) => {
+                        if mode != FormatMode::Check && config.log_level > LogLevel::Silent {
+                            eprintln!(
+                                "error: Failed to format {}: {message}",
+                                relativize_path(path)
+                            );
+                        }
+                        failed = true;
+                    }
                     FormatResult::Error { .. } => failed = true,
                     FormatResult::Unchanged => unchanged += 1,
                     FormatResult::Formatted => changed += 1,
@@ -264,7 +304,7 @@ pub(crate) fn format(
                         if mode == FormatMode::Diff && config.log_level > LogLevel::Silent {
                             crate::printer::write_diff(
                                 &mut io::stdout().lock(),
-                                &diff(unformatted, formatted, Some(file.path())),
+                                &diff(unformatted, formatted, Some(path)),
                                 config.color,
                             )?;
                         }
@@ -286,32 +326,7 @@ pub(crate) fn format(
         && (format.is_human_readable() || mode == FormatMode::Diff)
         && changed + unchanged > 0
     {
-        let mut summary = Vec::new();
-        let write = mode == FormatMode::Write;
-        for (count, label) in [
-            (
-                changed,
-                if write {
-                    "reformatted"
-                } else {
-                    "would be reformatted"
-                },
-            ),
-            (
-                unchanged,
-                if write {
-                    "left unchanged"
-                } else {
-                    "already formatted"
-                },
-            ),
-        ] {
-            if count > 0 {
-                let plural = if count == 1 { "" } else { "s" };
-                summary.push(format!("{count} file{plural} {label}"));
-            }
-        }
-        let line = summary.join(", ");
+        let line = summary(mode, changed, unchanged);
         if mode == FormatMode::Diff {
             eprintln!("{line}");
         } else {
@@ -323,4 +338,20 @@ pub(crate) fn format(
     } else {
         mode.status(changed > 0, cli)
     })
+}
+
+fn summary(mode: FormatMode, changed: usize, unchanged: usize) -> String {
+    let (change, keep) = if mode == FormatMode::Write {
+        ("reformatted", "left unchanged")
+    } else {
+        ("would be reformatted", "already formatted")
+    };
+    let mut parts = Vec::new();
+    for (count, label) in [(changed, change), (unchanged, keep)] {
+        if count > 0 {
+            let plural = if count == 1 { "" } else { "s" };
+            parts.push(format!("{count} file{plural} {label}"));
+        }
+    }
+    parts.join(", ")
 }
