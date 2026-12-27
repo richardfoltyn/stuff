@@ -1,0 +1,7 @@
+/target/
+/artifacts/
+/corpus/
+/crash-*
+/timeout-*
+/oom-*
+/slow-unit-*

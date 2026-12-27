@@ -28,6 +28,7 @@ walkdir = { workspace = true }
 wild = { workspace = true }
 
 [dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std", "handle-panics"] }
 stuff_stata_parser = { workspace = true }
 stuff_stata_ast = { workspace = true }
 sha2 = { workspace = true }

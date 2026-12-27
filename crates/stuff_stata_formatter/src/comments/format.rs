@@ -5,7 +5,7 @@ use crate::{
 };
 use ruff_formatter::{FormatOptions, prelude::*, write};
 use ruff_text_size::{Ranged, TextLen, TextRange, TextSize};
-use stuff_stata_ast::token::TokenKind as K;
+use stuff_stata_ast::{Delimiter, token::TokenKind as K};
 
 /// Never change whether a macro touches the next or previous token. Even
 /// punctuation can form part of a name or operator after expansion.
@@ -22,9 +22,9 @@ pub(crate) fn between(
     let tokens = f.context().tokens();
     let left = tokens.partition_point(|t| t.end() <= gap.start());
     let right = tokens.partition_point(|t| t.start() < gap.end());
-    // In `4//*note*/2` the first slash is division. Whitespace before
-    // it would turn the two slashes into a line comment.
-    if source[gap.end().to_usize()..].starts_with("//*") {
+    // A joined pair of slashes can be two operators or division and
+    // a block comment. Inserting a space would start a line comment.
+    if source[gap.end().to_usize()..].starts_with("//") {
         verbatim(gap, f);
         return Ok(());
     }
@@ -208,9 +208,11 @@ pub(crate) fn leading(
     if f.context().comments.suppressed(cursor)
         || position == Position::EndOfFile
             && (f.context().comments.off_at_eof
-                || tokens
-                    .last()
-                    .is_some_and(|t| t.kind() == K::BlockCommentToEof))
+                || tokens.last().is_some_and(|t| {
+                    t.kind() == K::BlockCommentToEof
+                        || t.kind() == K::StarComment
+                            && f.context().delimiter == Delimiter::Semicolon
+                }))
     {
         verbatim(gap, f);
     } else {

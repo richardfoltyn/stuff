@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 6C.1 is complete. Phase 6D is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [Phase 6 plan](#phase-6-expanded-testing), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
+**Phase 6D is in progress. The generated-test checkpoint is complete. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [Phase 6 plan](#phase-6-expanded-testing), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -56,7 +56,7 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 6B. Package execution in Stata (complete) | Ran [20 synthetic scenarios](#6b-package-execution-in-stata) on each of Stata SE 18 and 19. | Verified changed commands in 17 of 19 primary distributions, 142 matched comparisons and [explicit coverage limits](#6b-verification). |
 | 6C. Installed source sweep (complete) | Ran the [installed source sweep](#6c-installed-source-sweep) on Stata SE 18 and 19. | Verified all 7,966 paths, stable results on 7,608 accepted files and unchanged refused copies and originals. |
 | 6C.1. Installed source review (complete) | Investigated the [remaining refusals](#6c1-installed-source-review) by cause in both Stata editions. | Verified 215 newly accepted sources, 143 justified refusals, and no new refusals. Both licensed suites passed. |
-| 6D. Generated tests | Add [property tests and fuzzing](#6d-generated-tests-and-verification). | Record seeds, minimized failures, fuzz budgets and results from clean offline and licensed environments. |
+| 6D. Generated tests (in progress) | Added [property tests and fuzzing](#6d-generated-tests-and-verification). | Initial campaigns and targeted regressions passed. [Phase verification](#remaining-phase-6d-work) remains open. |
 
 ### Sequential work in phase 4
 
@@ -68,11 +68,9 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Current handoff
 
-Phase 6C.1 on `main` follows `04ba1f6`. The [installed source review](#6c1-installed-source-review) accounted for all 216 original path and hash pairs. The parser now handles additional text literals, continued and legacy macros, prefix and observation-wise blocks, documentation after `exit`, and joined flags. The [refusal inventory](crates/stuff/tests/stata/installed/refusals.tsv) retains 82 pairs grouped by cause.
+Phase 6D paused on `main` after the generated-test checkpoint following `c701139`. Five seeded properties passed 1,280 cases. Four separate libFuzzer targets completed 20,000 runs each, including successful reruns after correcting two formatter failures. The shared parser checks passed all ten parser fixture tests including the SSC corpus. The targeted formatter regression, Rustfmt and strict workspace Clippy passed. See the [campaign record](#6d-generated-tests-and-verification).
 
-The debug and release sweeps agreed on both installations. Refusals fell from 176 to 70 on Stata SE 18.5 and from 182 to 73 on 19.5. No previously accepted file was refused. All 215 newly accepted copies preserved structure and protected bytes and converged under both edit orders. The [package suite](#6b-package-execution-in-stata) matched 71 comparisons per edition with the same nine blocked variants. All 180 offline tests, Rustfmt, and strict workspace Clippy passed.
-
-Next start [Phase 6D](#6d-generated-tests-and-verification). Use the parser regressions, SSC snapshots, and installed validation helpers as references for generated tests. Keep generated inputs offline, record seeds and budgets, and repeat the licensed suites separately. Release preparation remains deferred.
+Resume with [remaining Phase 6D work](#remaining-phase-6d-work). The last full offline, holdout and licensed results are still the [Phase 6C.1 baseline](#6c1-installed-source-review). No Stata process ran for this checkpoint. Keep generated inputs offline. Do not start release preparation.
 
 ### Phase 5.2 corrections
 
@@ -746,9 +744,56 @@ The [installed sweep](#6c-installed-source-sweep) produced identical debug and r
 
 ### 6D. Generated tests and verification
 
-Add bounded, seeded property tests with shrinking for macros, delimiters, continuations, comments, protected blocks and malformed input. Mirror [Ruff's fuzz targets][ruff-fuzz] in a separate `fuzz/` workspace for parser recovery, fix validity, formatter validity and idempotence. Add the combined workflow in both orders. Promote minimized failures to offline regression fixtures. Never send fuzz inputs to Stata.
+**Generated-test checkpoint.** Run `cargo test --locked --offline -p stuff --test property`. Each [property](crates/stuff/tests/property/main.rs) uses a fixed ChaCha seed, 256 cases and at most 4,096 shrinking iterations per failure. The runner reports the seed and minimized source. All five passed.
 
-Run `cargo test --workspace --locked --offline` without Stata, Python, local assets or references. Repeat the [package suite](#6b-package-execution-in-stata) and [installed source sweep](#6c-installed-source-sweep) separately on licensed runners. An explicit run must fail on an unusable license, missing required assets or zero cases. Report package and library results separately by build. Account for all targets, including unchanged files, refusals and unexecuted cases. Require a successful original and formatted comparison for every package before claiming full transformation coverage. If all loaded sources are already formatted, exercise a reviewed layout variation in a temporary copy and verify it against the original. Record holdout results, property seeds and fuzz budgets in the handoff.
+| Seed | Generated cases |
+| --- | --- |
+| 61001 | Adjacent local, global, nested, evaluated and extended macro references, computed names, ordinary and compound quotes |
+| 61002 | Recursive expressions, prefixes, nested conditionals and loops, program definitions, version changes, legacy syntax, delimiter transitions, continuations, comments, inline data, Mata, Python, `_byobs` and documentation after `exit` |
+| 61003 | Broken statements followed by a known recovery command in files with otherwise fixable findings |
+| 61004 | Arbitrary Unicode and Stata fragments, mixed line endings, BOMs and truncation at character boundaries |
+| 61005 | Exact `fmt: off`, `fmt: on` and `fmt: skip` bytes and a suppressed abbreviation beside an unsuppressed one |
+
+The [strategies](crates/stuff/tests/property/generation.rs) bound recursive expressions to four levels and compound statements to three generated levels around the leaf examples. They exercise source syntax without expanding macros or interpreting embedded languages. The [checks](crates/stuff/tests/property/checks.rs) reuse the [parser fixture visitor](crates/stuff_stata_parser/tests/validation/mod.rs) for reconstruction, UTF-8 ranges and containment. Compare recovery across parses, statement nesting, expressions, variable-list joins, opaque and protected slices, macro adjacency and lint findings by token position. Replay safe replacements in reverse offset order against the original buffer. Require exact agreement even when names expand or star comments change spelling. Invalid files must retain their syntax errors and bytes with either fix policy. Both edit orders must reach the same stable bytes, allowing reflow after expansion.
+
+**Fuzz campaigns.** The [workspace](fuzz/Cargo.toml) built independently with stable Rust 1.100.1, debug assertions and LLVM coverage on Linux x86-64. Each target started with clean copies of the same 24 original project test files. From the repository root, use Bash with both lockfiles' dependencies already fetched.
+
+```bash
+cd fuzz
+RUSTFLAGS="-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4 -Cllvm-args=-sanitizer-coverage-inline-8bit-counters -Cllvm-args=-sanitizer-coverage-pc-table -Cllvm-args=-sanitizer-coverage-trace-compares" \
+    cargo build --release --locked --offline --target x86_64-unknown-linux-gnu
+mkdir -p corpus artifacts
+for target in stuff_parse_simple stuff_formatter_validity stuff_fix_validity stuff_combined; do
+    seeds=$(mktemp -d "corpus/$target.XXXXXXXX")
+    mkdir -p "artifacts/$target"
+    find ../crates/stuff_{stata_parser,stata_formatter,linter}/resources -type f -name '*.do' |
+        LC_ALL=C sort | while read -r path; do cp "$path" "$seeds/${path//\//_}"; done
+    "target/x86_64-unknown-linux-gnu/release/$target" "$seeds" \
+        -seed=61006 -runs=20000 -max_len=2048 -timeout=5 -rss_limit_mb=1024 \
+        -artifact_prefix="artifacts/$target/"
+done
+```
+
+Run the corresponding binary with the saved artifact as its sole argument to replay. Keep artifacts, corpora and reports private. Counts include initialization and inputs rejected for invalid UTF-8. Mutations can vary with coverage and toolchain changes.
+
+| Target | First campaign | After correction |
+| --- | ---: | ---: |
+| `stuff_parse_simple` | 20,000 passed | Parser unchanged |
+| `stuff_fix_validity` | 20,000 passed | Fixer unchanged |
+| `stuff_formatter_validity` | Stopped at 7,788 | 20,000 passed |
+| `stuff_combined` | Stopped at 3,449 | 20,000 passed |
+
+Both failures were `InvalidOutput` refusals. Deletion minimization distinguished the causes. In `#d\n*` the added final newline became part of the semicolon-mode star comment. In `su//` a space before joined slashes turned operators into a line comment. The [formatter](crates/stuff_stata_formatter/src/comments/format.rs) now preserves those boundaries. Both originals, their reductions and the additional `d//` reductions replayed successfully. The [offline regression](crates/stuff_stata_formatter/tests/fixtures.rs) also checks a terminated star comment. No generated input went to Stata.
+
+**Ruff alignment.** As in [Ruff 0.17.7][ruff-fuzz], use an isolated Cargo workspace with UTF-8 libFuzzer targets. The locked registry release of `libfuzzer-sys` permits offline builds. Stuff checks lossless reconstruction and recovery in place of Python code generation, joins formatter validity and idempotence in one target, and adds a combined workflow. The integration tests use Proptest as a development dependency for fixed seeds and shrinking in the default suite. Ruff's `ty_python_semantic/src/types/property_tests.rs` uses opt-in QuickCheck. Shared checks live in the test tree so neither framework enters the shipped CLI.
+
+#### Remaining Phase 6D work
+
+- Review remaining coverage limits, including recursion boundaries. Repeat the final campaigns after any changes and minimize, correct and retest any failures. Keep generated inputs offline.
+- Delegate the final strict Clippy, release build and complete locked offline suite. Verify the 180 existing tests plus new cases in the workspace and a clean export without Git metadata, references, optional assets, Stata or Python on the path. Repeat Rustfmt checks. Report SSC outcomes and safe fixes, with `coefplot` and `winsor2` separately.
+- Repeat the [installed sweeps](#6c-installed-source-sweep) in debug and release on both editions. Compare per-file reports against 6C.1 and investigate any changed refusal. Repeat the [licensed package suite](#6b-package-execution-in-stata) on both editions. Account for all 19 distributions, unchanged sources, refusals and unexecuted cases. Separate transformed packages, callers and blocked variants.
+- Explicit licensed runs must fail on an unusable license, missing required assets or zero cases. Claim full transformation coverage only if every package passes original and formatted comparisons. If all loaded sources are already formatted, exercise a reviewed layout variation in a temporary copy and verify it against the original.
+- Record final results and limitations, update the handoff, review the staged diff and make the phase completion commit. Stop for review.
 
 ## Release criteria
 

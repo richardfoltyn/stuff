@@ -254,6 +254,9 @@ fn endings_and_suppressed_bytes() {
     let options = StataFormatOptions::default();
     for (input, expected) in [
         ("", ""),
+        ("su//", "su//\n"),
+        ("#d\n*", "#d\n*"),
+        ("#d ;\n* tail;", "#d ;\n* tail;\n"),
         (" \n\t\n", ""),
         ("\u{feff}", "\u{feff}"),
         ("\n\nassert 1  \n\t \n", "assert 1\n"),

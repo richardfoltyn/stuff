@@ -1,0 +1,39 @@
+[package]
+name = "stuff-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+stuff_linter = { path = "../crates/stuff_linter" }
+stuff_stata_ast = { path = "../crates/stuff_stata_ast" }
+stuff_stata_parser = { path = "../crates/stuff_stata_parser" }
+stuff_stata_formatter = { path = "../crates/stuff_stata_formatter" }
+ruff_text_size = "=0.0.24"
+libfuzzer-sys = "0.4.13"
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "stuff_parse_simple"
+path = "fuzz_targets/stuff_parse_simple.rs"
+
+[[bin]]
+name = "stuff_formatter_validity"
+path = "fuzz_targets/stuff_formatter_validity.rs"
+
+[[bin]]
+name = "stuff_fix_validity"
+path = "fuzz_targets/stuff_fix_validity.rs"
+
+[[bin]]
+name = "stuff_combined"
+path = "fuzz_targets/stuff_combined.rs"
+
+[profile.release]
+debug = 1
+debug-assertions = true
