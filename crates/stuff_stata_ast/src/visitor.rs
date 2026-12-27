@@ -1,0 +1,100 @@
+use crate::{Expr, InRange, OptionArgument, Prefix, Stmt, Weight};
+
+pub trait Visitor<'a> {
+    fn visit_body(&mut self, body: &'a [Stmt]) {
+        for stmt in body {
+            self.visit_stmt(stmt);
+        }
+    }
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        walk_stmt(self, stmt);
+    }
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        walk_expr(self, expr);
+    }
+    fn visit_weight(&mut self, weight: &'a Weight) {
+        if let Some(expr) = &weight.expression {
+            self.visit_expr(expr);
+        }
+    }
+    fn visit_prefix(&mut self, _prefix: &'a Prefix) {}
+    fn visit_option(&mut self, _option: &'a OptionArgument) {}
+    fn visit_in_range(&mut self, range: &'a InRange) {
+        self.visit_expr(&range.first);
+        if let Some(last) = &range.last {
+            self.visit_expr(last);
+        }
+    }
+}
+
+pub fn walk_stmt<'a, V: Visitor<'a> + ?Sized>(visitor: &mut V, stmt: &'a Stmt) {
+    let prefixes = match stmt {
+        Stmt::Program(node) => &node.prefixes,
+        Stmt::Block(node) => &node.prefixes,
+        Stmt::If(node) => &node.prefixes,
+        Stmt::Macro(node) => &node.prefixes,
+        Stmt::Command(node) => &node.prefixes,
+        Stmt::Protected(_) | Stmt::Directive(_) => return,
+    };
+    for prefix in prefixes {
+        visitor.visit_prefix(prefix);
+    }
+    match stmt {
+        Stmt::Program(node) => visitor.visit_body(&node.body),
+        Stmt::Block(node) => {
+            if let Some(condition) = &node.condition {
+                visitor.visit_expr(condition);
+            }
+            visitor.visit_body(&node.body);
+        }
+        Stmt::If(node) => {
+            if let Some(condition) = &node.condition {
+                visitor.visit_expr(condition);
+            }
+            visitor.visit_stmt(&node.body);
+        }
+        Stmt::Macro(node) => {
+            if let Some(expr) = &node.expression {
+                visitor.visit_expr(expr);
+            }
+        }
+        Stmt::Command(node) => {
+            if let Some(expr) = &node.expression {
+                visitor.visit_expr(expr);
+            }
+            if let Some(expr) = &node.assignment {
+                visitor.visit_expr(expr);
+            }
+            for weight in &node.weights {
+                visitor.visit_weight(weight);
+            }
+            if let Some(expr) = &node.qualifier {
+                visitor.visit_expr(expr);
+            }
+            if let Some(range) = &node.in_range {
+                visitor.visit_in_range(range);
+            }
+            for option in &node.options {
+                visitor.visit_option(option);
+            }
+        }
+        Stmt::Protected(_) | Stmt::Directive(_) => {}
+    }
+}
+pub fn walk_expr<'a, V: Visitor<'a> + ?Sized>(visitor: &mut V, expr: &'a Expr) {
+    match expr {
+        Expr::UnaryOp(node) => visitor.visit_expr(&node.operand),
+        Expr::BinOp(node) => {
+            visitor.visit_expr(&node.left);
+            visitor.visit_expr(&node.right);
+        }
+        Expr::Call(node) => {
+            visitor.visit_expr(&node.func);
+            for arg in &node.arguments {
+                visitor.visit_expr(arg);
+            }
+        }
+        Expr::Group(node) => visitor.visit_expr(&node.expression),
+        Expr::Name(_) | Expr::Macro(_) | Expr::Literal(_) | Expr::Opaque(_) => {}
+    }
+}

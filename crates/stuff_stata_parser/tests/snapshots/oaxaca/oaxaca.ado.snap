@@ -1,0 +1,130 @@
+66385 bytes, 1075 statements, 123 comments, 64 continuations, 117 opaque ranges
+Mata 25198..25222 inline
+Mata 26586..26619 inline
+Mata 27090..27114 inline
+Mata 27685..27709 inline
+Mata 29013..29041 inline
+Mata 29066..29093 inline
+Mata 29867..29898 inline
+Mata 30390..30404 inline
+Mata 38644..38716 inline
+Mata 39250..39275 inline
+Mata 41301..41332 inline
+Mata 41380..66383 block
+146..157 Display
+439..440 *
+483..520 _get_diopts
+740..758 Parsesvyopt
+1265..1271 svyset
+1502..1506 `se'
+1507..1516 `options'
+1530..1550 e_cmdline
+1564..1581 Display,
+1651..1668 Parsevceopt
+1772..1883 `vce_type',
+1897..1917 e_cmdline
+1931..1948 Display,
+1990..2101 OAXACA
+2107..2127 e_cmdline
+2133..2150 Display,
+2222..2223 *
+2357..2388 c_local
+2394..2424 c_local
+2497..2498 *
+2728..2759 c_local
+2765..2795 c_local
+2974..2975 *
+3582..3613 _coef_table_header,
+4072..4114 _coef_table_header,
+5302..5321 Display_definitions
+5896..5935 eret
+6198..6212 Display_legend
+6361..6380 Display_b0,
+8840..8879 _est
+8929..8946 eret
+8952..8973 eret
+10370..10371 *
+11820..11851 Parsemodelopt
+12531..12550 VCE_iscluster
+12945..12964 Parsesvyopt2
+13076..13103 Parsesvysubpop
+13731..13747 ParseVar
+14371..14385 ParseVar
+15175..15234 ParseCategorical,
+15986..16008 ParseDetail,
+16171..16189 svymarkout
+16267..16303 Marksubpop
+17034..17074 `qui'
+17752..17843 `cmd2'
+18073..18230 `qui'
+18448..18615 `qui'
+18636..18668 CheckCoefs
+18829..18867 Marksubpop
+19333..19352 est
+19552..19571 est
+20616..20681 su
+20799..20859 su
+21141..21184 su
+21524..21557 `qui'
+21811..21982 `qui'
+22035..22172 `qui'
+22201..22233 CheckCoefs
+22358..22377 est
+22596..22615 est
+23981..24074 `qui'
+24119..24135 est
+24397..24434 ExtractFirstEqs
+24572..24594 MatAppendDiag
+24759..24781 MatAppendDiag
+27916..28024 `qui'
+28179..28303 `qui'
+29130..29167 SetXvals
+29984..30006 MatAppendDiag
+30105..30141 Parseadjust,
+30502..31247 PostResults
+31944..32003 eret
+32075..32103 eret
+32127..32149 eret
+32271..32299 eret
+32312..32343 eret
+32349..32380 eret
+32386..32408 eret
+32414..32461 eret
+32467..32490 eret
+32496..32518 eret
+32524..32546 eret
+32552..32577 eret
+32583..32611 eret
+32634..32668 eret
+32691..32725 eret
+32863..32891 eret
+32915..32933 eret
+32964..32982 eret
+33104..33105 *
+33239..33240 *
+33255..33287 c_local
+33293..33323 c_local
+33329..33358 c_local
+33364..33395 c_local
+33468..33469 *
+33477..33511 c_local
+33517..33550 c_local
+33556..33588 c_local
+33666..33699 c_local
+33756..33757 *
+33922..33955 c_local
+34201..34228 ParseVarCheckNormalize,
+35030..35070 ret
+35099..35113 Unab
+35154..35175 ret
+35181..35204 ret
+35275..35308 c_local
+35864..35885 c_local
+37517..37538 c_local
+37544..37563 c_local
+37569..37602 c_local
+38060..38077 Unab
+38250..38279 c_local
+39664..39685 Unab
+39850..39877 c_local
+39883..39920 c_local

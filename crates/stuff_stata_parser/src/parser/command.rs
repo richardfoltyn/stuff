@@ -1,0 +1,413 @@
+use super::{Parser, span, statement::abbreviation};
+use crate::ParseErrorType;
+use ruff_text_size::{Ranged, TextRange};
+use stuff_stata_ast::{
+    InRange, OptionArgument, Prefix, Stmt, StmtCommand, Weight,
+    token::{Token, TokenKind as K},
+};
+
+fn weight_name(name: &str) -> bool {
+    name == "weight"
+        || ["aweight", "fweight", "iweight", "pweight"]
+            .iter()
+            .any(|full| name.len() >= 2 && full.starts_with(name))
+}
+
+fn group_end(tokens: &[Token], start: usize) -> usize {
+    let mut depth = 0;
+    for (i, token) in tokens.iter().enumerate().skip(start) {
+        match token.kind() {
+            K::Lpar | K::Lsqb => depth += 1,
+            K::Rpar | K::Rsqb => {
+                depth -= 1;
+                if depth == 0 {
+                    return i + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    tokens.len()
+}
+
+fn name_end(tokens: &[Token]) -> usize {
+    let mut end = 1;
+    while end < tokens.len()
+        && tokens[end - 1].end() == tokens[end].start()
+        && matches!(
+            tokens[end].kind(),
+            K::Name | K::LocalMacro | K::GlobalMacro | K::Number
+        )
+    {
+        end += 1;
+    }
+    end
+}
+
+fn has_varlist(name: &str) -> bool {
+    abbreviation(name, "regress", 3)
+        || abbreviation(name, "summarize", 3)
+        || abbreviation(name, "describe", 3)
+        || [
+            "d",
+            "list",
+            "l",
+            "count",
+            "tab",
+            "tabulate",
+            "tabstat",
+            "mean",
+            "total",
+            "logit",
+            "probit",
+            "correlate",
+            "collapse",
+            "keep",
+            "drop",
+            "sort",
+            "order",
+            "rename",
+            "browse",
+            "edit",
+            "inspect",
+            "predict",
+            "xtreg",
+            "reghdfe",
+            "apc_ie",
+            "apc_cglim",
+            "wgtcollapse",
+            "ipfraking",
+        ]
+        .contains(&name)
+}
+fn has_assignment(name: &str) -> bool {
+    abbreviation(name, "generate", 3)
+        || abbreviation(name, "scalar", 3)
+        || matches!(name, "replace" | "egen")
+}
+fn has_subcommand(name: &str) -> bool {
+    [
+        "program",
+        "prog",
+        "set",
+        "log",
+        "graph",
+        "estimates",
+        "label",
+        "file",
+        "matrix",
+        "mat",
+        "return",
+        "ereturn",
+        "char",
+        "frame",
+        "notes",
+        "tsset",
+        "sysuse",
+        "import",
+        "export",
+        "merge",
+    ]
+    .contains(&name)
+}
+fn takes_raw_arguments(name: &str) -> bool {
+    abbreviation(name, "display", 2)
+        || [
+            "matrix", "mat", "gettoken", "tokenize", "file", "return", "ereturn", "char", "label",
+            "notes", "args", "confirm", "unab",
+        ]
+        .contains(&name)
+}
+fn has_options(name: &str) -> bool {
+    [
+        "use",
+        "save",
+        "append",
+        "do",
+        "run",
+        "version",
+        "clear",
+        "exit",
+        "error",
+        "break",
+        "continue",
+        "tempvar",
+        "tempfile",
+        "tempname",
+        "args",
+        "marksample",
+        "markout",
+        "mark",
+        "tokenize",
+        "gettoken",
+        "confirm",
+        "unab",
+        "which",
+        "preserve",
+        "restore",
+        "expand",
+        "duplicates",
+        "levelsof",
+        "tab1",
+        "tab2",
+        "esttab",
+        "estout",
+        "oaxaca",
+        "byperron",
+    ]
+    .contains(&name)
+}
+
+impl Parser<'_> {
+    pub(super) fn parse_command(
+        &mut self,
+        range: TextRange,
+        prefixes: Vec<Prefix>,
+        tokens: &[Token],
+    ) -> Stmt {
+        let mut command = StmtCommand {
+            range,
+            prefixes,
+            name: range,
+            subcommand: None,
+            arguments: None,
+            varlist: None,
+            weights: Vec::new(),
+            expression: None,
+            assignment: None,
+            qualifier: None,
+            in_range: None,
+            using: None,
+            options: Vec::new(),
+            opaque: Vec::new(),
+        };
+        if tokens.is_empty() {
+            self.error(ParseErrorType::ExpectedCommand, range);
+            return Stmt::Command(Box::new(command));
+        }
+        let name_end = name_end(tokens);
+        command.name = span(&tokens[..name_end]);
+        let name = &self.source[command.name];
+        let mut args = &tokens[name_end..];
+        command.arguments = (!args.is_empty()).then(|| span(args));
+        let syntax = name == "syntax";
+        if abbreviation(name, "scalar", 3)
+            && let Some(first) = args.first()
+            && matches!(self.text(*first), "drop" | "list" | "dir")
+        {
+            command.subcommand = Some(first.range());
+            return Stmt::Command(Box::new(command));
+        }
+        let assignment = has_assignment(name);
+        let varlist = has_varlist(name) || assignment;
+        let subcommand = has_subcommand(name);
+        let known = varlist
+            || syntax
+            || subcommand
+            || name == "assert"
+            || has_options(name)
+            || takes_raw_arguments(name);
+        if !known {
+            command.opaque.push(span(tokens));
+            return Stmt::Command(Box::new(command));
+        }
+        if subcommand && args.first().is_some_and(|token| token.kind() == K::Name) {
+            command.subcommand = Some(args[0].range());
+            args = &args[1..];
+        }
+        if !takes_raw_arguments(name) {
+            self.parse_arguments(&mut command, args);
+        }
+        if assignment
+            && command.assignment.is_none()
+            && !args
+                .iter()
+                .any(|token| token.kind().is_macro() || token.kind() == K::Equal)
+        {
+            self.error(ParseErrorType::ExpectedAssignment, command.name);
+        }
+        Stmt::Command(Box::new(command))
+    }
+
+    fn parse_arguments(&mut self, command: &mut StmtCommand, args: &[Token]) {
+        let name = &self.source[command.name];
+        let syntax = name == "syntax";
+        let assignment = has_assignment(name);
+        let varlist = has_varlist(name) || assignment;
+        if syntax || varlist || name == "assert" {
+            self.check_delimiters(args);
+        }
+        let mut pos = 0;
+        let mut start = 0;
+        let mut clause = None;
+        while pos < args.len() {
+            let token = args[pos];
+            let text = self.text(token);
+            let mut next = pos + 1;
+            if matches!(token.kind(), K::Lpar | K::Lsqb) {
+                next = group_end(args, pos);
+                if token.kind() == K::Lsqb
+                    && args
+                        .get(pos + 1)
+                        .is_some_and(|t| weight_name(self.text(*t)))
+                    && (syntax || varlist)
+                {
+                    self.parse_clause(command, clause, &args[start..pos], varlist);
+                    self.parse_weight(command, &args[pos..next], syntax);
+                    start = next;
+                    clause = None;
+                } else if syntax
+                    && token.kind() == K::Lsqb
+                    && args.get(pos + 1).is_some_and(|t| t.kind() == K::Comma)
+                {
+                    let end = next - usize::from(args[next - 1].kind() == K::Rsqb);
+                    let options = &args[pos + 2..end];
+                    Self::parse_options(command, options, true);
+                    start = next;
+                }
+            } else if token.kind() == K::Comma {
+                self.parse_clause(command, clause, &args[start..pos], varlist);
+                Self::parse_options(command, &args[pos + 1..], syntax);
+                return;
+            } else if !syntax
+                && ((varlist || name == "assert") && matches!(text, "if" | "in")
+                    || text == "using"
+                        && (varlist
+                            || matches!(
+                                name,
+                                "use" | "save" | "append" | "merge" | "import" | "export"
+                            ))
+                    || assignment && token.kind() == K::Equal && clause.is_none())
+            {
+                if token.kind() == K::Equal && start == pos {
+                    self.error(ParseErrorType::ExpectedName, token.range());
+                }
+                self.parse_clause(command, clause, &args[start..pos], varlist);
+                clause = Some(token);
+                start = next;
+            }
+            pos = next;
+        }
+        self.parse_clause(command, clause, &args[start..], varlist);
+    }
+
+    fn parse_clause(
+        &mut self,
+        command: &mut StmtCommand,
+        clause: Option<Token>,
+        tokens: &[Token],
+        varlist: bool,
+    ) {
+        let Some(marker) = clause else {
+            if &self.source[command.name] == "assert" {
+                if tokens.is_empty() {
+                    self.error(ParseErrorType::ExpectedExpression, command.name);
+                }
+                command.expression = self.parse_expression(tokens);
+            } else if varlist && !tokens.is_empty() && command.varlist.is_none() {
+                command.varlist = Some(span(tokens));
+            }
+            return;
+        };
+        if tokens.is_empty() {
+            self.error(ParseErrorType::ExpectedExpression, marker.range());
+            return;
+        }
+        match self.text(marker) {
+            "if" => command.qualifier = self.parse_expression(tokens),
+            "=" => command.assignment = self.parse_expression(tokens),
+            "using" => command.using = Some(span(tokens)),
+            "in" => {
+                let split = tokens
+                    .iter()
+                    .position(|t| self.text(*t) == "/")
+                    .unwrap_or(tokens.len());
+                if let Some(first) = self.parse_expression(&tokens[..split]) {
+                    let last = if split < tokens.len() {
+                        self.parse_expression(&tokens[split + 1..])
+                    } else {
+                        None
+                    };
+                    command.in_range = Some(InRange {
+                        range: marker.range().cover(span(tokens)),
+                        first,
+                        last,
+                    });
+                } else {
+                    command.opaque.push(span(tokens));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn parse_weight(&mut self, command: &mut StmtCommand, tokens: &[Token], syntax: bool) {
+        let Some((last, inner)) = tokens[1..].split_last() else {
+            return;
+        };
+        if last.kind() != K::Rsqb {
+            command.opaque.push(span(tokens));
+            return;
+        }
+        let mut names = Vec::new();
+        let mut expression = None;
+        if syntax {
+            names.extend(
+                inner
+                    .iter()
+                    .filter(|t| weight_name(self.text(**t)))
+                    .map(Ranged::range),
+            );
+        } else if inner.get(1).is_some_and(|token| token.kind() == K::Equal) {
+            names.push(inner[0].range());
+            expression = self.parse_expression(&inner[2..]);
+            if expression.is_none() {
+                self.error(ParseErrorType::ExpectedExpression, inner[1].range());
+            }
+        } else {
+            command.opaque.push(span(tokens));
+            return;
+        }
+        command.weights.push(Weight {
+            range: span(tokens),
+            names,
+            expression,
+            declaration: syntax,
+        });
+    }
+
+    fn parse_options(command: &mut StmtCommand, tokens: &[Token], syntax: bool) {
+        let mut pos = 0;
+        while pos < tokens.len() {
+            let token = tokens[pos];
+            if syntax && matches!(token.kind(), K::Lsqb | K::Rsqb | K::Comma) {
+                pos += 1;
+                continue;
+            }
+            if token.kind() != K::Name {
+                command.opaque.push(token.range());
+                pos += 1;
+                continue;
+            }
+            let start = pos;
+            pos += name_end(&tokens[pos..]);
+            let name = span(&tokens[start..pos]);
+            let argument = if tokens.get(pos).is_some_and(|t| t.kind() == K::Lpar) {
+                let end = group_end(tokens, pos);
+                let argument = span(&tokens[pos..end]);
+                pos = end;
+                Some(argument)
+            } else {
+                None
+            };
+            if name != token.range() {
+                command.opaque.push(name);
+            }
+            command.options.push(OptionArgument {
+                range: span(&tokens[start..pos]),
+                name,
+                argument,
+            });
+        }
+    }
+}

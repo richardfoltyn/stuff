@@ -8,6 +8,11 @@ rust-version = "1.98"
 license = "MIT"
 
 [workspace.dependencies]
+stuff_stata_ast = { path = "crates/stuff_stata_ast" }
+stuff_stata_index = { path = "crates/stuff_stata_index" }
+stuff_stata_parser = { path = "crates/stuff_stata_parser" }
+stuff_stata_trivia = { path = "crates/stuff_stata_trivia" }
+
 ruff_command_line = "=0.0.24"
 ruff_diagnostics = "=0.0.24"
 ruff_formatter = "=0.0.24"

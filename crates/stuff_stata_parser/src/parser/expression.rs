@@ -1,0 +1,199 @@
+use super::{Parser, span};
+use crate::ParseErrorType;
+use ruff_text_size::Ranged;
+use stuff_stata_ast::{
+    Expr, ExprBinOp, ExprCall, ExprGroup, ExprLiteral, ExprMacro, ExprName, ExprOpaque,
+    ExprUnaryOp, Operator,
+    token::{Token, TokenKind as K},
+};
+
+fn binary_operator(text: &str) -> Option<(Operator, u8)> {
+    use Operator as Op;
+    Some(match text {
+        "|" => (Op::Or, 1),
+        "&" => (Op::And, 2),
+        "==" => (Op::Equal, 3),
+        "!=" | "~=" => (Op::NotEqual, 3),
+        "<" => (Op::Less, 3),
+        "<=" => (Op::LessEqual, 3),
+        ">" => (Op::Greater, 3),
+        ">=" => (Op::GreaterEqual, 3),
+        "+" => (Op::Add, 4),
+        "-" => (Op::Sub, 4),
+        "*" => (Op::Mult, 5),
+        "/" => (Op::Div, 5),
+        "^" => (Op::Pow, 7),
+        _ => return None,
+    })
+}
+
+struct ExpressionParser<'a> {
+    source: &'a str,
+    tokens: &'a [Token],
+    position: usize,
+}
+
+impl ExpressionParser<'_> {
+    fn current(&self) -> Option<Token> {
+        self.tokens.get(self.position).copied()
+    }
+    fn eat(&mut self, kind: K) -> bool {
+        if self.current().is_some_and(|token| token.kind() == kind) {
+            self.position += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn parse_literal(&mut self, token: Token) -> Expr {
+        let mut range = token.range();
+        if token.kind() == K::Number
+            && let Some(next) = self.current()
+            && next.start() == token.end()
+            && next.kind() == K::Name
+            && self.source[next.range()].get(..3).is_some_and(|month| {
+                [
+                    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov",
+                    "dec",
+                ]
+                .contains(&month)
+            })
+        {
+            range = range.cover(next.range());
+            self.position += 1;
+        }
+        Expr::Literal(ExprLiteral {
+            range,
+            value: self.source[range].to_owned(),
+        })
+    }
+
+    fn parse_binary_expression_or_higher(&mut self, minimum: u8, depth: usize) -> Option<Expr> {
+        if depth >= 128 {
+            return None;
+        }
+        let token = self.current()?;
+        let text = &self.source[token.range()];
+        self.position += 1;
+        let mut left = match token.kind() {
+            K::Name => Expr::Name(ExprName {
+                range: token.range(),
+                id: text.to_owned(),
+            }),
+            K::Number | K::String => self.parse_literal(token),
+            K::GlobalMacro | K::LocalMacro => Expr::Macro(ExprMacro {
+                range: token.range(),
+                spelling: text.to_owned(),
+            }),
+            K::Operator => {
+                let op = match text {
+                    "+" => Operator::Add,
+                    "-" => Operator::Sub,
+                    "!" | "~" => Operator::Not,
+                    _ => return None,
+                };
+                let operand = self.parse_binary_expression_or_higher(6, depth + 1)?;
+                Expr::UnaryOp(ExprUnaryOp {
+                    range: token.range().cover(operand.range()),
+                    op,
+                    operand: Box::new(operand),
+                })
+            }
+            K::Lpar => {
+                let expression = self.parse_binary_expression_or_higher(1, depth + 1)?;
+                if !self.eat(K::Rpar) {
+                    return None;
+                }
+                Expr::Group(ExprGroup {
+                    range: token.range().cover(self.tokens[self.position - 1].range()),
+                    expression: Box::new(expression),
+                })
+            }
+            _ => return None,
+        };
+        if matches!(left, Expr::Name(_) | Expr::Macro(_))
+            && self
+                .current()
+                .is_some_and(|next| next.start() == left.end())
+            && self.eat(K::Lpar)
+        {
+            let mut arguments = Vec::new();
+            if !self.eat(K::Rpar) {
+                loop {
+                    arguments.push(self.parse_binary_expression_or_higher(1, depth + 1)?);
+                    if self.eat(K::Rpar) {
+                        break;
+                    }
+                    if !self.eat(K::Comma) {
+                        return None;
+                    }
+                }
+            }
+            left = Expr::Call(ExprCall {
+                range: left.range().cover(self.tokens[self.position - 1].range()),
+                func: Box::new(left),
+                arguments,
+            });
+        }
+        while let Some(next) = self.current() {
+            let Some((op, precedence)) = binary_operator(&self.source[next.range()]) else {
+                break;
+            };
+            if precedence < minimum {
+                break;
+            }
+            self.position += 1;
+            let right = self.parse_binary_expression_or_higher(precedence + 1, depth + 1)?;
+            left = Expr::BinOp(ExprBinOp {
+                range: left.range().cover(right.range()),
+                left: Box::new(left),
+                op,
+                right: Box::new(right),
+            });
+            if self.position > 512 {
+                return None;
+            }
+        }
+        Some(left)
+    }
+}
+
+impl Parser<'_> {
+    pub(super) fn parse_expression(&mut self, tokens: &[Token]) -> Option<Expr> {
+        if tokens.is_empty() {
+            return None;
+        }
+        let mut parser = ExpressionParser {
+            source: self.source,
+            tokens,
+            position: 0,
+        };
+        if let Some(expr) = parser.parse_binary_expression_or_higher(1, 0)
+            && parser.position == tokens.len()
+        {
+            return Some(expr);
+        }
+        if let Some(last) = tokens.last()
+            && last.kind() == K::Operator
+            && binary_operator(self.text(*last)).is_some()
+        {
+            self.error(ParseErrorType::ExpectedExpression, last.range());
+        }
+        Some(Expr::Opaque(ExprOpaque {
+            range: span(tokens),
+        }))
+    }
+
+    pub(super) fn condition_end(&self, tokens: &[Token]) -> usize {
+        let mut parser = ExpressionParser {
+            source: self.source,
+            tokens,
+            position: 0,
+        };
+        if parser.parse_binary_expression_or_higher(1, 0).is_none() {
+            return tokens.len();
+        }
+        parser.position
+    }
+}

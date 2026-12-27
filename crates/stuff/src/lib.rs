@@ -44,7 +44,7 @@ pub fn run_command(
             commands::version::version(output_format)?;
             Ok(ExitStatus::Success)
         }
-        Command::Check(_) => bail!("The Stata checker is under development"),
+        Command::Check(check) => commands::check::check(&check.files),
         Command::Format(_) => bail!("The Stata formatter is under development"),
     }
 }

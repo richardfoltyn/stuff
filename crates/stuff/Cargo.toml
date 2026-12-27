@@ -6,6 +6,8 @@ rust-version = { workspace = true }
 license = { workspace = true }
 
 [dependencies]
+stuff_stata_parser = { workspace = true }
+
 ruff_command_line = { workspace = true }
 ruff_diagnostics = { workspace = true }
 ruff_formatter = { workspace = true }

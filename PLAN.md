@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 2 is active.** Phase 1 is complete and independently verified. Build the [shared Stata parser](#shared-parser) on the existing Cargo workspace, CLI and ten committed SSC fixtures. Start with the [phase 2 handoff](#phase-2-handoff).
+**Phase 2 is complete.** Phase 3 is next. Start with the [phase 3 handoff](#phase-3-handoff) and the [phase 2 baseline](#phase-2-baseline).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -49,7 +49,7 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 - **Formatter owner** works in `stuff_stata_formatter` and its fixtures. Implement approved style decisions and preservation checks. Use the same parsed nodes as the linter.
 - **Integration owner** completes `stuff`, `stuff_workspace`, CLI parity cases, cache handling and output modes. Integrate changes to shared parser types centrally. If a consumer needs a new node or span, send a minimal failing example and the proposed API to the integration owner.
 
-Start concurrent edits from the same verified phase 3 revision in separate worktrees. Give each agent a fresh context with its phase, owned paths, relevant plan sections and matching upstream paths. Phase 2 can hand off after lexical boundaries and again after statement parsing. Phase 4 can hand off after each rule family. Split at a passing milestone whenever possible.
+Start concurrent edits from the same verified phase 3 revision in separate worktrees. Give each agent a fresh context with its phase, owned paths, relevant plan sections and matching upstream paths. Phase 4 can hand off after each rule family. Split at a passing milestone whenever possible.
 
 The integration owner combines the parallel work, verifies the combined tree and creates the phase 4 completion commit with the updated handoff. Start phase 5 from that commit.
 
@@ -57,13 +57,22 @@ The integration owner combines the parallel work, verifies the combined tree and
 
 Read the implementation contract, the current handoff and the row for the assigned phase first. Load the relevant sections and upstream files on demand. The integration owner replaces the handoff at each checkpoint. Aim for 200 words covering the phase, branch or revision, completed behavior, checks and outcomes, outstanding failures or decisions, material API deviations and the next task with its files. Keep raw logs, source dumps and conversation history out of the handoff. Follow the user's global instructions to delegate builds and end-of-task test runs to subagents. Return concise failures and relevant paths to the owner.
 
-### Phase 2 handoff
+### Phase 3 handoff
 
-Start from the phase 1 commit on `main`. One owner implements the shared parser. Follow the [Rust API mapping](#rust-api-mapping) and use the pinned Ruff checkout in `.references/ruff/`.
+Start from the phase 2 commit on `main`. Read the [Rust API mapping](#rust-api-mapping) and corresponding Ruff files before each component. Extend `stuff/src/lib.rs` and `commands/check.rs` with settings, discovery and stdin. Route files and stdin through the same in-memory lint and format entry points. Use `parse_unchecked` for diagnostics, `parse_module` for formatting and `Indexer::from_tokens` for trivia and statement boundaries.
 
-1. **Lexical boundaries.** Read Ruff's `crates/ruff_python_parser/src/lexer.rs` and `token_source.rs`. Create `stuff_stata_ast` and `stuff_stata_parser`. Verify exact source reconstruction and logical statement boundaries across delimiter changes, continuations, comments, quotes and macros.
-2. **Syntax and recovery.** Add structured statements, commands and expressions, shared trivia and indexes. Exercise recovery on malformed input. Verify the [structural assertions](#test-suite) for all ten SSC files and record the opaque ranges for each.
-3. **CLI and review.** Replace the `Command::Check` placeholder in `crates/stuff/src/lib.rs` with explicit-file syntax checking. Verify exit 0 for valid input and exit 1 with a located diagnostic for invalid syntax. Compare file paths and APIs with Ruff, record deviations, run the phase checks, update the handoff for phase 3 and commit.
+Implement `ABR003` against `Weight.names` in calls and declarations. Use `ruff_diagnostics` edits and reparse after each fix pass. Print four-space blocks with `ruff_formatter`. Preserve `StmtProtected`, `StmtCommand.opaque`, `ExprOpaque`, comments and macro spellings. Verify report, diff and write modes, second-pass stability, and record corpus timings. The [open decisions](#decisions-for-the-next-design-discussion) remain for phase 4.
+
+### Phase 2 baseline
+
+The locked offline release build, Rustfmt, strict Clippy and all 20 tests passed. `stuff check` returned 0 for all ten SSC files and 1 for malformed syntax and invalid UTF-8 with Unicode locations. The stripped Linux x86-64 binary measured 865,888 bytes with 82 external packages in the normal and build dependency tree. The fixtures verified all hashes, exact reconstruction of 456,139 bytes, containment, recovery and the [structural assertions](#test-suite). The [snapshots](crates/stuff_stata_parser/tests/snapshots/) pin 8,348 statements, 1,066 comments, 464 continuations, 70 inline Mata calls, four Mata blocks, one input block and 866 opaque ranges. Most opacity comes from package-specific commands and dynamic fragments. The command grammar is a subset. Macro expansion and embedded language validation are outside the grammar.
+
+Compared with Ruff 0.17.7:
+
+- `ruff_python_ast/src/generated.rs` maps to handwritten `stuff_stata_ast/src/nodes.rs` for the smaller grammar. `visitor.rs` walks typed nodes and `comparable.rs` compares modeled expressions. Opaque expressions retain identity.
+- `ruff_python_parser/src/token_source.rs` supplies individual tokens. Stuff batches significant tokens by logical statement and retains all trivia. `parser/command.rs` handles Stata clauses. `Parsed<T>` owns syntax, tokens and errors together. Only module mode is supported.
+- `ruff_python_trivia/src/comment_ranges.rs` and `ruff_python_index/src/indexer.rs` map to comment, continuation, statement and protected ranges. Stuff indexes explicit trivia instead of inferring gaps.
+- `ruff/src/commands/check.rs` currently checks explicit files with concise diagnostics before settings and discovery exist. Parser fixtures use direct snapshot comparisons to avoid new dependencies. `ruff_formatter` and `ruff_diagnostics` still produce Cargo unused-dependency warnings pending phase 3.
 
 ### Phase 1 baseline
 
@@ -71,11 +80,11 @@ The phase 1 code passed the locked offline release build, Rustfmt, strict Clippy
 
 Linux x86-64 stripped size was 763,480 bytes. `cargo tree -e normal,build` showed 82 dependencies. Direct dependencies are anyhow, clap, serde, serde_json, wild and five Ruff crates pinned at 0.0.24. Both `ruff_formatter → ruff_macros` and `ruff_command_line → ty_static` pull in `ruff_python_trivia`. Cargo flagged unused formatter, diagnostics and source-file dependencies included for this baseline.
 
-Compared with Ruff 0.17.7, `main.rs` and `lib.rs` retain argument expansion, dispatch and exit codes. Help, text and JSON version, response files and invalid options passed. `version.rs` omits Git metadata for reproducibility. `args.rs` exposes positional files only for check and format. Both return 2 pending handlers. Global flags, watch, range, cache, additional formats and metadata commands await consumers. CLI tests use direct assertions to keep dependencies small.
+Compared with Ruff 0.17.7, `main.rs` and `lib.rs` retain argument expansion, dispatch and exit codes. Help, text and JSON version, response files and invalid options passed. `version.rs` omits Git metadata for reproducibility. `args.rs` exposes positional files only for check and format. At the phase 1 checkpoint both returned 2 pending handlers. Global flags, watch, range, cache, additional formats and metadata commands await consumers. CLI tests use direct assertions to keep dependencies small.
 
 ## Decisions for the next design discussion
 
-The parser and first CLI examples can proceed with the decisions already recorded. Resolve these before implementing the affected behavior in phase 4. Capture each formatting decision with an input and expected output in the formatter fixtures.
+The first CLI examples can proceed with the decisions already recorded. Resolve these before implementing the affected behavior in phase 4. Capture each formatting decision with an input and expected output in the formatter fixtures.
 
 | Decision | Open points |
 | --- | --- |
@@ -221,7 +230,7 @@ Use the same root Cargo layout as Ruff with `members = ["crates/*"]`, shared pac
 | `ruff_linter/src/{violation,codes,registry,rule_selector}.rs`, `checkers/`, `rules/` | Use `Violation`, `AlwaysFixableViolation`, `Rule`, `RuleSelector` and `LintContext`. Follow Ruff's checker dispatch, rule metadata, diagnostic and edit construction. Use a rule module such as `stuff_linter/src/rules/abbreviations/rules/abbreviated_weight.rs` for `ABR003`. |
 | `ruff/src/commands/{format,format_stdin}.rs`, `ruff_python_formatter/src/{lib,context,options}.rs` | Both CLI paths share `format_source`. Keep `format_module_source(&str, StataFormatOptions) -> Result<Printed, FormatModuleError>`. Derive trivia from tokens, call `format_module_ast` with parsed syntax and source, then print. Implement `FormatNodeRule::fmt_fields` in per-node modules with `StataFormatContext`. |
 
-Match the source layout for fixture tests. Use `stuff/tests/cli/{lint,format}.rs`, parser `resources/{valid,invalid}/`, formatter `resources/test/fixtures/`, and linter `resources/test/fixtures/<family>/` within their respective crates. Both parser and formatter use `tests/fixtures.rs`. Share the SSC corpus at the workspace root.
+Match the source layout for fixture tests. Use `stuff/tests/cli/{lint,format}.rs`, parser `resources/{valid,invalid}/`, formatter `resources/test/fixtures/`, and linter `resources/test/fixtures/<family>/` within their respective crates. Both parser and formatter use `tests/fixtures.rs`. The parser stores SSC expectations in `tests/snapshots/<package>/` and structural assertions in `tests/ssc/mod.rs`. Share the SSC corpus at the workspace root.
 
 ## Findings from the Stata implementations
 

@@ -1,0 +1,152 @@
+31860 bytes, 536 statements, 192 comments, 2 continuations, 102 opaque ranges
+Mata 2611..2656 inline
+Mata 2759..2783 inline
+Mata 2786..2812 inline
+Mata 14075..14102 inline
+Mata 14730..14760 inline
+Mata 15113..15139 inline
+Mata 15291..15308 inline
+Mata 15395..15459 inline
+Mata 15635..15669 inline
+Mata 15734..15766 inline
+Mata 15963..15995 inline
+Mata 15998..16038 inline
+Mata 16083..16131 inline
+Mata 16134..16192 inline
+Mata 16222..16260 inline
+Mata 16420..16452 inline
+Mata 16564..16630 inline
+Mata 17617..17669 inline
+Mata 18164..18203 inline
+Mata 18206..18259 inline
+Mata 18262..18323 inline
+Mata 18326..18393 inline
+Mata 18396..18471 inline
+Mata 18584..18654 inline
+Mata 18657..18711 inline
+Mata 18796..18851 inline
+Mata 19029..19105 inline
+Mata 19168..19204 inline
+Mata 19247..19281 inline
+Mata 19312..19369 inline
+Mata 19401..19470 inline
+Mata 19809..19871 inline
+Mata 20112..20170 inline
+Mata 20368..20441 inline
+Mata 20445..20498 inline
+Mata 20542..20568 inline
+Mata 20571..20597 inline
+Mata 20818..20859 inline
+Mata 20886..20925 inline
+Mata 23573..23619 inline
+Mata 23622..23689 inline
+Mata 24663..24721 inline
+Mata 25311..25341 inline
+Mata 30565..30618 inline
+Mata 30621..30663 inline
+Mata 30666..30715 inline
+Mata 30718..30768 inline
+Mata 31138..31166 inline
+Mata 31713..31771 inline
+130..142 Store_Alphas
+452..453 *
+474..499 ParallelWorker,
+605..606 *
+653..684 _assert
+936..978 reghdfe3
+998..1040 reghdfe5
+1183..1193 Replay
+1246..1267 Cleanup
+2099..2123 require
+2126..2150 require
+2254..2266 Estimate
+2343..2370 Cleanup
+2916..2917 *
+2992..3022 _get_diopts
+3049..3063 reghdfe_header
+3192..3214 _coef_table,
+3333..3348 ReghdfeFootnote
+6191..6202 timer
+6503..6540 _get_diopts
+7118..7225 _assert
+8021..8107 _assert
+8315..8361 _assert
+8762..8788 ms_parse_varlist
+9195..9240 ms_parse_vce,
+9262..9274 sreturn
+9861..9962 _assert
+10532..10556 la
+10726..10813 _assert
+11086..11173 _assert
+11609..11708 _assert
+12013..12120 _assert
+12238..12264 ParseDOF,
+12348..12360 sreturn
+12380..12431 opts_exclusive
+12576..12600 conf
+12740..12764 ParseParallel
+12787..12799 sreturn
+13580..13724 ValidateGroups
+13728..13923 _assert
+15277..15288 timer
+15325..15337 timer
+15578..15604 conf
+15679..15704 conf
+15841..15916 novarabbrev
+16550..16561 timer
+16647..16659 timer
+16787..16806 c_local
+17044..17055 timer
+17058..17098 ms_expand_varlist
+17115..17127 timer
+17603..17614 timer
+17720..17732 timer
+18002..18013 timer
+18017..18029 ParallelBoss
+18143..18155 timer
+18981..19000 c_local
+19298..19309 timer
+19386..19398 timer
+19942..19984 EreturnPost
+20646..20657 timer
+20698..20710 timer
+20745..20789 Replay,
+20952..20971 c_local
+20995..21007 timer
+21011..21182 ViewTimer,
+21186..21332 ViewTimer,
+21566..21633 opts_exclusive
+21636..21691 opts_exclusive
+21694..21751 opts_exclusive
+21877..21912 sreturn
+22529..22588 _assert2
+23174..23223 _assert2
+23417..23441 la
+23444..23484 la
+23886..23909 _ms_findomitted
+24166..24220 gegen
+24785..24835 _assert
+24839..24887 _assert
+24959..24984 fvrevar
+25065..25101 _predict
+25162..25171 _b[_cons]
+25951..25961 timer
+26153..26179 r(t`start')
+26241..26248 r(t`i')
+26303..26310 r(t`i')
+27052..27144 matlist
+27446..27530 matlist
+28423..28439 reghdfe_footnote
+28745..28746 *
+28910..28950 _assert
+29970..29983 sreturn
+29986..30031 sreturn
+30034..30079 sreturn
+30082..30128 sreturn
+30131..30173 sreturn
+31128..31133 `cmd'
+31234..31303 _assert
+31306..31438 _assert
+31564..31589 conf
+31592..31617 conf
+31819..31850 include

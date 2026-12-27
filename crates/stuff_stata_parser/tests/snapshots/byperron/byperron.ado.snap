@@ -1,0 +1,14 @@
+82565 bytes, 341 statements, 27 comments, 0 continuations, 11 opaque ranges
+Mata 8244..8421 inline
+Mata 16266..82564 block
+2795..2812 tsrevar
+3244..3270 tsunab
+5212..5235 tsunab
+11752..11768 `SUPFSEQ'[`i',2]
+11874..11889 `TVALS'[`nd',1]
+12469..12488 `DATEVEC'[`jj',`i']
+12564..12579 `TVALS'[`nd',1]
+13068..13096 `SUPF'[1,1]
+13448..13489 `SUPFSEQ'[`sl',1]
+14353..14375 `DATEVEC'[`jj',`mhat']
+14451..14466 `TVALS'[`nd',1]

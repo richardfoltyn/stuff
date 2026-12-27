@@ -1,0 +1,6 @@
+1:4 Unterminated string
+2:9 Unterminated macro reference
+3:9 Unbalanced parentheses or brackets
+4:1 Unexpected closing brace
+7:1 Expected a closing brace
+7:1 Unexpected end

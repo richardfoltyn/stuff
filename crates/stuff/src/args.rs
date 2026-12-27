@@ -30,7 +30,7 @@ pub struct Args {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
-    /// Run Stuff on the given files or directories.
+    /// Check Stata source files for syntax errors.
     Check(CheckCommand),
     /// Run the Stuff formatter on the given files or directories.
     Format(FormatCommand),
@@ -43,8 +43,8 @@ pub enum Command {
 
 #[derive(Clone, Debug, clap::Parser)]
 pub struct CheckCommand {
-    #[clap(help = "List of files or directories to check, or `-` to read from stdin [default: .]")]
-    files: Vec<PathBuf>,
+    #[clap(help = "List of Stata source files to check")]
+    pub(crate) files: Vec<PathBuf>,
 }
 
 #[derive(Clone, Debug, clap::Parser)]

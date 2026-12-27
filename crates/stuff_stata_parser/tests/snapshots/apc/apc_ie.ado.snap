@@ -1,0 +1,8 @@
+10561 bytes, 242 statements, 18 comments, 0 continuations, 7 opaque ranges
+502..503 *
+3390..3438 `age'==`Avals'[`j',1]
+3616..3637 svmat
+3952..4079 glm
+6973..6987 `Avals'[`i',1]
+7070..7084 `Pvals'[1,`i']
+7225..7239 `Cvals'[`i',1]

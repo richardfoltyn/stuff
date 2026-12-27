@@ -1,0 +1,462 @@
+use self::cursor::Cursor;
+use crate::{Mode, ParseError, ParseErrorType};
+use ruff_text_size::{TextRange, TextSize};
+use stuff_stata_ast::{
+    Delimiter, ProtectedKind,
+    token::{Token, TokenKind},
+};
+mod cursor;
+
+#[derive(Debug)]
+pub(crate) struct Lexer<'src> {
+    cursor: Cursor<'src>,
+    current: Token,
+    delimiter: Delimiter,
+    statement_start: bool,
+    continuation: bool,
+    directive: bool,
+    errors: Vec<ParseError>,
+}
+
+fn is_name(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+fn is_newline(ch: char) -> bool {
+    matches!(ch, '\r' | '\n')
+}
+fn is_space(ch: char) -> bool {
+    ch.is_whitespace() && !is_newline(ch)
+}
+
+impl<'src> Lexer<'src> {
+    pub(crate) fn new(source: &'src str, _mode: Mode, start_offset: TextSize) -> Self {
+        let mut cursor = Cursor::new(source);
+        cursor.advance(start_offset.to_usize());
+        Self {
+            cursor,
+            current: Token::new(TokenKind::EndOfFile, TextRange::empty(start_offset)),
+            delimiter: Delimiter::Cr,
+            statement_start: true,
+            continuation: false,
+            directive: false,
+            errors: Vec::new(),
+        }
+    }
+    pub(crate) fn current(&self) -> Token {
+        self.current
+    }
+    pub(crate) fn inline_protected(&mut self, kind: ProtectedKind) -> Option<Token> {
+        let start = self.cursor.offset();
+        let mut cursor = self.cursor.clone();
+        cursor.eat_while(is_space);
+        if cursor.rest().is_empty()
+            || cursor.rest().starts_with(['\r', '\n'])
+            || cursor.rest().starts_with("//")
+            || self.delimiter == Delimiter::Semicolon && cursor.rest().starts_with(';')
+        {
+            return None;
+        }
+        let mut quoted = None;
+        while let Some(c) = self.cursor.first() {
+            if quoted.is_none() && kind == ProtectedKind::Mata && is_space(c) {
+                let mut next = self.cursor.clone();
+                next.eat_while(is_space);
+                if next.rest().starts_with("//") {
+                    break;
+                }
+                self.cursor = next;
+                continue;
+            }
+            if is_newline(c) {
+                if self.delimiter == Delimiter::Cr {
+                    break;
+                }
+                self.cursor.newline();
+                continue;
+            }
+            if let Some(q) = quoted {
+                self.cursor.bump();
+                if c == q {
+                    quoted = None;
+                } else if c == '\\' {
+                    self.cursor.bump();
+                }
+            } else if c == '"' || kind == ProtectedKind::Python && c == '\'' {
+                quoted = Some(c);
+                self.cursor.bump();
+            } else if kind == ProtectedKind::Mata && self.cursor.rest().starts_with("//")
+                || kind == ProtectedKind::Python && c == '#'
+            {
+                self.cursor.eat_while(|ch| !is_newline(ch));
+            } else if c == ';' && self.delimiter == Delimiter::Semicolon {
+                break;
+            } else {
+                self.cursor.bump();
+            }
+        }
+        Some(Token::new(
+            TokenKind::Protected,
+            TextRange::new(start, self.cursor.offset()),
+        ))
+    }
+    pub(crate) fn delimiter(&self) -> Delimiter {
+        self.delimiter
+    }
+    pub(crate) fn finish(self) -> Vec<ParseError> {
+        self.errors
+    }
+    pub(crate) fn next_token(&mut self) -> TokenKind {
+        let start = self.cursor.offset();
+        let kind = self.lex_token(start);
+        self.current = Token::new(kind, TextRange::new(start, self.cursor.offset()));
+        if kind.is_boundary() {
+            self.statement_start = true;
+        } else if !kind.is_trivia() {
+            self.statement_start = false;
+        }
+        kind
+    }
+    fn error(&mut self, error: ParseErrorType, start: TextSize) {
+        self.errors.push(ParseError {
+            error,
+            location: TextRange::new(start, self.cursor.offset()),
+        });
+    }
+    fn lex_token(&mut self, start: TextSize) -> TokenKind {
+        use TokenKind as K;
+        let Some(ch) = self.cursor.first() else {
+            return K::EndOfFile;
+        };
+        if start == TextSize::default() && self.cursor.eat("\u{feff}") {
+            return K::Bom;
+        }
+        if self.cursor.newline() {
+            if std::mem::take(&mut self.directive) {
+                return K::Newline;
+            }
+            let continued = std::mem::take(&mut self.continuation);
+            return if continued || self.delimiter == Delimiter::Semicolon {
+                K::NonLogicalNewline
+            } else {
+                K::Newline
+            };
+        }
+        if is_space(ch) {
+            self.cursor.eat_while(is_space);
+            return K::Whitespace;
+        }
+        if self.cursor.eat("/*") {
+            self.block_comment(start);
+            return K::BlockComment;
+        }
+        if self.cursor.rest().starts_with("//")
+            && (self.statement_start
+                || matches!(
+                    self.current.kind(),
+                    K::Whitespace | K::BlockComment | K::NonLogicalNewline
+                ))
+        {
+            self.continuation = self.cursor.eat("///");
+            self.cursor.eat_while(|c| !is_newline(c));
+            return if self.continuation {
+                K::Continuation
+            } else {
+                K::Comment
+            };
+        }
+        if self.statement_start && ch == '*' {
+            self.star_comment();
+            return K::StarComment;
+        }
+        if self.statement_start && ch == '#' && self.directive() {
+            self.directive = true;
+            return K::Directive;
+        }
+        if self.cursor.eat("`\"") {
+            self.string(start, true);
+            return K::String;
+        }
+        self.cursor.bump();
+        match ch {
+            ';' if self.delimiter == Delimiter::Semicolon => K::Semicolon,
+            '"' => {
+                self.string(start, false);
+                K::String
+            }
+            '`' => {
+                self.local_macro(start);
+                K::LocalMacro
+            }
+            '$' if self.cursor.eat("{") => {
+                self.braced_global(start);
+                K::GlobalMacro
+            }
+            '$' if self.cursor.first().is_some_and(is_name) => {
+                self.cursor.eat_while(is_name);
+                K::GlobalMacro
+            }
+            '\\' if self
+                .cursor
+                .first()
+                .is_some_and(|c| matches!(c, '$' | '`' | '\\')) =>
+            {
+                self.cursor.bump();
+                K::Other
+            }
+            '(' => K::Lpar,
+            ')' => K::Rpar,
+            '[' => K::Lsqb,
+            ']' => K::Rsqb,
+            '{' => K::Lbrace,
+            '}' => K::Rbrace,
+            ',' => K::Comma,
+            ':' => K::Colon,
+            '=' if !self.cursor.eat("=") => K::Equal,
+            '=' | '+' | '-' | '*' | '/' | '^' | '&' | '|' => K::Operator,
+            '!' | '~' | '<' | '>' => {
+                self.cursor.eat("=");
+                K::Operator
+            }
+            '0'..='9' | '.' => {
+                self.number(ch);
+                K::Number
+            }
+            c if is_name(c) => {
+                self.cursor.eat_while(is_name);
+                K::Name
+            }
+            _ => K::Other,
+        }
+    }
+
+    fn block_comment(&mut self, start: TextSize) {
+        let mut depth = 1;
+        while depth > 0 {
+            if self.cursor.eat("/*") {
+                depth += 1;
+            } else if self.cursor.eat("*/") {
+                depth -= 1;
+            } else if self.cursor.bump().is_none() {
+                self.error(ParseErrorType::UnterminatedComment, start);
+                break;
+            }
+        }
+    }
+    fn braced_global(&mut self, start: TextSize) {
+        let mut depth = 1;
+        while let Some(c) = self.cursor.first().filter(|c| !is_newline(*c)) {
+            self.cursor.bump();
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.error(ParseErrorType::UnterminatedMacro, start);
+    }
+    fn number(&mut self, first: char) {
+        if first == '.' && self.cursor.first().is_some_and(|c| c.is_ascii_lowercase()) {
+            self.cursor.bump();
+            return;
+        }
+        self.cursor.eat_while(|c| c.is_ascii_digit());
+        if first != '.' && self.cursor.eat(".") {
+            self.cursor.eat_while(|c| c.is_ascii_digit());
+        }
+        let mut exponent = self.cursor.clone();
+        if exponent.eat("e") || exponent.eat("E") {
+            if !exponent.eat("-") {
+                exponent.eat("+");
+            }
+            if exponent.first().is_some_and(|c| c.is_ascii_digit()) {
+                exponent.eat_while(|c| c.is_ascii_digit());
+                self.cursor = exponent;
+            }
+        }
+    }
+
+    fn directive(&mut self) -> bool {
+        let mut cursor = self.cursor.clone();
+        cursor.bump();
+        cursor.eat_while(is_space);
+        let keyword = cursor.rest();
+        cursor.eat_while(is_name);
+        let keyword = &keyword[..keyword.len() - cursor.rest().len()];
+        if keyword.len() < 3 || !"delimit".starts_with(keyword) {
+            return false;
+        }
+        cursor.eat_while(is_space);
+        let start = self.cursor.offset();
+        if cursor.eat(";") {
+            self.delimiter = Delimiter::Semicolon;
+        } else if cursor.eat("cr") {
+            self.delimiter = Delimiter::Cr;
+        } else {
+            self.cursor = cursor;
+            self.error(ParseErrorType::InvalidDelimiter, start);
+            return true;
+        }
+        self.cursor = cursor;
+        // A directive always ends at the physical newline, even when it selects semicolons.
+        true
+    }
+
+    fn star_comment(&mut self) {
+        if self.delimiter == Delimiter::Cr {
+            self.cursor.eat_while(|c| !is_newline(c));
+            return;
+        }
+        let mut quoted = false;
+        while let Some(c) = self.cursor.first() {
+            if c == ';' && !quoted {
+                break;
+            }
+            if c == '"' {
+                quoted = !quoted;
+            }
+            self.cursor.bump();
+        }
+    }
+
+    fn local_macro(&mut self, start: TextSize) {
+        if !self.scan_macro() {
+            self.error(ParseErrorType::UnterminatedMacro, start);
+        }
+    }
+
+    fn scan_macro(&mut self) -> bool {
+        let mut depth = 1;
+        while let Some(c) = self.cursor.first().filter(|c| !is_newline(*c)) {
+            self.cursor.bump();
+            match c {
+                '`' => depth += 1,
+                '\'' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return true;
+                    }
+                }
+                '\\' if self.cursor.first() == Some('`') => {
+                    self.cursor.bump();
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn string(&mut self, start: TextSize, compound: bool) {
+        let mut depth = usize::from(compound);
+        while let Some(c) = self.cursor.first() {
+            if is_newline(c) && self.delimiter == Delimiter::Cr {
+                break;
+            }
+            if self.cursor.eat("`\"") {
+                depth += 1;
+            } else if depth > 0 && self.cursor.eat("\"'") {
+                depth -= 1;
+                if depth == 0 {
+                    return;
+                }
+            } else if depth == 0 && self.cursor.eat("\"") {
+                return;
+            } else if c == '`' {
+                // A quoted argument inside an extended macro can end in "'
+                // without closing the surrounding compound string.
+                let saved = self.cursor.clone();
+                self.cursor.bump();
+                if !self.scan_macro() {
+                    self.cursor = saved;
+                    self.cursor.bump();
+                }
+            } else {
+                self.cursor.bump();
+            }
+        }
+        self.error(ParseErrorType::UnterminatedString, start);
+    }
+
+    /// Embedded source is never lexed as Stata. Keep the closing marker for the parser.
+    pub(crate) fn protected(&mut self, kind: ProtectedKind) -> (Token, bool) {
+        let start = self.cursor.offset();
+        let mut found = false;
+        let mut comment_depth = 0;
+        let mut triple = None;
+        while !self.cursor.rest().is_empty() {
+            let row = self.cursor.rest();
+            let word = row.trim_start_matches(is_space);
+            if comment_depth == 0
+                && triple.is_none()
+                && word.strip_prefix("end").is_some_and(|tail| {
+                    let tail = tail.trim_start_matches(is_space);
+                    tail.is_empty()
+                        || tail.starts_with(['\r', '\n'])
+                        || tail.starts_with("//")
+                        || tail.starts_with("/*")
+                        || self.delimiter == Delimiter::Semicolon && tail.starts_with(';')
+                })
+            {
+                self.cursor.advance(row.len() - word.len());
+                found = true;
+                break;
+            }
+            let mut quote = None;
+            while let Some(c) = self.cursor.first() {
+                if self.cursor.newline() {
+                    break;
+                }
+                if let Some(marker) = triple {
+                    if self.cursor.eat(marker) {
+                        triple = None;
+                    } else {
+                        self.cursor.bump();
+                    }
+                } else if comment_depth > 0 {
+                    if self.cursor.eat("*/") {
+                        comment_depth -= 1;
+                    } else if self.cursor.eat("/*") {
+                        comment_depth += 1;
+                    } else {
+                        self.cursor.bump();
+                    }
+                } else if let Some(q) = quote {
+                    self.cursor.bump();
+                    if c == q {
+                        quote = None;
+                    } else if c == '\\' && kind == ProtectedKind::Python {
+                        self.cursor.bump();
+                    }
+                } else if kind == ProtectedKind::Mata && self.cursor.eat("/*") {
+                    comment_depth += 1;
+                } else if kind == ProtectedKind::Python && self.cursor.eat("\"\"\"") {
+                    triple = Some("\"\"\"");
+                } else if kind == ProtectedKind::Python && self.cursor.eat("'''") {
+                    triple = Some("'''");
+                } else if c == '"' || kind == ProtectedKind::Python && c == '\'' {
+                    quote = Some(c);
+                    self.cursor.bump();
+                } else if kind == ProtectedKind::Python && c == '#'
+                    || kind == ProtectedKind::Mata && self.cursor.rest().starts_with("//")
+                {
+                    self.cursor.eat_while(|c| !is_newline(c));
+                } else if self.delimiter == Delimiter::Semicolon && self.cursor.eat(";") {
+                    break;
+                } else {
+                    self.cursor.bump();
+                }
+            }
+        }
+        (
+            Token::new(
+                TokenKind::Protected,
+                TextRange::new(start, self.cursor.offset()),
+            ),
+            found,
+        )
+    }
+}

@@ -1,0 +1,17 @@
+[package]
+name = "stuff_stata_parser"
+version = "0.1.0"
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+
+[dependencies]
+stuff_stata_ast = { workspace = true }
+ruff_text_size = { workspace = true }
+
+[dev-dependencies]
+stuff_stata_index = { workspace = true }
+ruff_source_file = { workspace = true }
+
+[lints]
+workspace = true

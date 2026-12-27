@@ -715,8 +715,42 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "stuff_stata_parser",
  "toml",
  "wild",
+]
+
+[[package]]
+name = "stuff_stata_ast"
+version = "0.1.0"
+dependencies = [
+ "ruff_text_size",
+]
+
+[[package]]
+name = "stuff_stata_index"
+version = "0.1.0"
+dependencies = [
+ "ruff_text_size",
+ "stuff_stata_ast",
+ "stuff_stata_trivia",
+]
+
+[[package]]
+name = "stuff_stata_parser"
+version = "0.1.0"
+dependencies = [
+ "ruff_source_file",
+ "ruff_text_size",
+ "stuff_stata_ast",
+ "stuff_stata_index",
+]
+
+[[package]]
+name = "stuff_stata_trivia"
+version = "0.1.0"
+dependencies = [
+ "ruff_text_size",
 ]
 
 [[package]]

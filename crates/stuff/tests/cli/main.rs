@@ -1,5 +1,6 @@
 use std::process::Command;
 
+mod lint;
 mod version;
 
 fn command() -> Command {
