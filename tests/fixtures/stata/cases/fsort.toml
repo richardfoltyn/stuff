@@ -1,0 +1,9 @@
+package = "ftools"
+version = "2.50.0"
+input = "cross_section"
+commands = ["fsort"]
+helpers = ["ftools.mata"]
+refused = ["fcollapse.ado"]
+variables = ["id", "group", "name", "value", "weight"]
+absolute = 0
+relative = 0

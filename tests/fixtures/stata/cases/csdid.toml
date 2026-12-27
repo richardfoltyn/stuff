@@ -1,0 +1,13 @@
+package = "csdid"
+version = "2.0.3"
+input = "panel"
+commands = ["csdid", "csdid_estat", "csdid_stats", "csdid_plot"]
+helpers = ["_csdid_engine_load.ado", "_csdid_post.ado", "lcsdid_v2.mlib"]
+scalars = ["obs", "units"]
+matrices = [
+    "attgt", "coef", "cov", "simple", "simple_table", "groups",
+    "dynamic", "event_table", "plot_data",
+]
+variables = ["id", "period", "cohort", "sample"]
+absolute = 1e-10
+relative = 1e-10

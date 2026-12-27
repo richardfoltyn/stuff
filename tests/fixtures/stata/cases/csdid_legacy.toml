@@ -1,0 +1,14 @@
+package = "csdid-1"
+version = "738defceb5413face7051754b259c82798c67e52"
+input = "panel"
+commands = ["csdid", "csdid_estat", "csdid_stats"]
+helpers = ["drdid.ado"]
+refused = ["csdid/csdid_plot.ado"]
+scalars = ["obs"]
+matrices = [
+    "attgt", "cov", "cells", "simple", "simple_v", "dynamic", "dynamic_v",
+    "rif_b", "rif_v",
+]
+variables = ["id", "period", "cohort", "sample"]
+absolute = 1e-10
+relative = 1e-10

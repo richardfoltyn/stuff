@@ -1,0 +1,11 @@
+package = "reghdfe"
+version = "6.13.1"
+input = "panel"
+commands = ["reghdfe"]
+helpers = ["require.ado", "ftools.ado", "reghdfe.mata", "reghdfe_p.ado"]
+scalars = ["obs", "converged"]
+matrices = ["coef", "cov"]
+absolute = 1e-10
+relative = 1e-10
+variables = ["id", "period", "sample", "resid", "fitted"]
+approximate = ["resid", "fitted"]

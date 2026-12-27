@@ -1,0 +1,13 @@
+package = "eventstudyinteract"
+version = "0.1"
+input = "panel"
+commands = ["eventstudyinteract"]
+helpers = [
+    "avar.ado", "reghdfe.ado", "reghdfe.mata", "ftools.ado", "require.ado",
+    "livreg2.mlib",
+]
+scalars = ["never_n", "last_n"]
+matrices = ["never_b", "never_v", "never_share", "last_b", "last_v", "last_share"]
+variables = ["id", "period", "first", "never_sample", "last_sample"]
+absolute = 1e-10
+relative = 1e-10

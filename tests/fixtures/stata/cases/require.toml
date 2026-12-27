@@ -1,0 +1,9 @@
+package = "require"
+version = "1.3.1"
+input = "cross_section"
+commands = ["require"]
+also = ["ftools"]
+helpers = ["ftools.ado"]
+scalars = ["major", "minor", "patch", "too_old"]
+absolute = 0
+relative = 0

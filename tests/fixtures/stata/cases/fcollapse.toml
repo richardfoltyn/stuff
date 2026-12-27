@@ -1,0 +1,9 @@
+package = "ftools"
+version = "2.50.0"
+input = "cross_section"
+commands = ["fcollapse"]
+helpers = ["ftools.mata", "fcollapse_main.mata", "fcollapse_functions.mata"]
+refused = ["fcollapse.ado"]
+variables = ["group", "total", "valid"]
+absolute = 0
+relative = 0

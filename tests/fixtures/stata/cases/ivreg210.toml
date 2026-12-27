@@ -1,0 +1,9 @@
+package = "ivreg210"
+version = "3.1.10"
+input = "panel"
+commands = ["ivreg210"]
+scalars = ["obs", "strength"]
+matrices = ["first", "coef", "cov"]
+variables = ["id", "period", "sample"]
+absolute = 1e-10
+relative = 1e-10

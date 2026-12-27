@@ -1,0 +1,199 @@
+//! Check fixture inventory without a license or optional runtime assets.
+//! The licensed runner uses the same checks before applying a case filter.
+use super::{Case, fixtures, root, stage::Manifest};
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
+
+#[derive(Deserialize)]
+struct Outcome {
+    format: String,
+}
+
+fn identifier(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 32
+        && !name.as_bytes()[0].is_ascii_digit()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn filename(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+fn unique(names: &[String], valid: fn(&str) -> bool) -> bool {
+    names.iter().all(|name| valid(name))
+        && names.iter().collect::<BTreeSet<_>>().len() == names.len()
+}
+
+impl Case {
+    // The reviewed drivers put direct calls at the start of a physical line.
+    // Vary only their indentation, leaving setup and result extraction alone.
+    pub(super) fn indent_calls(&self, driver: &str) -> Result<String> {
+        let mut staged = String::new();
+        for line in driver.split_inclusive('\n') {
+            let first = line.trim_start().split([' ', ',']).next().unwrap();
+            if self.commands.iter().any(|command| command == first) {
+                staged.push_str("    ");
+            }
+            staged.push_str(line);
+        }
+        ensure!(staged != driver, "no direct call to a declared entry point");
+        Ok(staged)
+    }
+
+    fn validate(&self, manifest: &Manifest, outcomes: &BTreeMap<String, Outcome>) -> Result<()> {
+        manifest.validate(self)?;
+        ensure!(
+            identifier(&self.input) && !self.commands.is_empty(),
+            "invalid input or no command"
+        );
+        ensure!(
+            [self.absolute, self.relative]
+                .iter()
+                .all(|n| n.is_finite() && *n >= 0.0),
+            "invalid tolerance"
+        );
+        for names in [
+            &self.commands,
+            &self.scalars,
+            &self.matrices,
+            &self.variables,
+            &self.approximate,
+        ] {
+            ensure!(
+                unique(names, identifier),
+                "invalid or duplicate name in {names:?}"
+            );
+        }
+        ensure!(
+            unique(&self.helpers, filename) && unique(&self.also, filename),
+            "invalid or duplicate dependency"
+        );
+        ensure!(
+            self.approximate.iter().all(|s| self.variables.contains(s)),
+            "unknown approximate column"
+        );
+        ensure!(
+            !(self.scalars.is_empty()
+                && self.matrices.is_empty()
+                && self.variables.is_empty()
+                && self.exports.is_empty()),
+            "no required outputs"
+        );
+        for (file, required) in &self.exports {
+            ensure!(
+                filename(file) && !required.is_empty() && required.iter().all(|s| !s.is_empty()),
+                "invalid export {file}"
+            );
+        }
+
+        let prefix = format!("{}/", self.package);
+        let refused: BTreeSet<_> = outcomes
+            .iter()
+            .filter(|(_, row)| row.format == "refused")
+            .filter_map(|(name, _)| name.strip_prefix(&prefix))
+            .collect();
+        ensure!(
+            self.refused.len() == refused.len()
+                && self
+                    .refused
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<BTreeSet<_>>()
+                    == refused,
+            "expected refusals {refused:?}"
+        );
+        Ok(())
+    }
+}
+
+fn files(dir: &Path) -> Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("invalid fixture name"))?;
+        ensure!(
+            entry.file_type()?.is_file() && entry.metadata()?.len() > 0,
+            "invalid or empty {name}"
+        );
+        names.insert(name);
+    }
+    Ok(names)
+}
+
+pub(super) fn load(manifest: &Manifest) -> Result<BTreeMap<String, Case>> {
+    let snapshot = root().join("tests/fixtures/ssc/expectations.toml");
+    let outcomes: BTreeMap<String, Outcome> = toml::from_str(&fs::read_to_string(snapshot)?)?;
+    let dir = fixtures().join("cases");
+    let mut pending = files(&dir)?;
+    let mut inputs = BTreeSet::new();
+    let mut entries = BTreeSet::new();
+    let mut cases = BTreeMap::new();
+    for file in pending.clone() {
+        let Some(id) = file.strip_suffix(".toml") else {
+            continue;
+        };
+        ensure!(
+            identifier(id) && pending.remove(&format!("{id}.do")),
+            "invalid case or missing driver {id}"
+        );
+        pending.remove(&file);
+        let case: Case =
+            toml::from_str(&fs::read_to_string(dir.join(&file))?).with_context(|| file.clone())?;
+        case.validate(manifest, &outcomes)
+            .with_context(|| file.clone())?;
+        for command in &case.commands {
+            ensure!(
+                entries.insert((case.package.clone(), command.clone())),
+                "duplicate entry {command} in {id}"
+            );
+        }
+        inputs.insert(format!("{}.do", case.input));
+        cases.insert(id.to_owned(), case);
+    }
+    ensure!(
+        !cases.is_empty() && pending.is_empty(),
+        "missing cases or orphan fixtures {pending:?}"
+    );
+    ensure!(
+        inputs == files(&fixtures().join("data"))?,
+        "input fixture mismatch, expected {inputs:?}"
+    );
+    let covered = cases
+        .values()
+        .map(|c| c.package.as_str())
+        .collect::<BTreeSet<_>>();
+    let primary = manifest.primary();
+    ensure!(
+        covered == primary,
+        "missing or unexpected distributions: {:?}",
+        covered.symmetric_difference(&primary).collect::<Vec<_>>()
+    );
+    Ok(cases)
+}
+
+#[test]
+fn offline_inventory() -> Result<()> {
+    for (id, case) in load(&Manifest::load()?)? {
+        let driver = fs::read_to_string(fixtures().join("cases").join(format!("{id}.do")))?;
+        let staged = case.indent_calls(&driver)?;
+        let formatted = stuff_stata_formatter::format_module_source(
+            &staged,
+            stuff_stata_formatter::StataFormatOptions::default(),
+        )?;
+        assert_eq!(formatted.as_code(), driver, "caller {id}");
+    }
+    Ok(())
+}

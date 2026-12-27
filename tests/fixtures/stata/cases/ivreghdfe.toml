@@ -1,0 +1,10 @@
+package = "ivreghdfe"
+version = "1.1.4"
+input = "panel"
+commands = ["ivreghdfe"]
+helpers = ["ftools.ado", "reghdfe.mata", "ranktest.ado"]
+scalars = ["obs", "strength"]
+matrices = ["first", "coef", "cov"]
+variables = ["id", "period", "sample"]
+absolute = 1e-10
+relative = 1e-10

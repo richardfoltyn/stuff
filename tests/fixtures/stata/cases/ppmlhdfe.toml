@@ -1,0 +1,11 @@
+package = "ppmlhdfe"
+version = "2.3.3"
+input = "panel"
+commands = ["ppmlhdfe"]
+helpers = ["ftools.ado", "reghdfe.ado", "ppmlhdfe.mata", "ppmlhdfe_p.ado"]
+scalars = ["obs", "converged"]
+matrices = ["coef", "cov"]
+absolute = 1e-10
+relative = 1e-10
+variables = ["id", "period", "events", "sample", "effects", "fitted"]
+approximate = ["effects", "fitted"]

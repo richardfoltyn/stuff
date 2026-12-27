@@ -1,0 +1,12 @@
+package = "outreg2"
+version = "2.3.2"
+input = "regression"
+commands = ["outreg2"]
+scalars = ["obs"]
+matrices = ["coef", "cov"]
+refused = ["outreg2.ado"]
+absolute = 1e-12
+relative = 1e-12
+
+[exports]
+"table.txt" = ["VARIABLES\tModel", "x\t2.000", "(0.414)", "Constant\t3.000", "Observations\t6"]

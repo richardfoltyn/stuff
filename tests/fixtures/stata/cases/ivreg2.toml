@@ -1,0 +1,10 @@
+package = "ivreg2"
+version = "4.1.12"
+input = "panel"
+commands = ["ivreg2"]
+helpers = ["ranktest.ado"]
+scalars = ["obs", "strength"]
+matrices = ["first", "coef", "cov"]
+variables = ["id", "period", "sample"]
+absolute = 1e-10
+relative = 1e-10

@@ -1,3 +1,5 @@
 tests/fixtures/ssc/** -text
 # The imported distributions retain upstream tabs, CRLF and trailing spaces.
 tests/fixtures/ssc/*/** -whitespace
+# Preserve reviewed input bytes across checkouts for the Stata runner.
+tests/fixtures/stata/** text eol=lf

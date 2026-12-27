@@ -1,0 +1,9 @@
+package = "drdid"
+version = "1.91"
+input = "two_period"
+commands = ["drdid"]
+scalars = ["panel_n", "cross_n"]
+matrices = ["panel_b", "panel_v", "cross_b", "cross_v"]
+variables = ["id", "person", "period", "group", "panel_sample", "cross_sample"]
+absolute = 1e-10
+relative = 1e-10

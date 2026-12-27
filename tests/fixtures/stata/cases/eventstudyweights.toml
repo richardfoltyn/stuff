@@ -1,0 +1,9 @@
+package = "eventstudyweights"
+version = "0.2"
+input = "panel"
+commands = ["eventstudyweights"]
+helpers = ["hdfe.ado"]
+matrices = ["weights"]
+variables = ["id", "period", "first", "relative", "lead", "onset", "lag"]
+absolute = 1e-10
+relative = 1e-10

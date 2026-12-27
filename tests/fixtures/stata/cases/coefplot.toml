@@ -1,0 +1,9 @@
+package = "coefplot"
+version = "1.8.8"
+input = "regression"
+commands = ["coefplot"]
+scalars = ["stderr", "margin"]
+variables = ["id", "plot_b", "plot_se", "plot_ll1", "plot_ul1"]
+approximate = ["plot_b", "plot_se", "plot_ll1", "plot_ul1"]
+absolute = 1e-12
+relative = 1e-12

@@ -1,0 +1,13 @@
+package = "estout"
+version = "3.34"
+input = "regression"
+commands = ["estout", "esttab"]
+scalars = ["obs"]
+matrices = ["coef", "cov", "table"]
+variables = ["id", "group", "name", "x", "y", "sample"]
+absolute = 1e-12
+relative = 1e-12
+
+[exports]
+"table.tsv" = ["x", "2.000", "_cons", "3.000"]
+"table.csv" = ["x", "2.000", "_cons", "3.000"]

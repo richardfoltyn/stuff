@@ -1,0 +1,13 @@
+package = "asdoc"
+version = "2.3.9.5"
+input = "regression"
+commands = ["asdoc"]
+scalars = ["obs"]
+matrices = ["coef", "cov"]
+helpers = ["lasdoc.mlib"]
+refused = ["asdoc.ado"]
+absolute = 1e-12
+relative = 1e-12
+
+[exports]
+"table.doc" = ["Linear regression", "Coef.", "{{x}}", "{{2}}", "{{.414}}", "{{Constant}}", "{{3}}"]

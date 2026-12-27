@@ -1,2 +1,2 @@
 # The corpus and golden fixtures must retain their original bytes.
-extend-exclude = ["tests/fixtures/ssc", "crates/*/resources"]
+extend-exclude = ["tests/fixtures/ssc", "tests/fixtures/stata", "crates/*/resources"]
