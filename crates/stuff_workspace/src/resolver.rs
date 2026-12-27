@@ -6,11 +6,16 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use ignore::{WalkBuilder, WalkState};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use stuff_linter::settings::types::FilePattern;
+use stuff_linter::{
+    fs::normalize_path,
+    registry::Rule,
+    settings::{LinterSettings, types::FilePattern},
+};
 
 #[derive(Debug)]
 pub struct RootProject {
@@ -132,6 +137,28 @@ impl<'a> Resolver<'a> {
             .unwrap_or(&self.root.project)
     }
 
+    fn explicit_target(
+        &mut self,
+        input: &Path,
+        path: &Path,
+        transformer: &dyn ConfigurationTransformer,
+    ) -> Result<Option<PathBuf>> {
+        self.discover(path, true, transformer)?;
+        if !project_file_at_path(path, self) {
+            return Ok(None);
+        }
+        let target = input
+            .canonicalize()
+            .with_context(|| format!("Failed to resolve {}", input.display()))?;
+        if path != target {
+            self.discover(&target, true, transformer)?;
+            if is_excluded(&target, &self.resolve(&target).file_resolver) {
+                return Ok(None);
+            }
+        }
+        Ok(Some(target))
+    }
+
     fn discover(
         &mut self,
         path: &Path,
@@ -164,19 +191,34 @@ impl<'a> Resolver<'a> {
 pub enum ResolvedFile {
     Root(PathBuf),
     Nested(PathBuf),
+    /// Keep the requested path for configuration and diagnostics. Only use
+    /// the canonical target for deduplication and filesystem operations.
+    Alias {
+        path: PathBuf,
+        target: PathBuf,
+        root: bool,
+    },
 }
 
 impl ResolvedFile {
     #[must_use]
     pub fn path(&self) -> &Path {
         match self {
-            Self::Root(path) | Self::Nested(path) => path,
+            Self::Root(path) | Self::Nested(path) | Self::Alias { path, .. } => path,
+        }
+    }
+
+    #[must_use]
+    pub fn target(&self) -> &Path {
+        match self {
+            Self::Alias { target, .. } => target,
+            _ => self.path(),
         }
     }
 
     #[must_use]
     pub fn is_root(&self) -> bool {
-        matches!(self, Self::Root(_))
+        matches!(self, Self::Root(_) | Self::Alias { root: true, .. })
     }
 
     #[must_use]
@@ -184,17 +226,71 @@ impl ResolvedFile {
         (!self.is_root() || settings.file_resolver.force_exclude)
             && patterns.iter().any(|pattern| pattern.is_match(self.path()))
     }
+
+    #[must_use]
+    pub fn excluded_for(
+        &self,
+        resolver: &Resolver,
+        patterns: fn(&Settings) -> &[FilePattern],
+    ) -> bool {
+        let settings = resolver.resolve(self.path());
+        if self.excluded(settings, patterns(settings)) {
+            return true;
+        }
+        if let Self::Alias { target, .. } = self {
+            let settings = resolver.resolve(target);
+            return patterns(settings)
+                .iter()
+                .any(|pattern| pattern.is_match(target));
+        }
+        false
+    }
+
+    /// A link must not re-enable a rule or auto-fix disabled on its target.
+    #[must_use]
+    pub fn linter_settings<'a>(&self, resolver: &'a Resolver) -> Cow<'a, LinterSettings> {
+        let settings = &resolver.resolve(self.path()).linter;
+        let Self::Alias { target, .. } = self else {
+            return Cow::Borrowed(settings);
+        };
+        let target_rules = resolver.resolve(target).linter.rules_for_path(target);
+        let mut settings = settings.clone();
+        for &rule in Rule::ALL {
+            if !target_rules.enabled(rule) {
+                settings.rules.disable(rule);
+            } else if settings.rules.enabled(rule) && !target_rules.should_fix(rule) {
+                settings.rules.enable(rule, false);
+            }
+        }
+        Cow::Owned(settings)
+    }
 }
 
 /// Check an explicit input, including a virtual filename for stdin.
 #[must_use]
 pub fn project_file_at_path(path: &Path, resolver: &Resolver) -> bool {
     let settings = &resolver.resolve(path).file_resolver;
-    !settings.force_exclude
-        || !path
-            .ancestors()
-            .take_while(|dir| *dir != settings.project_root)
-            .any(|candidate| settings.is_excluded(candidate))
+    !settings.force_exclude || !is_excluded(path, settings)
+}
+
+fn is_excluded(path: &Path, settings: &crate::settings::FileResolverSettings) -> bool {
+    path.ancestors()
+        .take_while(|dir| *dir != settings.project_root)
+        .any(|candidate| settings.is_excluded(candidate))
+}
+
+/// Directory traversal uses real roots. Recover the requested name for children
+/// of explicitly supplied links, without canonicalizing each directory entry.
+fn directory_alias(
+    aliases: &BTreeMap<PathBuf, PathBuf>,
+    path: &Path,
+    depth: usize,
+) -> Option<PathBuf> {
+    if aliases.is_empty() {
+        return None;
+    }
+    let root = path.ancestors().nth(depth)?;
+    Some(aliases.get(root)?.join(path.strip_prefix(root).ok()?))
 }
 
 /// Discover and deduplicate inputs before dispatching either command.
@@ -208,26 +304,36 @@ pub fn project_files_in_path<'a>(
 ) -> Result<(Vec<ResolvedFile>, Resolver<'a>)> {
     let mut resolver = Resolver::new(root);
     let mut files = BTreeMap::new();
-    let mut directories = Vec::new();
+    let mut directories = BTreeMap::new();
+    let cwd = std::env::current_dir()?;
     for input in paths {
-        let path = input
-            .canonicalize()
-            .with_context(|| format!("Failed to resolve {}", input.display()))?;
-        resolver.discover(&path, true, transformer)?;
-        if !project_file_at_path(&path, &resolver) {
+        let path = normalize_path(&cwd.join(input));
+        let Some(target) = resolver.explicit_target(input, &path, transformer)? else {
             continue;
-        }
-        if path.is_dir() {
-            directories.push(path);
+        };
+        if target.is_dir() {
+            directories.entry(target).or_insert(path);
         } else {
-            files.insert(path.clone(), ResolvedFile::Root(path));
+            files.entry(target.clone()).or_insert_with(|| {
+                if path == target {
+                    ResolvedFile::Root(path)
+                } else {
+                    ResolvedFile::Alias {
+                        path,
+                        target,
+                        root: true,
+                    }
+                }
+            });
         }
     }
-    if let Some((first, rest)) = directories.split_first() {
+    let mut roots = directories.keys();
+    if let Some(first) = roots.next() {
         let mut builder = WalkBuilder::new(first);
-        for dir in rest {
+        for dir in roots {
             builder.add(dir);
         }
+        directories.retain(|target, path| target != path);
         builder
             .standard_filters(root.project.settings.file_resolver.respect_gitignore)
             .hidden(false);
@@ -241,20 +347,38 @@ pub fn project_files_in_path<'a>(
                 let step = || -> Result<WalkState> {
                     let entry = result?;
                     let path = entry.path();
+                    let alias = directory_alias(&directories, path, entry.depth());
                     if entry.depth() > 0 && resolver.resolve(path).file_resolver.is_excluded(path) {
+                        return Ok(WalkState::Skip);
+                    }
+                    if let Some(alias) = &alias
+                        && entry.depth() > 0
+                        && resolver.resolve(alias).file_resolver.is_excluded(alias)
+                    {
                         return Ok(WalkState::Skip);
                     }
                     if entry.file_type().is_some_and(|ty| ty.is_dir()) {
                         resolver.discover(path, false, transformer)?;
+                        if let Some(alias) = &alias {
+                            resolver.discover(alias, false, transformer)?;
+                        }
                     } else if entry.file_type().is_some_and(|ty| ty.is_file())
                         && matches!(
                             path.extension().and_then(|ext| ext.to_str()),
                             Some("do" | "ado")
                         )
                     {
-                        files
-                            .entry(path.to_owned())
-                            .or_insert_with(|| ResolvedFile::Nested(path.to_owned()));
+                        files.entry(path.to_owned()).or_insert_with(|| {
+                            if let Some(alias) = alias {
+                                ResolvedFile::Alias {
+                                    path: alias,
+                                    target: path.to_owned(),
+                                    root: false,
+                                }
+                            } else {
+                                ResolvedFile::Nested(path.to_owned())
+                            }
+                        });
                     }
                     Ok(WalkState::Continue)
                 };
@@ -271,5 +395,7 @@ pub fn project_files_in_path<'a>(
             return Err(error);
         }
     }
-    Ok((files.into_values().collect(), resolver))
+    let mut files: Vec<_> = files.into_values().collect();
+    files.sort_unstable_by(|a, b| a.path().cmp(b.path()));
+    Ok((files, resolver))
 }

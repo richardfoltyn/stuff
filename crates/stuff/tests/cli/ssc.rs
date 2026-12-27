@@ -117,6 +117,9 @@ fn combined_workflow() {
     test.run(&["format", "--exit-non-zero-on-format"], b"", 1);
     for (path, source) in &originals {
         let formatted = fs::read_to_string(path).unwrap();
+        if path.ends_with("apc_ie.ado") {
+            assert_eq!(formatted.lines().nth(1), Some("*! v1.2 24July2006 SSW"));
+        }
         assert!(
             structure(source) == structure(&formatted),
             "unexpected formatting edit in {}",

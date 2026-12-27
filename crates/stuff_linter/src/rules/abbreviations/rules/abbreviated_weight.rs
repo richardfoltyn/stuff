@@ -1,7 +1,7 @@
 use crate::{
     AlwaysFixableViolation, ViolationMetadata, checkers::ast::LintContext, registry::Rule,
 };
-use ruff_diagnostics::{Edit, Fix};
+use ruff_diagnostics::{Applicability, Edit, Fix};
 use stuff_stata_ast::Weight;
 
 struct AbbreviatedWeight<'a> {
@@ -30,6 +30,15 @@ impl AlwaysFixableViolation for AbbreviatedWeight<'_> {
 
 /// ABR003
 pub(crate) fn abbreviated_weight(context: &mut LintContext, weight: &Weight) {
+    let applicability = if !weight.declaration
+        && context
+            .last_cmdline_read
+            .is_some_and(|read| read >= weight.range.end())
+    {
+        Applicability::Unsafe
+    } else {
+        Applicability::Safe
+    };
     for &range in &weight.names {
         let abbreviation = &context.source[range];
         if let Some(target) = Weight::canonical_name(abbreviation)
@@ -42,10 +51,8 @@ pub(crate) fn abbreviated_weight(context: &mut LintContext, weight: &Weight) {
                 },
                 range,
             );
-            diagnostic.set_fix(Fix::safe_edit(Edit::range_replacement(
-                target.to_owned(),
-                range,
-            )));
+            let edit = Edit::range_replacement(target.to_owned(), range);
+            diagnostic.set_fix(Fix::applicable_edit(edit, applicability));
         }
     }
 }

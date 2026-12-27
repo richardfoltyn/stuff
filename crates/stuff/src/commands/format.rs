@@ -13,7 +13,7 @@ use std::{
 use stuff_stata_formatter::format_module_source;
 use stuff_workspace::{
     FormatterSettings,
-    resolver::{RootProject, project_files_in_path},
+    resolver::{ResolvedFile, RootProject, project_files_in_path},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,18 +67,19 @@ enum FormatResult {
 }
 
 fn format_path(
-    path: &Path,
+    file: &ResolvedFile,
     settings: &FormatterSettings,
     mode: FormatMode,
 ) -> Result<FormatResult> {
-    let source = std::fs::read_to_string(path)
+    let path = file.path();
+    let source = std::fs::read_to_string(file.target())
         .with_context(|| format!("Failed to read {}", path.display()))?;
     let formatted = format_source(&source, Some(path), settings)?;
     if source == formatted {
         return Ok(FormatResult::Unchanged);
     }
     match mode {
-        FormatMode::Write => write_if_unchanged(path, &source, &formatted)?,
+        FormatMode::Write => write_if_unchanged(file.target(), &source, &formatted)?,
         FormatMode::Check => {}
         FormatMode::Diff => return Ok(FormatResult::Diff(diff(&source, &formatted, Some(path)))),
     }
@@ -92,16 +93,10 @@ pub(crate) fn format(
 ) -> Result<ExitStatus> {
     let mode = FormatMode::from_cli(cli);
     let (mut files, resolver) = project_files_in_path(&cli.files, root, config)?;
-    files.retain(|file| {
-        let settings = resolver.resolve(file.path());
-        !file.excluded(settings, &settings.formatter.exclude)
-    });
+    files.retain(|file| !file.excluded_for(&resolver, |settings| &settings.formatter.exclude));
     let results: Vec<_> = files
         .par_iter()
-        .map(|file| {
-            let path = file.path();
-            format_path(path, &resolver.resolve(path).formatter, mode)
-        })
+        .map(|file| format_path(file, &resolver.resolve(file.path()).formatter, mode))
         .collect();
     let (mut changed, mut unchanged, mut failed) = (0, 0, false);
     let mut stdout = io::stdout().lock();

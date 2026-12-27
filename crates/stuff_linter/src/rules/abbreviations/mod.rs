@@ -11,6 +11,75 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn observable_command_spelling_requires_unsafe_fixes() {
+        let settings = LinterSettings::default();
+        let path = Path::new("estimates.do");
+        for read in [
+            "assert strpos(e(cmdline), \"[pw=\") > 0",
+            "local text = e( cmdline )",
+            "local text = e( ///\n    cmdline)",
+            "display \"`e(cmdline)'\"",
+            "local text `r(cmdline)'",
+        ] {
+            let source = format!("regress y x [pw=w]\n{read}\n");
+            let fix = |mode| lint_fix(path, Noqa::Enabled, mode, &settings, &source).unwrap();
+            let safe = fix(UnsafeFixes::Hint);
+            assert_eq!(safe.transformed, source);
+            assert!(safe.fixed.is_empty());
+            let [diagnostic] = safe.result.diagnostics.as_slice() else {
+                panic!()
+            };
+            assert_eq!(
+                diagnostic.fix.as_ref().unwrap().applicability(),
+                ruff_diagnostics::Applicability::Unsafe
+            );
+            let forced = fix(UnsafeFixes::Enabled);
+            assert_eq!(forced.transformed, source.replace("[pw=w]", "[pweight=w]"));
+            assert!(forced.result.diagnostics.is_empty());
+        }
+    }
+
+    #[test]
+    fn declarations_and_unobserved_calls_remain_fixable() {
+        let source = r#"syntax [pw]
+display e(cmdline)
+regress y x [pw=w] // e(cmdline)
+display "e(cmdline)"
+"#;
+        let fixed = lint_fix(
+            Path::new("-"),
+            Noqa::Enabled,
+            UnsafeFixes::Hint,
+            &LinterSettings::default(),
+            source,
+        )
+        .unwrap();
+        assert_eq!(fixed.transformed, source.replace("[pw", "[pweight"));
+    }
+
+    #[test]
+    fn local_programs_can_observe_raw_arguments() {
+        let source = r#"program define caller
+    quietly reg y x [pw=w]
+end
+program define regress
+    display "`0'"
+end
+regress y x [pw=w]
+summarize x [aw=w]
+"#;
+        let fixed = lint_fix(
+            Path::new("-"),
+            Noqa::Enabled,
+            UnsafeFixes::Enabled,
+            &LinterSettings::default(),
+            source,
+        )
+        .unwrap();
+        assert_eq!(fixed.transformed, source.replace("[aw=w]", "[aweight=w]"));
+    }
+
+    #[test]
     fn abbreviated_weight() {
         let source = include_str!("../../../resources/test/fixtures/abbreviations/ABR003.do");
         let expected =

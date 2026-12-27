@@ -29,5 +29,9 @@ pub(crate) fn format_stdin(cli: &FormatArguments, root: &RootProject) -> Result<
         }
         _ => {}
     }
-    Ok(mode.status(changed, cli))
+    // A successful stdin write always returns the formatted stream with status 0.
+    Ok(match mode {
+        FormatMode::Write => ExitStatus::Success,
+        FormatMode::Check | FormatMode::Diff => mode.status(changed, cli),
+    })
 }

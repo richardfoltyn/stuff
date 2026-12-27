@@ -16,18 +16,14 @@ pub(crate) fn check(
     mode: FixMode,
 ) -> Result<Vec<Diagnostics>> {
     let (mut files, resolver) = project_files_in_path(paths, root, config)?;
-    files.retain(|file| {
-        let settings = resolver.resolve(file.path());
-        !file.excluded(settings, &settings.linter.exclude)
-    });
+    files.retain(|file| !file.excluded_for(&resolver, |settings| &settings.linter.exclude));
     let unsafe_fixes = root.project.settings.unsafe_fixes;
     let results: Vec<_> = files
         .par_iter()
         .map(|file| {
-            let path = file.path();
             lint_path(
-                path,
-                &resolver.resolve(path).linter,
+                file,
+                &file.linter_settings(&resolver),
                 noqa,
                 mode,
                 unsafe_fixes,

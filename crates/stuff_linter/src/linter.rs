@@ -58,7 +58,7 @@ pub fn check_path(
             .collect();
     }
     let Mod::Module(module) = parsed.syntax();
-    let mut context = LintContext::new(path, source, settings);
+    let mut context = LintContext::new(path, source, settings, module, parsed.tokens());
     context.visit_body(&module.body);
     let mut diagnostics = context.diagnostics;
     diagnostics.retain_mut(|diagnostic| {

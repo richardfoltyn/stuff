@@ -159,6 +159,23 @@ fn selectors_fixes_and_noqa() {
 }
 
 #[test]
+fn noqa_with_reason() {
+    let test = CliTest::new();
+    for (marker, suppressed) in [
+        ("noqa -- leave as written", true),
+        ("NOQA with note: reviewed", true),
+        ("noqa : ABR003 -- explanation", true),
+        ("noqa: OTHER -- see ABR003", false),
+        ("noqaABR003", false),
+        ("noqa--invalid", false),
+    ] {
+        let input = format!("su x [aw=w] // {marker}\n");
+        let output = test.run(&["check", "--fix", "-"], input.as_bytes(), 0);
+        assert_eq!(output.stdout == input.as_bytes(), suppressed, "{marker}");
+    }
+}
+
+#[test]
 fn discovery_and_config() {
     let test = CliTest::new();
     let input = b"su x [aw=w]\n";
@@ -296,6 +313,120 @@ fn settings_origins_and_precedence() {
         b"",
         1,
     );
+}
+
+#[test]
+fn normalize_paths_before_matching_patterns() {
+    let test = CliTest::new();
+    let input = "if 1 {\nsu x [aw=w]\n}\n";
+    test.write("generated/a.do", input);
+    for pattern in ["./generated", "generated/", "./other/../generated"] {
+        test.run(&["check", "--fix", "--exclude", pattern, "."], b"", 0);
+        test.run(&["format", "--exclude", pattern, "."], b"", 0);
+        assert_eq!(
+            fs::read_to_string(test.0.join("generated/a.do")).unwrap(),
+            input
+        );
+    }
+    test.run(
+        &[
+            "check",
+            "--per-file-ignores",
+            "./generated/*.do:ABR003",
+            "generated/a.do",
+        ],
+        b"",
+        0,
+    );
+    test.run(
+        &[
+            "check",
+            "--per-file-ignores",
+            "generated/*.do:ABR003",
+            "--stdin-filename",
+            "virtual/../generated/a.do",
+        ],
+        input.as_bytes(),
+        0,
+    );
+    test.write("project[01]/stuff.toml", "exclude=['generated/*.do']\n");
+    test.write("project[01]/generated/a.do", input);
+    test.run(&["check", "project[01]"], b"", 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn honor_both_names_of_explicit_symlinks() {
+    use std::os::unix::fs::symlink;
+    let test = CliTest::new();
+    let input = "if 1 {\nsu x [aw=w]\n}\n";
+    test.write("data/real.do", input);
+    test.write("alias/stuff.toml", "indent-width=2\n");
+    let real = test.0.join("data/real.do");
+    let link = test.0.join("alias/link.do");
+    symlink(&real, &link).unwrap();
+    for path in ["alias/link.do", "data/real.do"] {
+        test.run(
+            &[
+                "check",
+                "--fix",
+                "--force-exclude",
+                "--exclude",
+                path,
+                "alias/link.do",
+            ],
+            b"",
+            0,
+        );
+        test.run(
+            &[
+                "format",
+                "--force-exclude",
+                "--exclude",
+                path,
+                "alias/link.do",
+            ],
+            b"",
+            0,
+        );
+        test.run(
+            &[
+                "check",
+                "--fix",
+                "--per-file-ignores",
+                &format!("{path}:ABR003"),
+                "alias/link.do",
+            ],
+            b"",
+            0,
+        );
+        assert_eq!(fs::read_to_string(&real).unwrap(), input);
+    }
+    let report = test.run(
+        &["check", "--show-files", "alias/link.do", "data/real.do"],
+        b"",
+        0,
+    );
+    assert_eq!(String::from_utf8(report.stdout).unwrap().lines().count(), 1);
+    test.run(&["format", "alias/link.do"], b"", 0);
+    test.run(&["check", "--fix", "alias/link.do"], b"", 0);
+    assert!(link.is_symlink());
+    assert_eq!(
+        fs::read_to_string(&real).unwrap(),
+        "if 1 {\n  su x [aweight=w]\n}\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_directory_respects_nested_patterns() {
+    use std::os::unix::fs::symlink;
+    let test = CliTest::new();
+    test.write("data/real.do", "su x [aw=w]\n");
+    symlink(test.0.join("data"), test.0.join("alias")).unwrap();
+    test.run(&["check", "--exclude", "./alias/*.do", "alias"], b"", 0);
+    test.run(&["check", "--exclude", "./data/*.do", "alias"], b"", 0);
+    test.run(&["check", "alias"], b"", 1);
 }
 
 #[test]

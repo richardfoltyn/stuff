@@ -14,6 +14,7 @@ use stuff_linter::{
         types::UnsafeFixes,
     },
 };
+use stuff_workspace::resolver::ResolvedFile;
 
 pub(crate) struct Diagnostics {
     pub(crate) path: PathBuf,
@@ -24,15 +25,23 @@ pub(crate) struct Diagnostics {
 }
 
 pub(crate) fn lint_path(
-    path: &Path,
+    file: &ResolvedFile,
     settings: &LinterSettings,
     noqa: Noqa,
     mode: FixMode,
     unsafe_fixes: UnsafeFixes,
 ) -> Result<Diagnostics> {
-    let bytes =
-        std::fs::read(path).with_context(|| format!("Failed to read {}", path.display()))?;
-    lint_source(Some(path), bytes, settings, noqa, mode, unsafe_fixes, false)
+    let bytes = std::fs::read(file.target())
+        .with_context(|| format!("Failed to read {}", file.path().display()))?;
+    lint_source(
+        Some(file.path()),
+        bytes,
+        settings,
+        noqa,
+        mode,
+        unsafe_fixes,
+        Some(file.target()),
+    )
 }
 
 pub(crate) fn lint_stdin(
@@ -43,7 +52,7 @@ pub(crate) fn lint_stdin(
     mode: FixMode,
     unsafe_fixes: UnsafeFixes,
 ) -> Result<Diagnostics> {
-    lint_source(path, bytes, settings, noqa, mode, unsafe_fixes, true)
+    lint_source(path, bytes, settings, noqa, mode, unsafe_fixes, None)
 }
 
 fn lint_source(
@@ -53,13 +62,13 @@ fn lint_source(
     noqa: Noqa,
     mode: FixMode,
     unsafe_fixes: UnsafeFixes,
-    stdin: bool,
+    write_path: Option<&Path>,
 ) -> Result<Diagnostics> {
     let path = filename.unwrap_or_else(|| Path::new("-")).to_owned();
     let source = match String::from_utf8(bytes) {
         Ok(source) => source,
         Err(err) => {
-            if stdin && mode == FixMode::Apply {
+            if write_path.is_none() && mode == FixMode::Apply {
                 io::stdout().lock().write_all(err.as_bytes())?;
             }
             let valid = err.utf8_error().valid_up_to();
@@ -83,12 +92,14 @@ fn lint_source(
     } else {
         let fixed = lint_fix(&path, noqa, unsafe_fixes, settings, &source)?;
         let changed = !fixed.fixed.is_empty();
-        match mode {
-            FixMode::Apply if stdin => io::stdout()
+        match (mode, write_path) {
+            (FixMode::Apply, None) => io::stdout()
                 .lock()
                 .write_all(fixed.transformed.as_bytes())?,
-            FixMode::Apply if changed => write_if_unchanged(&path, &source, &fixed.transformed)?,
-            FixMode::Diff if changed => {
+            (FixMode::Apply, Some(target)) if changed => {
+                write_if_unchanged(target, &source, &fixed.transformed)?;
+            }
+            (FixMode::Diff, _) if changed => {
                 diff_output = Some(diff(&source, &fixed.transformed, filename));
             }
             _ => {}

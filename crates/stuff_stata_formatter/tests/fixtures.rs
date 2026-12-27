@@ -26,6 +26,14 @@ fn blocks() {
 }
 
 #[test]
+fn metadata_keeps_its_column() {
+    let source =
+        "  *! private\nprogram define p\r\n*! version 1\r\nif 1 {\n\t*! note\n* comment\n}\nend\n";
+    let expected = "  *! private\nprogram define p\r\n*! version 1\r\n    if 1 {\n\t*! note\n        * comment\n    }\nend\n";
+    assert_format(source, expected, &StataFormatOptions::default());
+}
+
+#[test]
 fn comments_macros_and_protected_syntax() {
     let source = r#"program define p
 * first ///

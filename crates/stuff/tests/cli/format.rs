@@ -17,6 +17,8 @@ fn stdin_modes() {
     assert_eq!(diff.stdout,b"--- demo.do\n+++ demo.do\n@@ -1,3 +1,3 @@\n if 1 {\n-su x [aw=w]\n+    su x [aw=w]\n }\n\n");
     assert_eq!(diff.stderr, b"");
     assert_eq!(test.run(&["format", "-"], INPUT, 0).stdout, OUTPUT);
+    let write = test.run(&["format", "--exit-non-zero-on-format", "-"], INPUT, 0);
+    assert_eq!(write.stdout, OUTPUT);
     assert_eq!(test.run(&["format", "-"], OUTPUT, 0).stdout, OUTPUT);
     test.run(&["format", "--check", "-"], OUTPUT, 0);
 }

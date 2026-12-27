@@ -26,8 +26,14 @@ impl FormatRule<Suite, StataFormatContext<'_>> for FormatSuite {
 fn comments(gap: TextRange, f: &mut StataFormatter) -> FormatResult<TextSize> {
     let mut cursor = gap.start();
     for &range in f.context().comments.in_gap(gap) {
-        leading(cursor, range.start(), f)?;
-        verbatim(range, f);
+        // Stata's `which` only reports *! metadata starting in column one.
+        // Preserve the gap so that we neither hide nor promote these comments.
+        if f.context().source()[range].starts_with("*!") {
+            verbatim(TextRange::new(cursor, range.end()), f);
+        } else {
+            leading(cursor, range.start(), f)?;
+            verbatim(range, f);
+        }
         cursor = range.end();
     }
     Ok(cursor)

@@ -19,17 +19,19 @@ pub(crate) fn rule_is_ignored(
         let Some(text) = source[range].strip_prefix("//") else {
             continue;
         };
-        let text = text.trim();
-        if text.eq_ignore_ascii_case("noqa") {
-            return true;
+        let Some((marker, suffix)) = text.trim_start().split_at_checked("noqa".len()) else {
+            continue;
+        };
+        if !marker.eq_ignore_ascii_case("noqa") {
+            continue;
         }
-        if let Some((marker, codes)) = text.split_once(':')
-            && marker.trim().eq_ignore_ascii_case("noqa")
-        {
+        if let Some(codes) = suffix.trim_start().strip_prefix(':') {
             return codes
                 .split([',', ' ', '\t'])
+                .take_while(|code| !matches!(*code, "--" | "//"))
                 .any(|code| code == rule.noqa_code());
         }
+        return suffix.is_empty() || suffix.starts_with(char::is_whitespace);
     }
     false
 }

@@ -1,4 +1,4 @@
-use crate::registry::RuleSet;
+use crate::{fs::normalize_path, registry::RuleSet};
 use globset::{Glob, GlobMatcher};
 use ruff_diagnostics::Applicability;
 use std::path::Path;
@@ -37,7 +37,10 @@ impl FilePattern {
         let glob = if basename {
             Glob::new(pattern)?
         } else {
-            let path = root.join(pattern);
+            // Treat the configuration directory as a literal, even if its name
+            // contains glob metacharacters. Only the user's pattern is a glob.
+            let root = globset::escape(&root.to_string_lossy());
+            let path = normalize_path(&Path::new(&root).join(pattern));
             Glob::new(&path.to_string_lossy())?
         };
         Ok(Self {

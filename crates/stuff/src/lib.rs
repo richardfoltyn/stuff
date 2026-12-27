@@ -6,7 +6,10 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
 };
-use stuff_linter::settings::flags::{FixMode, Noqa};
+use stuff_linter::{
+    fs::normalize_path,
+    settings::flags::{FixMode, Noqa},
+};
 
 pub mod args;
 mod commands;
@@ -60,7 +63,7 @@ pub fn run_command(
 
 fn is_stdin(files: &mut Vec<PathBuf>, filename: &mut Option<PathBuf>) -> Result<bool> {
     if let Some(path) = filename {
-        *path = std::path::absolute(&path)?;
+        *path = normalize_path(&std::path::absolute(&path)?);
         if let Some(file) = files.iter().find(|file| file.as_path() != Path::new("-")) {
             eprintln!(
                 "warning: Ignoring file {} in favor of standard input.",
@@ -84,8 +87,9 @@ fn is_stdin(files: &mut Vec<PathBuf>, filename: &mut Option<PathBuf>) -> Result<
 
 fn format(args: FormatCommand, global: GlobalConfigArgs) -> Result<ExitStatus> {
     let (mut cli, config) = args.partition(global)?;
+    let stdin = is_stdin(&mut cli.files, &mut cli.stdin_filename)?;
     let root = resolve::resolve(&config, cli.stdin_filename.as_deref())?;
-    if is_stdin(&mut cli.files, &mut cli.stdin_filename)? {
+    if stdin {
         commands::format_stdin::format_stdin(&cli, &root)
     } else {
         commands::format::format(&cli, &config, &root)
@@ -94,8 +98,8 @@ fn format(args: FormatCommand, global: GlobalConfigArgs) -> Result<ExitStatus> {
 
 fn check(args: CheckCommand, global: GlobalConfigArgs) -> Result<ExitStatus> {
     let (mut cli, config) = args.partition(global)?;
-    let root = resolve::resolve(&config, cli.stdin_filename.as_deref())?;
     let stdin = is_stdin(&mut cli.files, &mut cli.stdin_filename)?;
+    let root = resolve::resolve(&config, cli.stdin_filename.as_deref())?;
     if cli.show_files || cli.show_settings {
         ensure!(!stdin, "Cannot list files or settings on stdin");
         let mut writer = io::stdout().lock();
