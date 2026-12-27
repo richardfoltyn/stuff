@@ -1,1 +1,3 @@
 tests/fixtures/ssc/** -text
+# The imported distributions retain upstream tabs, CRLF and trailing spaces.
+tests/fixtures/ssc/*/** -whitespace

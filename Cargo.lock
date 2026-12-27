@@ -845,6 +845,7 @@ dependencies = [
  "stuff_stata_parser",
  "stuff_stata_semantic",
  "stuff_stata_stdlib",
+ "toml",
 ]
 
 [[package]]
@@ -865,6 +866,7 @@ dependencies = [
  "stuff_stata_ast",
  "stuff_stata_index",
  "stuff_stata_stdlib",
+ "toml",
 ]
 
 [[package]]

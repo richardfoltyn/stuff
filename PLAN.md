@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 5.2 is complete. Phase 6 is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
+**Phase 6A is complete. Phase 6B is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [Phase 6 plan](#phase-6-expanded-testing), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -51,7 +51,10 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 5. Integration audit (complete) | Review phase 4C.1 against Ruff 0.17.7 and Stata 18 and 19. | Eight independent reviews, concrete reproductions, verification and baselines. This read-only audit had no phase commit. |
 | 5.1. Correctness and safety (complete) | Addressed the audit's P0 and P1 findings with targeted regressions. | Verified the [corrections](#phase-51-corrections) in both Stata editions, checked filesystem protections and repeated the offline suite and SSC measurements. |
 | 5.2. Architecture and code quality (complete) | Reviewed Ruff alignment, consolidated repeated logic and addressed the P2 and P3 findings. | See [corrections](#phase-52-corrections) and [verification and measurements](#phase-52-verification). |
-| 6. Expanded testing | Extend the real-world corpus, differential checks, property testing and fuzzing. | Verify idempotence, protected bytes and independently observed behavior. Keep the offline suite independent of Stata. |
+| 6A. Offline corpus (complete) | Pinned the [expanded corpus](#6a-offline-corpus) and extended parser, formatter and CLI coverage. | Verified the original ten-file baseline, 126 source files, two project holdouts and a clean offline export. |
+| 6B. Package execution in Stata | Run [reviewed scenarios](#6b-package-execution-in-stata) on synthetic data. | Compare observed results within each licensed installation and verify that the transformed package actually loaded. |
+| 6C. Installed source sweep | Format copies of [vendor-supplied sources](#6c-installed-source-sweep). | Account for every supported file, verify stability and preserve all installed originals. |
+| 6D. Generated tests | Add [property tests and fuzzing](#6d-generated-tests-and-verification). | Record seeds, minimized failures, fuzz budgets and results from clean offline and licensed environments. |
 
 ### Sequential work in phase 4
 
@@ -63,9 +66,9 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Current handoff
 
-Phase 5.2 on `main` follows `66b6606`. The [corrections](#phase-52-corrections) preserve the ten converged SSC outputs while reducing report memory and repeated scans. All 148 tests passed offline. Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. Unversioned helper programs may inherit legacy brace syntax. Runtime macro expansion remains outside the static model. See the [macro assumption](#canonical-formatting) and [vocabulary](#phase-4a-vocabulary).
+Phase 6A on `main` follows `9f24389`. The [offline corpus](#6a-offline-corpus) grew from 10 to 126 sources. The original 1,157 fixes still match. All 150 tests passed offline. Direct formatting changed 116 files and left two unchanged. Eight files have reviewed syntax refusals. Keep the [originals](tests/fixtures/ssc/) read-only and use temporary copies. No production code changed. Runtime macro expansion remains outside the [static model](#canonical-formatting).
 
-Phase 6 is the proposed testing expansion. Start with `tests/fixtures/ssc/manifest.toml`, `crates/stuff/tests/cli/ssc.rs`, parser and formatter fixture tests and Ruff's `fuzz/fuzz_targets/`. Preserve project paths and record expectations per file. Expand the corpus and keep an independent holdout by project. Compare original and transformed programs within each Stata edition using reviewed inputs, explicit completion markers, results and dataset metadata. Keep installed Stata libraries local and separate from the offline suite. Add generated cases, shrinking and fuzzing for parser recovery, fix validity, formatter idempotence and the combined workflow. Track refusals and opaque coverage so declining an edit cannot count as proof of preservation.
+Next implement [6B](#6b-package-execution-in-stata) under `crates/stuff/tests/stata/` with reviewed drivers in `tests/fixtures/stata/`. Begin with `estout` and a synthetic regression table on Stata SE 18 and 19. Verify negative controls before expanding. Reuse the [manifest](tests/fixtures/ssc/manifest.toml) and keep `csdid-1`, `csdid` 2.0.3 and `csdid2` isolated. Resolve refusals on required paths before counting package comparisons as complete. In particular, plugin declarations in `csdid` and `csdid_stats` currently confuse block parsing. Do not silently substitute pristine code. Release preparation remains deferred.
 
 ### Phase 5.2 corrections
 
@@ -528,9 +531,9 @@ Match the source layout for fixture tests. Use `stuff/tests/cli/{lint,format}.rs
 
 ## Test suite
 
-The [SSC manifest](tests/fixtures/ssc/manifest.toml) pins 10 source files from seven packages, 12,371 lines and 456,139 bytes. It records authors, distribution dates, license records and SHA-256 digests of the original downloads. The archive URLs can change in place.
+The [SSC manifest](tests/fixtures/ssc/manifest.toml) pins 115 ado-files and 11 do-files, 125,614 lines and 4,462,698 bytes. The original ten files from seven projects remain a separate baseline of 12,371 lines and 456,139 bytes. Their structural assertions follow below.
 
-Use the verified files committed under `tests/fixtures/ssc/<package>/`. Git's `-text` attribute preserves their original line endings. Each package includes attribution, notices and license text. Six packages specify GPL v3 and BYPERRON specifies MIT. Keep the originals out of formatting sweeps and binary releases. Check hashes before accepting an update. Run the suite offline, parsing the files as data. [GPLv3 §4][gpl] · [MIT terms][mit]
+Use the verified files committed under `tests/fixtures/ssc/<package>/`. Git preserves upstream line endings and whitespace. Keep attribution, notices and license texts with the originals and exclude them from formatting sweeps and binary releases. Archive URLs can change in place. Review hashes before accepting an update. Parse all fixtures as data offline. [GPLv3 §4][gpl] · [MIT terms][mit]
 
 | Source | First assertions against the pinned file |
 | --- | --- |
@@ -549,14 +552,104 @@ Use Ruff's fixture layout and snapshot approach. Keep whole-file tests compact b
 - **Linter.** Each rule gets positive, negative, suppressed and, where applicable, fix fixtures. Snapshot codes, ranges and edits. Require convergence, test overlapping fixes and verify the default formatter and safe fixes reach a stable result together.
 - **CLI.** Run the binary on temporary copies. Compare stdout, stderr, statuses and written bytes against paired Ruff and Stuff scenarios. Cover nested configuration, exclusions, stdin, malformed files, diffs, JSON, parallel ordering and cache invalidation. [CLI fixtures][cli-tests]
 
+## Phase 6 expanded testing
+
+Keep three checks independent. The default Rust suite checks source preservation offline. On licensed hosts, one integration test executes reviewed package scenarios and another formats the installed Stata sources. The library scan can run without any SSC dependencies.
+
+### Package selection
+
+The manifest freezes the union of the July and November 2026 tables on [Stata's What's Hot page][ssc-hot]. Both list `estout`, `reghdfe`, `ftools`, `winsor2`, `outreg2`, `asdoc`, `coefplot` and `ivreg210`. July adds `ppmlhdfe` and `ivreg2`. November adds `ivreghdfe` and `require`. Review future updates explicitly. Never query a live ranking during tests.
+
+The corpus also covers Sun–Abraham and Callaway–Sant’Anna. In Phase 6B give every package in the table a direct invocation, even when another package also uses it as a dependency.
+
+| Packages | Scenario and required observations |
+| --- | --- |
+| [`ftools`][ftools], `winsor2`, [`require`][require] | Check group totals from `fcollapse`, winsorized values and missing values. Test a satisfied and an unsatisfied package version constraint with installation disabled. |
+| `reghdfe`, `ppmlhdfe` | Absorb unit and time effects for continuous and count outcomes. Check coefficients, covariance, sample membership, convergence and predictions. |
+| `ivreg2`, `ivreg210`, `ivreghdfe` | Fit an identified IV model with and without absorbed effects as supported. Check the estimation sample, coefficient names, estimates and first-stage results. |
+| `estout` (including `esttab`), `outreg2`, `asdoc`, `coefplot` | Use the same regression specification for each. Check nonempty exported tables, headings and cells. For plots compare generated coefficient and interval variables with display disabled. |
+| [`eventstudyinteract`][sa-interact], [`eventstudyweights`][sa-weights] | Use explicit event indicators with period −1 omitted. Check `e(b_iw)`, `e(V_iw)` and the separate `e(weights)` matrix, including labels. Exercise never-treated and last-treated controls where supported. |
+| [`csdid`][cs-ssc], [`drdid`][drdid], [`csdid2`][csdid2] | Cover a two-period contrast, group-time effects, overall and event-time aggregation. Exercise `estat simple`, `estat event`, `csdid_stats` and `csdid_plot` where shipped. Use separate trees for the [1.x and 2.x implementations of `csdid`][cs-versions]. |
+| [`staggered`][staggered] | Run its Callaway–Sant’Anna and Sun–Abraham options separately. Compare each result with its own original. |
+
+### 6A. Offline corpus
+
+**Inventory.** The [manifest](tests/fixtures/ssc/manifest.toml) covers 19 primary distributions (18 package names), four dependencies and five source-only projects. The [shared loader](crates/stuff/tests/ssc/corpus.rs) checks the 23 complete distributions against their `.pkg` records. Keep duplicate filenames in separate package directories. Preserve nested paths when staging. The legacy `csdid-1` requires `drdid`. SSC's [2.0.3 release](tests/fixtures/ssc/csdid/csdid_whatsnew.sthlp) removed that dependency and includes an [MIT notice](tests/fixtures/ssc/csdid/csdid_license.txt) despite the older description in the package record.
+
+Of 382 pinned files, 367 are committed. The other 15 are compiled libraries, archives and sample data. To prepare them separately, run `python3 scripts/prepare_ssc.py`. Use `python3 scripts/prepare_ssc.py --verify` to recheck the ignored `target/ssc/` files offline. Both commands verified all 15. Offline verification also rejected missing and modified copies. Cargo tests run without these assets. SSC serves the originals over HTTP. The digests pin the reviewed bytes and do not authenticate the initial transfer.
+
+**Regression checks.** [Parser fixtures](crates/stuff_stata_parser/tests/ssc/mod.rs) check token reconstruction, containment, diagnostics and opaque ranges. [Formatter fixtures](crates/stuff_stata_formatter/tests/fixtures.rs) verify each outcome and second-pass stability. The [CLI workflow](crates/stuff/tests/cli/ssc.rs) exercises pristine and safely fixed copies independently. Compare allowed spellings, macro adjacency and protected bytes, then require empty second diffs, stable writes and matching final hashes. To review a change, print candidate rows with `STUFF_PRINT_SSC=1 cargo test -p stuff --test cli --locked --offline ssc::combined_workflow -- --exact --nocapture`. Review differences against the [expectations](tests/fixtures/ssc/expectations.toml) before updating them.
+
+| Phase 6A measurement | Result |
+| --- | --- |
+| Parsed structure including recovery | 56,761 statements, 6,376 opaque ranges and 964 protected nodes |
+| Direct formatting | 116 changed, 2 unchanged, 8 refused |
+| Default safe fixes | 16,364 applied across 116 files, including the original 1,157 |
+| Formatting after fixes | All 118 accepted files changed and converged |
+| First holdout run after freezing checks | `coefplot` (151 fixes) and `winsor2` (66 fixes) both changed, preserved protected bytes and converged |
+
+The eight refusals returned 48 syntax diagnostics and retained their original bytes. See the annotated rows for quotes and comments in `asdoc` and `outreg2`, plugin declarations in `csdid`, a closing brace in the older `csdid_plot`, a trailing equals sign in `fcollapse` and a bare prefix in `require`. These remain gaps in transformation coverage.
+
+**Verification and Ruff alignment.** Rustfmt, strict all-target Clippy and the locked offline release build passed. All 150 tests passed both in the workspace and in a clean export without Git metadata, references, optional assets, Stata or Python on the toolchain path. With the same Cargo registry path, both release binaries were byte-identical at 4,560,736 bytes. Relocating the registry increased the size by 4,096 bytes through embedded paths. Ruff and ty checked the [preparation script](scripts/prepare_ssc.py). As in Ruff's parser and formatter `tests/fixtures.rs`, the tests check token ranges, syntax and stability. Stuff shares a compact TOML snapshot across crates to preserve path-specific expectations for multi-file Stata packages. The only lockfile changes add the existing TOML dependency to two test targets.
+
+### 6B. Package execution in Stata
+
+Start with `estout` and a regression table. Prove the comparison catches a changed cell, an early exit with status zero and a command loaded from the wrong tree. Then add the remaining scenarios. Store reviewed data generators, drivers and expected results under `tests/fixtures/stata/`. Define each case's package version, entry point, input, required outputs and tolerances in TOML. Keep the Rust runner and comparator under `crates/stuff/tests/stata/`.
+
+**Synthetic data.** Generate each input once per Stata build, save it locally and give every run an identical copy. Fix observation order, random and sort seeds, and processor count where configurable. Use no external datasets.
+
+- Use a small labeled cross-section with group keys, ties, outliers, strings, weights and missing values. Hand-check several group totals and cutoffs.
+- Use a balanced panel of 120 units over eight periods. Assign 30 units each to first treatment in periods 3, 5, 7 or never. Include unit and time effects, within-unit variation, heterogeneous treatment effects, a count outcome with zeros and a relevant instrument. Derive each command's coding of never-treated units from the same cohort variable.
+- Add a repeated cross-section and a two-period panel with parallel untreated trends. In the latter, make treated and control means rise by 3 and 1 respectively, with variation within groups. Require an unadjusted DiD of 2 on the original before comparing variants.
+
+**Run each pair.** For each case and Stata build, use fresh temporary trees and separate [batch processes][stata-batch]. Keep the driver, input and dependencies fixed while changing the package under test. Run the original and a copy with all its supported sources processed by `stuff format --isolated --no-cache`. Also compare default safe fixes alone and fixes followed by formatting against the same original. Test transformed callers separately with pristine packages. Keep setup and result extraction unchanged.
+
+Restrict the [ado search path][stata-sysdir] to the staged tree, pinned dependencies and official base. Isolate startup profiles, writable directories and Mata caches. Resolve commands and helpers with `which` and `findfile` and verify their paths and hashes in Rust. Never execute arbitrary downloaded examples or change the user's installation.
+
+Enforce a timeout. Require a successful process exit, expected Stata return codes, a unique end marker written inside the driver and all declared result files and fields. Two failed runs cannot pass. Record which loaded files actually changed. A no-op or refusal supplies no evidence about changed code.
+
+**Compare observations.** Capture declared `r()` and `e()` results immediately, before another command overwrites them. Write machine-readable scalars, labeled matrices, sample indicators, dataset values and metadata. Compare shapes, order, names, storage types, formats, labels, missing codes and strings exactly. Use round-trip precision and explicit absolute and relative tolerances for floating-point estimates. Compare exported content after removing only documented volatile fields. Preserve raw logs locally for diagnosis. Report the first differing field with case, version, variant and reproduction command. Never compare across Stata builds or estimators.
+
+### 6C. Installed source sweep
+
+Query [`c(sysdir_stata)` and `c(sysdir_base)`][stata-creturn] for each installation. Inventory every vendor-supplied `.ado` and `.do` recursively, including files outside `ado/base`. Exclude user and site packages and avoid following directory aliases. Count unsupported formats such as standalone Mata separately. The [Phase 5.2 scan](#phase-52-verification) saw 3,872 base files in 18 and 4,094 in 19, with 213 and 223 syntax rejections respectively. Recompute the inventory for each build.
+
+Run the real CLI on temporary copies with configuration and caches disabled. Never run these programs or write to the installation. For each success verify preserved structure and protected bytes, identical second output and a clean `format --check`. Check refused copies and installed originals against their input hashes. Record relative path, source hash, build, outcome and diagnostic category. Review known refusals by file and cause. Fail on missing coverage, crashes, changed protected bytes, instability or new unexplained refusals. Keep vendor source, diffs and logs local.
+
+### 6D. Generated tests and verification
+
+Add bounded, seeded property tests with shrinking for macros, delimiters, continuations, comments, protected blocks and malformed input. Mirror [Ruff's fuzz targets][ruff-fuzz] in a separate `fuzz/` workspace for parser recovery, fix validity, formatter validity and idempotence. Add the combined workflow in both orders. Promote minimized failures to offline regression fixtures. Never send fuzz inputs to Stata.
+
+Run `cargo test --workspace --locked --offline` without Stata, Python, local assets or references. Include tests of the result comparator using synthetic records. Mark `packages` and `installed_sources` ignored by default so ordinary builds never probe for Stata. On licensed runners invoke the following proposed command once per executable, including Stata SE 18 and 19 here. Append `installed_sources` to select the library scan alone.
+
+```bash
+STUFF_STATA=/opt/stata/19/stata-se cargo test --locked --offline -p stuff --test stata -- --ignored --test-threads=1
+```
+
+An explicit run must fail on a missing executable, unusable license, missing required assets or zero cases. Report package and library results separately by build. Account for all targets, including unchanged files, refusals and unexecuted cases. Require a successful original and formatted comparison for every package in the table. If all loaded sources are already formatted, exercise a reviewed layout variation in a temporary copy and verify it against the original. Record holdout results, property seeds and fuzz budgets in the handoff.
+
 ## Release criteria
 
 - Compare the workspace tree and Rust APIs against the pinned counterpart for each shipped feature. Explain remaining structural differences in the implementation handoff.
 - Verify the supported CLI options, configuration and exit statuses through the installed binary. Include failed writes, invalid input and excluded files. Check that failed transformations preserve the original bytes and that stdin and diff modes leave files untouched.
-- Run all ten SSC files through parsing, linting, safe fixes and formatting on temporary copies. Verify the structural assertions, diagnostic expectations, convergence and preservation checks above. Run the combined workflow twice and require an empty second diff.
+- Run the full pinned offline corpus through parsing, linting, safe fixes and formatting on temporary copies. Retain the ten-file baseline for comparisons. Require the [Phase 6 checks](#phase-6-expanded-testing), including separate results from licensed hosts.
 - Verify the locked workspace build and offline suite with dependencies already fetched, the reference directory absent and Stata unavailable. Compare stripped size, dependency tree and cold and warm timings for the same corpus with the phase baselines.
 
 [baseline]: https://github.com/astral-sh/ruff/tree/68ee7e86ace3143d849d0b76b1e62da668a8dc91
+[ssc-hot]: https://www.stata.com/features/overview/whats-hot-ssc-archive/
+[ftools]: https://github.com/sergiocorreia/ftools
+[require]: https://github.com/sergiocorreia/stata-require
+[sa-interact]: https://github.com/lsun20/EventStudyInteract/blob/main/eventstudyinteract.sthlp
+[sa-weights]: https://github.com/lsun20/EventStudyWeights/blob/master/eventstudyweights.sthlp
+[cs-ssc]: https://ideas.repec.org/c/boc/bocode/s458976.html
+[drdid]: https://ideas.repec.org/c/boc/bocode/s458977.html
+[csdid2]: https://github.com/friosavila/stpackages/blob/main/csdid2.pkg
+[cs-versions]: https://psantanna.com/csdid/
+[staggered]: https://github.com/mcaceresb/stata-staggered
+[stata-batch]: https://www.stata.com/support/faqs/unix/batch-mode/
+[stata-sysdir]: https://www.stata.com/manuals/psysdir.pdf
+[stata-creturn]: https://www.stata.com/manuals/pcreturn.pdf
+[ruff-fuzz]: https://github.com/astral-sh/ruff/tree/68ee7e86ace3143d849d0b76b1e62da668a8dc91/fuzz/fuzz_targets
 [ruff-license]: https://github.com/astral-sh/ruff/blob/0.17.7/LICENSE
 [smcl]: https://github.com/jbearak/sight/blob/ba899317f322016339402d3e9382ab333330ffba/src/command-database/smcl-extractor.ts
 [language]: https://www.stata.com/manuals/u11.pdf

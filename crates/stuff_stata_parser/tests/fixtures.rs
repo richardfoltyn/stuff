@@ -109,12 +109,16 @@ fn reconstruct<T>(source: &str, parsed: &Parsed<T>) {
 
 fn validate<'a>(source: &str, parsed: &'a Parsed<ModModule>) -> Nodes<'a> {
     reconstruct(source, parsed);
-    assert_eq!(parsed.syntax().range, TextRange::up_to(source.text_len()));
+    validate_module(source, parsed.syntax())
+}
+
+fn validate_module<'a>(source: &str, module: &'a ModModule) -> Nodes<'a> {
+    assert_eq!(module.range, TextRange::up_to(source.text_len()));
     let mut nodes = Nodes {
-        parent: parsed.syntax().range,
+        parent: module.range,
         ..Nodes::default()
     };
-    nodes.visit_body(parsed.suite());
+    nodes.visit_body(&module.body);
     nodes.opaque.sort_unstable_by_key(Ranged::start);
     for range in &nodes.opaque {
         assert!(!range.is_empty() && range.len() < source.text_len());

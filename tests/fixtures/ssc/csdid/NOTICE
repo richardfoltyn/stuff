@@ -1,0 +1,7 @@
+csdid
+Authors: Fernando Rios-Avila, Pedro H.C. Sant'Anna, Brantly Callaway
+Distribution date: 2026-11-05
+Package record: https://ideas.repec.org/c/boc/bocode/s458976.html
+License: MIT
+SSC lists GPL v3. This release includes csdid_license.txt and identifies itself as MIT in csdid.sthlp.
+Unmodified source from the SSC archive.

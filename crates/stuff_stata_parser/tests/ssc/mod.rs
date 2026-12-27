@@ -265,3 +265,32 @@ fn reghdfe() {
         |t| t.kind() == TokenKind::String && corpus.source[t.range()].contains("`\"``opt''\"'")
     ));
 }
+
+#[path = "../../../../tests/fixtures/ssc.rs"]
+mod fixtures;
+
+#[test]
+fn full_corpus() {
+    fixtures::for_each(|name, source, row| {
+        let parsed = parse_unchecked(source, ParseOptions::default());
+        reconstruct(source, &parsed);
+        let stuff_stata_ast::Mod::Module(module) = parsed.syntax();
+        let nodes = validate_module(source, module);
+        for (field, count) in [
+            ("statements", nodes.statements.len()),
+            ("opaque", nodes.opaque.len()),
+            ("errors", parsed.errors().len()),
+        ] {
+            let expected = row.get(field).map_or(0, |v| v.as_integer().unwrap());
+            assert_eq!(i64::try_from(count).unwrap(), expected, "{name} {field}");
+        }
+        for error in parsed.errors() {
+            assert!(
+                source
+                    .get(error.start().to_usize()..error.end().to_usize())
+                    .is_some(),
+                "{name} {error}"
+            );
+        }
+    });
+}

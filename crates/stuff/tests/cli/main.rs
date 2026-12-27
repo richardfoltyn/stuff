@@ -1,6 +1,8 @@
 use std::process::Command;
 
 mod cache;
+#[path = "../ssc/corpus.rs"]
+mod corpus;
 mod format;
 mod lint;
 mod ssc;

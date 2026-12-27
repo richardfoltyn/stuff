@@ -1,93 +1,735 @@
-# Each path is relative to the SSC archive root. Hash the original bytes,
-# including line endings. License labels follow the linked package records.
+# Immutable package inputs. Paths are relative to base_url (overridable per
+# package). The install path is relative to the package directory, including
+# nested paths. Local files are pinned here but prepared outside the checkout's
+# tracked fixtures. Keep Git line ending conversion disabled on every original.
 base_url = "http://fmwww.bc.edu/repec/bocode/"
+
+# https://www.stata.com/features/overview/whats-hot-ssc-archive/
+[hot]
+"2026-07" = ["estout", "reghdfe", "ftools", "winsor2", "outreg2", "asdoc", "coefplot", "ppmlhdfe", "ivreg210", "ivreg2"]
+"2026-11" = ["estout", "reghdfe", "ivreghdfe", "winsor2", "ftools", "outreg2", "require", "coefplot", "asdoc", "ivreg210"]
 
 [[package]]
 name = "apc"
+role = "source-only"
 authors = ["Sam Schulhofer-Wohl", "Yang Yang"]
 record = "https://ideas.repec.org/c/boc/bocode/s456754.html"
-distribution_date = 2006-08-04
 license = "GPL v3"
-
-[[package.file]]
-path = "a/apc_example.do"
-sha256 = "6fa9e8f08786d3ee78ad89e6fed94b037d673ab24b8d9a389f7ca449bf46da83"
-
-[[package.file]]
-path = "a/apc_ie.ado"
-sha256 = "24206e5037defc4d08f664de9936b5ba186a12434c21307b9b9c4c641b46aea4"
+distribution_date = 2006-08-04
+version = "2006-08-04"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "ae3f93440e96c337a1e5a0798a5732ab6e6e7ad819d79496bf429a8eac9a46d0" },
+    { path = "a/apc.pkg", install = "apc.pkg", role = "record", sha256 = "c2c8abca9dad06d01464f74165987c1af5c9657c6dc34e18c68fb9711411531b" },
+    { path = "a/apc_example.do", install = "apc_example.do", role = "example", baseline = true, sha256 = "6fa9e8f08786d3ee78ad89e6fed94b037d673ab24b8d9a389f7ca449bf46da83" },
+    { path = "a/apc_ie.ado", install = "apc_ie.ado", role = "source", baseline = true, sha256 = "24206e5037defc4d08f664de9936b5ba186a12434c21307b9b9c4c641b46aea4" },
+]
 
 [[package]]
 name = "ipfraking"
+role = "source-only"
 authors = ["Stanislav Kolenikov"]
 record = "https://ideas.repec.org/c/boc/bocode/s458430.html"
-distribution_date = 2018-05-12
 license = "GPL v3"
-
-[[package.file]]
-path = "i/ipfraking-examples.do"
-sha256 = "df1f63e2110471b912638bab2ce11f7964b74cc04dcb37ce4610e8cdb044f9fb"
-
-[[package.file]]
-path = "w/wgtcollapse-example.do"
-sha256 = "f7331b4d937e6451c24ebccfe838d204770350aeb59a67a965ee51ffb3cb8c53"
+distribution_date = 2018-05-12
+version = "2018-05-12"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "d616b639a4901f060e17eb87bf50d547cb34567de3e875cb3418f5a937c71182" },
+    { path = "i/ipfraking-examples.do", install = "ipfraking-examples.do", role = "example", baseline = true, sha256 = "df1f63e2110471b912638bab2ce11f7964b74cc04dcb37ce4610e8cdb044f9fb" },
+    { path = "i/ipfraking.pkg", install = "ipfraking.pkg", role = "record", sha256 = "22556d97c1f906b2c48c09cfd535d27073bd543a98855f554437822cb226e0e9" },
+    { path = "w/wgtcollapse-example.do", install = "wgtcollapse-example.do", role = "example", baseline = true, sha256 = "f7331b4d937e6451c24ebccfe838d204770350aeb59a67a965ee51ffb3cb8c53" },
+]
 
 [[package]]
 name = "freduse"
+role = "source-only"
 authors = ["John Coglianese", "Jacob Williams"]
 original_author = "David M. Drukker"
 record = "https://ideas.repec.org/c/boc/bocode/s456707.html"
+license = "GPL v3"
 distribution_date = 2024-09-26
-license = "GPL v3"
-
-[[package.file]]
-path = "_/_fredweb.ado"
-sha256 = "9812b0e61e4257830e9ac1a6bc538ef20c9833f1107c89857737a9b58a35d0c8"
-
-[[package]]
-name = "estout"
-authors = ["Ben Jann"]
-record = "https://ideas.repec.org/c/boc/bocode/s439301.html"
-distribution_date = 2026-10-24
-license = "GPL v3"
-
-[[package.file]]
-path = "e/esttab.ado"
-sha256 = "4e5136fba0f0112fcd49027d4852e2acbc2b551d61322aaf36859d5e10013c2c"
-
-[[package.file]]
-path = "e/estout.ado"
-sha256 = "ba0bb0b2c4e3d5f331a77d8ff2eda87730b48906c9868921bbd90c9718c40282"
+version = "2024-09-26"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "61da7abfe9e86648dd89bdc936108c49f0e1a4979ada7eab137c85de4344629b" },
+    { path = "_/_fredweb.ado", install = "_fredweb.ado", role = "source", baseline = true, sha256 = "9812b0e61e4257830e9ac1a6bc538ef20c9833f1107c89857737a9b58a35d0c8" },
+    { path = "f/freduse.pkg", install = "freduse.pkg", role = "record", sha256 = "4c9ec2155e2c95d36b62e1b421b06378ee939d5077299b278f9ec0fba5a42d29" },
+]
 
 [[package]]
 name = "oaxaca"
+role = "source-only"
 authors = ["Ben Jann"]
 record = "https://ideas.repec.org/c/boc/bocode/s456936.html"
-distribution_date = 2023-04-24
 license = "GPL v3"
-
-[[package.file]]
-path = "o/oaxaca.ado"
-sha256 = "7f29e74d226930a17753d910978961667577f242dd2dc15673d18f32008aab07"
+distribution_date = 2023-04-24
+version = "2023-04-24"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "1e8f3be16ede4dff79bce73e9170edc3af23e0ed1e5dbfebe734c0f0855e5e7c" },
+    { path = "o/oaxaca.ado", install = "oaxaca.ado", role = "source", baseline = true, sha256 = "7f29e74d226930a17753d910978961667577f242dd2dc15673d18f32008aab07" },
+    { path = "o/oaxaca.pkg", install = "oaxaca.pkg", role = "record", sha256 = "e6317c889fa61f12c776a38e126a9ebe5ed1e7ff9558ece6bbe5739838c40bb5" },
+]
 
 [[package]]
 name = "byperron"
+role = "source-only"
 authors = ["Ozan Eruygur"]
 record = "https://ideas.repec.org/c/boc/bocode/s459808.html"
-distribution_date = 2026-07-22
 license = "MIT"
+distribution_date = 2026-07-22
+version = "2026-07-22"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "62c767e14867f989bf6376d1f933843860638a750e8e7b75e33293ef1e692410" },
+    { install = "NOTICE", role = "notice", sha256 = "3af99752b4b9f5a1d17cf6b2215931ad4e1aa64c1a1437b214789bcedb59312e" },
+    { path = "b/byperron.ado", install = "byperron.ado", role = "source", baseline = true, sha256 = "743cec505f34d60d04b2f54eda3eef3c7e7f866af92edb4b61377723fd9d1511" },
+    { path = "b/byperron.pkg", install = "byperron.pkg", role = "record", sha256 = "7660326e5d5bde885b220cbe95b969dce5de1d9f4b351bf56006db4d4445c06b" },
+]
 
-[[package.file]]
-path = "b/byperron.ado"
-sha256 = "743cec505f34d60d04b2f54eda3eef3c7e7f866af92edb4b61377723fd9d1511"
+[[package]]
+name = "estout"
+role = "primary"
+authors = ["Ben Jann"]
+record = "https://ideas.repec.org/c/boc/bocode/s439301.html"
+license = "GPL v3"
+distribution_date = 2026-10-24
+version = "3.34"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "058b2ea7011ecc4449d1933fc09e8b0f136e6f90c0abf73947b7ee9fceeb534f" },
+    { path = "_/_eststo.ado", install = "_eststo.ado", role = "source", sha256 = "7b86cc151206d19afb94c963cc7b8bb4c70cf74712094bf49a10e6928bcfd72a" },
+    { path = "_/_eststo.hlp", install = "_eststo.hlp", role = "help", sha256 = "0b29b22f8b501afd1edf6b9a7dbfc95fe3867fcb8ae3b8bf06d4c1713f58f3d9" },
+    { path = "e/estadd.ado", install = "estadd.ado", role = "source", sha256 = "95248496573a22af468f12379d1edf5411fd937c392206587e41168d610669b2" },
+    { path = "e/estadd.hlp", install = "estadd.hlp", role = "help", sha256 = "618c36d66045907d19e5d8654b7d07b9fc6d274786e6c0b8e4fd0bedf5f98aad" },
+    { path = "e/estout.ado", install = "estout.ado", role = "source", baseline = true, sha256 = "ba0bb0b2c4e3d5f331a77d8ff2eda87730b48906c9868921bbd90c9718c40282" },
+    { path = "e/estout.hlp", install = "estout.hlp", role = "help", sha256 = "8c78c3a6d14ab348169098679b5a2c6af15af3277bda56de342e158248ae0f98" },
+    { path = "e/estout.pkg", install = "estout.pkg", role = "record", sha256 = "9e99442fa810245c05f8ff0e6d4fc6d9cd391ee8e7abec82112e94f356705de8" },
+    { path = "e/estout.zip", install = "estout.zip", role = "archive", local = true, sha256 = "6044234f73bf31cd10a7090c0dc30ea7d2242c36ca63f57c4680b062d3513b4b" },
+    { path = "e/estout_mystyle.def", install = "estout_mystyle.def", role = "runtime", sha256 = "b2c16e8a977533232c9ed5a16d2a77beeeeefd7b8f33e82ca21c9f5be0b1f741" },
+    { path = "e/estpost.ado", install = "estpost.ado", role = "source", sha256 = "381ffb4b169f57011f75cd83d33f21937a5a75a897bcba1a1e9f86dd7ed49f5f" },
+    { path = "e/estpost.hlp", install = "estpost.hlp", role = "help", sha256 = "a08316e2e0decd0b1ac6e4fefef66cbe2c2db4164b0bc714a7b65242d65dd6d4" },
+    { path = "e/eststo.ado", install = "eststo.ado", role = "source", sha256 = "bb840b34354d6989cac64c83d78e50c31e261f695cdca2cea305092a1b365168" },
+    { path = "e/eststo.hlp", install = "eststo.hlp", role = "help", sha256 = "4a1abf78e9d3c6669d1c6c917dc5e0319a193c02a8306711e67375ee2fef9a0c" },
+    { path = "e/esttab.ado", install = "esttab.ado", role = "source", baseline = true, sha256 = "4e5136fba0f0112fcd49027d4852e2acbc2b551d61322aaf36859d5e10013c2c" },
+    { path = "e/esttab.hlp", install = "esttab.hlp", role = "help", sha256 = "523beb11d6ab1493596ca4ac9856b82e36e3ec21197eb51898b8a12d008060b2" },
+]
 
 [[package]]
 name = "reghdfe"
+role = "primary"
 authors = ["Sergio Correia", "Noah Constantine"]
 record = "https://ideas.repec.org/c/boc/bocode/s457874.html"
-distribution_date = 2026-01-11
 license = "GPL v3"
+distribution_date = 2026-01-11
+version = "6.13.1"
+dependencies = ["require", "ftools"]
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { path = "https://raw.githubusercontent.com/timtylin/lsmr-SLIM/master/license.txt", install = "LICENSE-lsmr", role = "notice", sha256 = "903dee4dafd0d67e9edce48bc201711d71b4fafac16977a8ccae9caedb2d7620" },
+    { install = "NOTICE", role = "notice", sha256 = "07ed12c488ab65b90c9b4145aae61e1744419f296d84dbec62ffe1a1c7cc3e0f" },
+    { path = "e/estfe.ado", install = "estfe.ado", role = "source", sha256 = "7d3db176bc146773af7b8401b0dc6ae9c1873f14fea00b15eea6f1c8cfadd9de" },
+    { path = "r/reghdfe.ado", install = "reghdfe.ado", role = "source", baseline = true, sha256 = "f9462bb7364055b138b223a495d4b0fd4b3c5e3bedc1fc886b75bf1546f9d66a" },
+    { path = "r/reghdfe.mata", install = "reghdfe.mata", role = "runtime", sha256 = "903eb887abf948a23f4640f4e3ec0d06965b2413fcfae0342e6c4d4ef6ead4c4" },
+    { path = "r/reghdfe.pkg", install = "reghdfe.pkg", role = "record", sha256 = "f74762bfe6efba763c57208365ce38f3aa53600467b635e52720def90b4fd022" },
+    { path = "r/reghdfe.sthlp", install = "reghdfe.sthlp", role = "help", sha256 = "6cbd6128f1b2feece3efa4ca43d92e72b4769d3e4bb8138df5e8c64fc8f1800a" },
+    { path = "r/reghdfe3.ado", install = "reghdfe3.ado", role = "source", sha256 = "a1bf203caff1d4fe7fb1082e48e40c4e8f79c13b91a3d31a55bd735d70f6e259" },
+    { path = "r/reghdfe3.sthlp", install = "reghdfe3.sthlp", role = "help", sha256 = "a5e30b2f59633966a70005fd40747aedc2285e326b45cd73e031add0914414a2" },
+    { path = "r/reghdfe3_estat.ado", install = "reghdfe3_estat.ado", role = "source", sha256 = "1102974639c6ef8da1da2ac2fa71dac55b03a884aa50f2a0c4c357b3c96e22f7" },
+    { path = "r/reghdfe3_footnote.ado", install = "reghdfe3_footnote.ado", role = "source", sha256 = "09e4b9d99350ea52de8b9ec5c43891a74e20597e8c4a35a73eb5d28d68a1019d" },
+    { path = "r/reghdfe3_p.ado", install = "reghdfe3_p.ado", role = "source", sha256 = "dd76e854d59dde1be1669b99809387b5013559edd2a1b839b809825f3d2ef9a4" },
+    { path = "r/reghdfe5.ado", install = "reghdfe5.ado", role = "source", sha256 = "fab6a4af5a10fcfeddf78f442843bd0444a74b843430e9f17fd9e32f82ebdcc1" },
+    { path = "r/reghdfe5.mata", install = "reghdfe5.mata", role = "runtime", sha256 = "cd11248ed61604b99d04ce95108c1ac48fb67401adcb773e87472539b0c18fc7" },
+    { path = "r/reghdfe5.sthlp", install = "reghdfe5.sthlp", role = "help", sha256 = "32c5c874d38d597c257fd3a6970db9104d8c1f6684c4aa386400165fe8464742" },
+    { path = "r/reghdfe5_estat.ado", install = "reghdfe5_estat.ado", role = "source", sha256 = "9ac8c78d17dd6506e402167adcf5ad6d4f3fcf1c6c638b9b32fb18e0f3a03c9a" },
+    { path = "r/reghdfe5_footnote.ado", install = "reghdfe5_footnote.ado", role = "source", sha256 = "75fd247953ee50a7b6b6245c6fad5c59116cdc57518cf789c5b1cfc7a53e623a" },
+    { path = "r/reghdfe5_header.ado", install = "reghdfe5_header.ado", role = "source", sha256 = "d08d8984b4419621a7cbd759581c147c6a15166927b181f4c55cb13388af97be" },
+    { path = "r/reghdfe5_p.ado", install = "reghdfe5_p.ado", role = "source", sha256 = "d08ea85da163496b2c253877579844cce32be22a0bfec8e07c6e8454c96b80cc" },
+    { path = "r/reghdfe5_parse.ado", install = "reghdfe5_parse.ado", role = "source", sha256 = "189bef1b20d392e0485605ebadef202e414bc86d61a74eeff3b057fd4f7f411d" },
+    { path = "r/reghdfe_estat.ado", install = "reghdfe_estat.ado", role = "source", sha256 = "e0b3902c9ee1397fe2fbe0c2238106629f61d8c369b2afa541fa527ad8ac7ac6" },
+    { path = "r/reghdfe_footnote.ado", install = "reghdfe_footnote.ado", role = "source", sha256 = "2f8500b26c7a74ec92d8b4f3d91017421f5167d4dc0824a69ae80e0b21260b4f" },
+    { path = "r/reghdfe_header.ado", install = "reghdfe_header.ado", role = "source", sha256 = "d492be06599cefdd749df0947dd9f4e14ad1df736f4f843d2daaa6366b2814e8" },
+    { path = "r/reghdfe_p.ado", install = "reghdfe_p.ado", role = "source", sha256 = "39351fce610f4c479e622d9b4e887a6b1c1894fac00b80d8958bc1ab6fbc7a29" },
+    { path = "r/reghdfe_programming.sthlp", install = "reghdfe_programming.sthlp", role = "help", sha256 = "2a269db3f3aebe107bbc2ccec8f5d04b835c40b96845b6dcc8fd2b395873fe40" },
+]
 
-[[package.file]]
-path = "r/reghdfe.ado"
-sha256 = "f9462bb7364055b138b223a495d4b0fd4b3c5e3bedc1fc886b75bf1546f9d66a"
+[[package]]
+name = "ftools"
+role = "primary"
+authors = ["Sergio Correia"]
+record = "https://ideas.repec.org/c/boc/bocode/s458213.html"
+license = "GPL v3"
+distribution_date = 2026-01-11
+version = "2.50.0"
+dependencies = ["moremata"]
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "e64eedb194a116e04938354da48ce888adf704f13de2c15c450015095c4c1d2e" },
+    { path = "f/fcollapse.ado", install = "fcollapse.ado", role = "source", sha256 = "287b9df2ca95e84d3b880b8d6b3315bc0158905c5592bf5f323dab97891fe21f" },
+    { path = "f/fcollapse.sthlp", install = "fcollapse.sthlp", role = "help", sha256 = "b2f0985e21cfdd9c452c725adb70deacec097509de751c10026dc0f8bd3d7a1d" },
+    { path = "f/fcollapse_functions.mata", install = "fcollapse_functions.mata", role = "runtime", sha256 = "9c08a3db3c096d1a911b7cedad904ea2724f090c8549ac13ade32d422c4ee829" },
+    { path = "f/fcollapse_main.mata", install = "fcollapse_main.mata", role = "runtime", sha256 = "cd927740a4943084fa812cb7cfb3efe66b4be673f2510765fdfb1dc81a94f22c" },
+    { path = "f/fegen.ado", install = "fegen.ado", role = "source", sha256 = "91924b4e3645f69b3e5413f7bb2485a8f129a247b3c7197bb231015f44d9b89d" },
+    { path = "f/fegen.sthlp", install = "fegen.sthlp", role = "help", sha256 = "182aff345ea074e57a504df7de096ab5021b43d3ffef2e3a88935ad18839d96b" },
+    { path = "f/fegen_group.ado", install = "fegen_group.ado", role = "source", sha256 = "d0bd6fcc844763b1801c7d094f0930cdeac90ad449e3a63ba56a620406314f90" },
+    { path = "f/fisid.ado", install = "fisid.ado", role = "source", sha256 = "711a8e5f583944f346f0717c0486deb621c3d942a98bd427850a2c72c0af7ad4" },
+    { path = "f/fisid.sthlp", install = "fisid.sthlp", role = "help", sha256 = "b614630ff48965b5feb89d4b84563837a5a4fbecd34b8435fd8a21c5b4689d95" },
+    { path = "f/flevelsof.ado", install = "flevelsof.ado", role = "source", sha256 = "2d35016fb353db4c8f1f73dee60591df13c17312dae3e3d82ea1ad9afdd7572c" },
+    { path = "f/flevelsof.sthlp", install = "flevelsof.sthlp", role = "help", sha256 = "550b97123fa5bba678cf676e608714f8f08cb623c17f810275a2fd729037e6e6" },
+    { path = "f/fmerge.ado", install = "fmerge.ado", role = "source", sha256 = "81209ba91049c80bf676eb0e8b03c77ee1af7bdf3318a279a1219a48155133be" },
+    { path = "f/fmerge.sthlp", install = "fmerge.sthlp", role = "help", sha256 = "79888bd6e186b1718a9917113cb9e0bc06e7f4a1706d4ae58a869f4ab04e30c0" },
+    { path = "f/freshape.ado", install = "freshape.ado", role = "source", sha256 = "c29b6af51605cb0d675ead495bdc7054be9bb87d74fc801aaf1f3d59d11abc3c" },
+    { path = "f/fsort.ado", install = "fsort.ado", role = "source", sha256 = "993fa04fa45f030e13b58b3646df29379e30d90cf87db96e189bfa484def7624" },
+    { path = "f/fsort.sthlp", install = "fsort.sthlp", role = "help", sha256 = "8abdb39b5d4977709fd61d4aa142a6940c2c7b1a39b0bae189dfdf6a0230affc" },
+    { path = "f/ftab.ado", install = "ftab.ado", role = "source", sha256 = "4857e34f02f55e0b687f3e86365a37d32856f22695413a3abc884a44e8a61bf0" },
+    { path = "f/ftools.ado", install = "ftools.ado", role = "source", sha256 = "459666a26fdcc67b798b0a38eab3dcefa6714c4e679745f99eca945f41b3cd88" },
+    { path = "f/ftools.mata", install = "ftools.mata", role = "runtime", sha256 = "36e86495e6974e7f56e6a1293fd4e9c22b178a27d54f21589cb67d2fde8b09d7" },
+    { path = "f/ftools.pkg", install = "ftools.pkg", role = "record", sha256 = "615bd04adc290a2f1885538bebd9b2e6943076dc84a314abfb504c0299f0b8b9" },
+    { path = "f/ftools.sthlp", install = "ftools.sthlp", role = "help", sha256 = "5e85a3df332382887ceafb75c29d8a5565e441003c275f5bcb7f4077956bb501" },
+    { path = "f/ftools_common.mata", install = "ftools_common.mata", role = "runtime", sha256 = "121cbff8d082b428adbb1a6e8e01a594c21eada656cb56a09768dd140d98b6f0" },
+    { path = "f/ftools_experimental.mata", install = "ftools_experimental.mata", role = "runtime", sha256 = "b415358cf08116d42a09c4fa592ee9d6d18d29ef7ab145671e29891dcea653af" },
+    { path = "f/ftools_hash1.mata", install = "ftools_hash1.mata", role = "runtime", sha256 = "c98d958022050de983800c65a669fc021c206920a2b46ec0b1a4bea716db4e21" },
+    { path = "f/ftools_main.mata", install = "ftools_main.mata", role = "runtime", sha256 = "ff3ffdf1f2954c109cf9a9cf5c940b40771c631c28bddc1efcbf3ac1e1b67557" },
+    { path = "f/ftools_plugin.mata", install = "ftools_plugin.mata", role = "runtime", sha256 = "f286330ea23c49a9b9f4f55f21df787899063ea3b6b4df39d463d5270fcfcbd0" },
+    { path = "f/ftools_type_aliases.mata", install = "ftools_type_aliases.mata", role = "runtime", sha256 = "112ebae5335c453b5a218517e9bf37b84e3edb9c714f10276a11cf278d06eef3" },
+    { path = "j/join.ado", install = "join.ado", role = "source", sha256 = "9fbe1711c2dfef150af6b85b6afa9786efeee6128e5bd18c3b83fddd4dca8b40" },
+    { path = "j/join.sthlp", install = "join.sthlp", role = "help", sha256 = "c8063609313fe1b9ee2fc974e6ac9e0fb6d7131ebcff755058379b91ecd3082a" },
+    { path = "l/local_inlist.ado", install = "local_inlist.ado", role = "source", sha256 = "eced38ed8499011099869cfc5c1522d4c85213346c94d94c8a52f71e418f4f96" },
+    { path = "l/local_inlist.sthlp", install = "local_inlist.sthlp", role = "help", sha256 = "0c73f74d2d2b45d5ef0ebb54376dfba64b01e0e873f300112f6ca6dc9ae0b614" },
+    { path = "m/ms_add_comma.ado", install = "ms_add_comma.ado", role = "source", sha256 = "862c2525d6646b67165aae02076302864576e91195a72e1945be517987097061" },
+    { path = "m/ms_compile_mata.ado", install = "ms_compile_mata.ado", role = "source", sha256 = "eb7c9a3f1f032d75ae2f7c51c848d3957c5eb2bbcccf55cbde7c650ce4d2a38a" },
+    { path = "m/ms_expand_varlist.ado", install = "ms_expand_varlist.ado", role = "source", sha256 = "d18d7740fe08be3b9b1d0685946349e5b74d05891890b69c0101bf21fc6e0110" },
+    { path = "m/ms_fvstrip.ado", install = "ms_fvstrip.ado", role = "source", sha256 = "d99b59eb5f0452822cae513c056018e5f1d3dc655ae707f3f729391293718297" },
+    { path = "m/ms_fvstrip.sthlp", install = "ms_fvstrip.sthlp", role = "help", sha256 = "8fc299265833cd4e0f11c39b77b27c5dfb0944fb95f722f385955e0bdc0376b2" },
+    { path = "m/ms_fvunab.ado", install = "ms_fvunab.ado", role = "source", sha256 = "4b8a9b7bd8dc4629884cc1ea6c0647a016cb2e5ad0a5df0a15292562e3aecd54" },
+    { path = "m/ms_get_version.ado", install = "ms_get_version.ado", role = "source", sha256 = "7fcc87202af015095bc0c69571056a03932688fca39bc0ec6fccdb46e47ef537" },
+    { path = "m/ms_parse_absvars.ado", install = "ms_parse_absvars.ado", role = "source", sha256 = "f8d0bed6b12d2e7560f4a79bf4190c82a0e66f69e0dc1706d2689b8ffd73a411" },
+    { path = "m/ms_parse_depvar.ado", install = "ms_parse_depvar.ado", role = "source", sha256 = "1463e6edd5114c15111582e58345ebcc43535d65c497795ea3d35de6a17833f5" },
+    { path = "m/ms_parse_varlist.ado", install = "ms_parse_varlist.ado", role = "source", sha256 = "86eed812e95f8a841810f64ac9246803cd4f5f541c0f2a8a2f34a2a2f2669b09" },
+    { path = "m/ms_parse_vce.ado", install = "ms_parse_vce.ado", role = "source", sha256 = "b2faab38f1bb44113b1954147d7fc0086ec05a7cca1847208dbca0db5a179b76" },
+    { path = "p/parallel_map.ado", install = "parallel_map.ado", role = "source", sha256 = "39d7c1d67acffe2a001075cdeb2c40d5ce321ec8c732874b033ebad266ce8267" },
+    { path = "p/parallel_map.sthlp", install = "parallel_map.sthlp", role = "help", sha256 = "a11a85006f465cdf998ab05fa4bcc1065fe9108a470c753bdc30d9d88b501c28" },
+    { path = "p/parallel_map_template.do.ado", install = "parallel_map_template.do.ado", role = "source", sha256 = "4c89df6edd0dba71de9fcc2f93b0b8d6109f62b19d74d151d6a9e7b212a11340" },
+]
+
+[[package]]
+name = "winsor2"
+role = "primary"
+holdout = true
+authors = ["Yujun Lian"]
+record = "https://ideas.repec.org/c/boc/bocode/s457765.html"
+license = "GPL v3"
+distribution_date = 2020-11-25
+version = "1.1"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "0d142e8c8321c56b3aa3f66f3d6413e5ad0b55175f6da933a675fe100b49c7c2" },
+    { path = "w/winsor2.ado", install = "winsor2.ado", role = "source", sha256 = "1b3cdaa8fc752a845863c5a27e22107fa9273cc4d861dd31f59e652728770f82" },
+    { path = "w/winsor2.pkg", install = "winsor2.pkg", role = "record", sha256 = "95d1ab42fa66d34f53e31b6a7741770b5d80eed2167071393daa3786d5944638" },
+    { path = "w/winsor2.sthlp", install = "winsor2.sthlp", role = "help", sha256 = "b3d6cb9e00fd84dd1faef142ac58d35e5cca22400ec9acdff858312d00d55995" },
+]
+
+[[package]]
+name = "outreg2"
+role = "primary"
+authors = ["Roy Wada"]
+record = "https://ideas.repec.org/c/boc/bocode/s456416.html"
+license = "GPL v3"
+distribution_date = 2014-08-17
+version = "2.3.2"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "09e073a256db26a8f731ab64e2c559ed988b85d7b8dd93e392d84b14500cc389" },
+    { path = "o/outreg2.ado", install = "outreg2.ado", role = "source", sha256 = "27ff284eef52ad2351b06af98e5455f6e276c99a4dc0c7e86f6e9d1135ab0775" },
+    { path = "o/outreg2.hlp", install = "outreg2.hlp", role = "help", sha256 = "64b57f0b0c4bdc36a382e9edfc5887e4095b5e1c372edbd7b1f651370a8167fe" },
+    { path = "o/outreg2.pkg", install = "outreg2.pkg", role = "record", sha256 = "47c3bae56109de0fb774c087953d724b9b35849f821da60ab8386304b22fe876" },
+    { path = "o/outreg2_prf.ado", install = "outreg2_prf.ado", role = "source", sha256 = "759288b4ab2d73a7e9d2e3eb697c6d0e612e6dfb5b977b144748db15b8ee116f" },
+    { path = "s/seeout.ado", install = "seeout.ado", role = "source", sha256 = "1a2e79d62b18aaf69ef96442909980879ae839bf769b3f4965a78670af3caa77" },
+    { path = "s/seeout.hlp", install = "seeout.hlp", role = "help", sha256 = "43b063500488985b2db455d3f6eed99e8473c6eb6bd1fb8f9a413e85d9f609fe" },
+    { path = "s/shellout.ado", install = "shellout.ado", role = "source", sha256 = "c15c00198310f1f96b6c37d980cdf5661ccf07475cc66fff769ca16e86b0adbe" },
+    { path = "s/shellout.hlp", install = "shellout.hlp", role = "help", sha256 = "dcae97df07a8835521015b84334296ea387f2148c603258728fd9d8a5232608f" },
+]
+
+[[package]]
+name = "asdoc"
+role = "primary"
+authors = ["Attaullah Shah"]
+record = "https://ideas.repec.org/c/boc/bocode/s458466.html"
+license = "GPL v3"
+distribution_date = 2021-07-23
+version = "2.3.9.5"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "c5b5f58f92eb12baffcae283fe291d67de3a64b6e65fbcb9e67cd8d9b48d8a4c" },
+    { path = "a/asdoc.ado", install = "asdoc.ado", role = "source", sha256 = "37608fffcc406d6cb6a458082bc44bec5325066fc5a574e05d8161294d6ba463" },
+    { path = "a/asdoc.pkg", install = "asdoc.pkg", role = "record", sha256 = "e93c07a12ee20a800369a7095699e0eb46af915c6343717be19c48a53fd0fe9b" },
+    { path = "a/asdoc.sthlp", install = "asdoc.sthlp", role = "help", sha256 = "bee4550593160293c23e3b414b3db8d9890b23f7057cf65ea06bb92e4d9b1d52" },
+    { path = "l/lasdoc.mlib", install = "lasdoc.mlib", role = "runtime", local = true, sha256 = "5863d66ab44bd536b19e1dd9e1896a6fa9e6bfa295a678172b12479db9738585" },
+]
+
+[[package]]
+name = "coefplot"
+role = "primary"
+holdout = true
+authors = ["Ben Jann"]
+record = "https://ideas.repec.org/c/boc/bocode/s457686.html"
+license = "GPL v3"
+distribution_date = 2025-08-22
+version = "1.8.8"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "829162c4611e56adae3205cc96870d21816c2d12d00489a9be04352d0f050d7e" },
+    { path = "c/coefplot.ado", install = "coefplot.ado", role = "source", sha256 = "7c555af8d3a3efa1d72861988259ca4d2b67d52516bb87d82f21f31b639517f3" },
+    { path = "c/coefplot.pkg", install = "coefplot.pkg", role = "record", sha256 = "0b10da36df038a81f871a88892fa6dc285a9f0760f5af7d28b73d2e9621a5ba7" },
+    { path = "c/coefplot.sthlp", install = "coefplot.sthlp", role = "help", sha256 = "9b31f0702281293a698d618495a024f47cb0a3ede72fa548884dd52debb1207b" },
+    { path = "c/coefplot.zip", install = "coefplot.zip", role = "archive", local = true, sha256 = "6e67f4a007cd0df066cf3faca6ae363c007c36c605f42b45602b4cbc36584c17" },
+]
+
+[[package]]
+name = "ivreg210"
+role = "primary"
+authors = ["Christopher F Baum", "Mark E Schaffer", "Steven Stillman"]
+record = "https://ideas.repec.org/c/boc/bocode/s457955.html"
+license = "GPL v3"
+distribution_date = 2015-01-19
+version = "3.1.10"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "a6f70e518297e4d15231d2d22f80428ab7d71a408d0472d1b08f4ba910badda3" },
+    { path = "c/cs_ivreg210_3.1.10.do", install = "cs_ivreg210_3.1.10.do", role = "example", sha256 = "702d9dcd57018d5fa82e0860e1344089dc33289158d46428304af86974da7158" },
+    { path = "i/ivreg210.ado", install = "ivreg210.ado", role = "source", sha256 = "2ac0d12c88783c437e0d9d4ace219dc66f86dd5534ebd1e1a0242754ea40028d" },
+    { path = "i/ivreg210.pkg", install = "ivreg210.pkg", role = "record", sha256 = "2ff1c20c3cee25f86fb352479ec48c29cfe590a87bcbe3883eb5d6eace8e1f48" },
+    { path = "i/ivreg210.sthlp", install = "ivreg210.sthlp", role = "help", sha256 = "55c85076a8948a5a1428508f159a17504f806b133e629972d28420031b8138ae" },
+    { path = "i/ivreg210_p.ado", install = "ivreg210_p.ado", role = "source", sha256 = "7587a3d7f1d6a78fcd9ea6cb64293be2a345717385974e7c8a3de1f123feab7a" },
+]
+
+[[package]]
+name = "ppmlhdfe"
+role = "primary"
+authors = ["Sergio Correia", "Paulo Guimaraes", "Thomas Zylkin"]
+record = "https://ideas.repec.org/c/boc/bocode/s458622.html"
+license = "GPL v3"
+distribution_date = 2026-01-11
+version = "2.3.3"
+dependencies = ["reghdfe", "ftools"]
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { path = "https://raw.githubusercontent.com/timtylin/lsmr-SLIM/master/license.txt", install = "LICENSE-lsmr", role = "notice", sha256 = "903dee4dafd0d67e9edce48bc201711d71b4fafac16977a8ccae9caedb2d7620" },
+    { install = "NOTICE", role = "notice", sha256 = "3c4da0ae4d8c9c771c7acde9f239ecf9f0a73befe9b0b32066fcd0fb322184b2" },
+    { path = "p/ppmlhdfe.ado", install = "ppmlhdfe.ado", role = "source", sha256 = "634177e7002345eb6b17f2e42a1f4c1685ea59e3f9839dbb316452876cab8b5c" },
+    { path = "p/ppmlhdfe.mata", install = "ppmlhdfe.mata", role = "runtime", sha256 = "3e9987ae37cf0fad7a4b3d3a4dd2daed2737dc2f9b2601e3239fdb1ebbb2a42b" },
+    { path = "p/ppmlhdfe.pkg", install = "ppmlhdfe.pkg", role = "record", sha256 = "cce689e74e6976c277ac05faa4576ddb63e83cd42ba1c8d3876c1e9676337e16" },
+    { path = "p/ppmlhdfe.sthlp", install = "ppmlhdfe.sthlp", role = "help", sha256 = "b62723bd551af2aacd78778ae2c3427c79d10e84351fa4cfaaa710f019baa92a" },
+    { path = "p/ppmlhdfe_functions.mata", install = "ppmlhdfe_functions.mata", role = "runtime", sha256 = "5595e6b70651627a8e3f4c3705178eef77de47fc13e643af3f52c7289cc7b75b" },
+    { path = "p/ppmlhdfe_header.ado", install = "ppmlhdfe_header.ado", role = "source", sha256 = "2fb9c4856eae61ca1a436238f62600ac392b9134694c3432ac1728d1fa2bed5a" },
+    { path = "p/ppmlhdfe_p.ado", install = "ppmlhdfe_p.ado", role = "source", sha256 = "057b1ac88963626adabea8c7080de49f71637aa34ddbd674608c4b805da20301" },
+    { path = "p/ppmlhdfe_separation_relu.mata", install = "ppmlhdfe_separation_relu.mata", role = "runtime", sha256 = "a37caab8eeacda3ae2e278d5088c6f467df195f4c19bba8812794cf25ebfbd91" },
+    { path = "p/ppmlhdfe_separation_simplex.mata", install = "ppmlhdfe_separation_simplex.mata", role = "runtime", sha256 = "7fdeaed348aaac664062805817e0eaa3792708f4aff643f943fe9c448a6613fa" },
+    { path = "r/reghdfe5.mata", install = "reghdfe5.mata", role = "runtime", sha256 = "cd11248ed61604b99d04ce95108c1ac48fb67401adcb773e87472539b0c18fc7" },
+]
+
+[[package]]
+name = "ivreg2"
+role = "primary"
+authors = ["Christopher F Baum", "Mark E Schaffer", "Steven Stillman"]
+record = "https://ideas.repec.org/c/boc/bocode/s425401.html"
+license = "GPL v3"
+distribution_date = 2024-08-14
+version = "4.1.12"
+dependencies = ["ranktest"]
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "a436d595c46d7e1acb5dbe15c8d4e4d7376a18eebcb3157c0dfb1911c890f90a" },
+    { path = "c/cs_ivreg210_3.1.10.do", install = "cs_ivreg210_3.1.10.do", role = "example", sha256 = "702d9dcd57018d5fa82e0860e1344089dc33289158d46428304af86974da7158" },
+    { path = "c/cs_ivreg28.do", install = "cs_ivreg28.do", role = "example", sha256 = "b73c85451839409a22c57b892b7c80a4229dd68e04b4fd9fa674c8ca53e5f563" },
+    { path = "c/cs_ivreg29.do", install = "cs_ivreg29.do", role = "example", sha256 = "06f4b61bf94352843c258a579999a5043413d468ab2668882a1fd85cc5f24a97" },
+    { path = "c/cs_ivreg2_4.1.12.do", install = "cs_ivreg2_4.1.12.do", role = "example", sha256 = "8f8ec7eeeef22140df1a06d6523d93e29348bab6b42a949ffd08113bf99d4d55" },
+    { path = "i/ivreg2.ado", install = "ivreg2.ado", role = "source", sha256 = "0e93b020dcd4d9b2806db9e4bb432fa0381756ec2c64dc50275957ad58ef3fb4" },
+    { path = "i/ivreg2.pkg", install = "ivreg2.pkg", role = "record", sha256 = "ea87d62e87518caced7d9541c5c8873f6e6a1adf6335ce624a5bdc13def953e1" },
+    { path = "i/ivreg2.sthlp", install = "ivreg2.sthlp", role = "help", sha256 = "c387f5d743111ed76578d19b6f130adb71cdca9cfe1d5f4432ceeed1b6c06848" },
+    { path = "i/ivreg210.ado", install = "ivreg210.ado", role = "source", sha256 = "2ac0d12c88783c437e0d9d4ace219dc66f86dd5534ebd1e1a0242754ea40028d" },
+    { path = "i/ivreg210.sthlp", install = "ivreg210.sthlp", role = "help", sha256 = "55c85076a8948a5a1428508f159a17504f806b133e629972d28420031b8138ae" },
+    { path = "i/ivreg210_p.ado", install = "ivreg210_p.ado", role = "source", sha256 = "7587a3d7f1d6a78fcd9ea6cb64293be2a345717385974e7c8a3de1f123feab7a" },
+    { path = "i/ivreg28.ado", install = "ivreg28.ado", role = "source", sha256 = "2782596cf8e4c95eb5b3cb0e147db92c0269aa2d1ea4188c23703d0917b3970a" },
+    { path = "i/ivreg28.hlp", install = "ivreg28.hlp", role = "help", sha256 = "db8b4f19fe165a4be5d6c34a4dd667002989011ffe542a461b6fad87ec8c9713" },
+    { path = "i/ivreg28_cue.ado", install = "ivreg28_cue.ado", role = "source", sha256 = "bedb269ca371866e96dea7852baef2156a70f8262c5dbc6d1216a8c23a47dd3b" },
+    { path = "i/ivreg28_p.ado", install = "ivreg28_p.ado", role = "source", sha256 = "b0f61fe020773e7b1bf9a9e5394b7026f3e034486f1a50ae27145a1f2032d3e1" },
+    { path = "i/ivreg29.ado", install = "ivreg29.ado", role = "source", sha256 = "899781e7a6e7f861ee54e42d1553ee2e5e2281e3b18358687e17729f20ed43f2" },
+    { path = "i/ivreg29.hlp", install = "ivreg29.hlp", role = "help", sha256 = "fb07204018104318b03cb5cca33eb6e2a55b253c0b79b2e5f8ffc3feaaca41ce" },
+    { path = "i/ivreg29_cue.ado", install = "ivreg29_cue.ado", role = "source", sha256 = "5f5e07171741edccf55ac9923f8d28461cbe63dee7890e3822b35aa1abfd6c7e" },
+    { path = "i/ivreg29_p.ado", install = "ivreg29_p.ado", role = "source", sha256 = "29f0bc6c62435592902c2f55e0fa011f16eec1a9b7cc70c41eb81e68ed0d4466" },
+    { path = "i/ivreg2_p.ado", install = "ivreg2_p.ado", role = "source", sha256 = "73cb136d0dc5c908fd0e2f4d3ece112f71277c417fda6df89b90a25f3a3bbb11" },
+    { path = "l/livreg2.do", install = "livreg2.do", role = "source", sha256 = "63950af1653ea87a7c16bb205d90ff22713873edf0c782216228169fd679fea7" },
+    { path = "l/livreg2.mlib", install = "livreg2.mlib", role = "runtime", local = true, sha256 = "a2e917496f21c00c428b43ff77f6036f9e5b9889c867bcff33fbf2a494d84161" },
+]
+
+[[package]]
+name = "ivreghdfe"
+role = "primary"
+authors = ["Sergio Correia"]
+record = "https://ideas.repec.org/c/boc/bocode/s458530.html"
+license = "GPL v3"
+distribution_date = 2026-01-11
+version = "1.1.4"
+dependencies = ["reghdfe", "ivreg2", "ranktest", "ftools"]
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "daf94f17635fc7b50ce3938efce25b386e9c27a45e41798c9594bcef885a62c1" },
+    { path = "i/ivreghdfe.ado", install = "ivreghdfe.ado", role = "source", sha256 = "b52ead3626c5aab41a6d6c58f928bdfca0aa91537ff762149ef3d8b700ee04ea" },
+    { path = "i/ivreghdfe.pkg", install = "ivreghdfe.pkg", role = "record", sha256 = "7670a18967b2baec3a5d32130eade303114043ecf4b692f7d2216d1ab982ccae" },
+    { path = "i/ivreghdfe.sthlp", install = "ivreghdfe.sthlp", role = "help", sha256 = "f88a287f4ac87e1d80a21fbf065195b0054d72ca6c7ad23e177e90ceaf92db5c" },
+]
+
+[[package]]
+name = "require"
+role = "primary"
+authors = ["Sergio Correia", "Matthew P. Seay"]
+record = "https://ideas.repec.org/c/boc/bocode/s459233.html"
+license = "GPL v3"
+distribution_date = 2023-09-21
+version = "1.3.1"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "4d8ed24509eedcb78488af6bd33d7541f2315845eec67232ba805cc3375b559b" },
+    { path = "r/require.ado", install = "require.ado", role = "source", sha256 = "31422eec5fdbea49b2830abab1c971cf8f08b1cc901f18916bd7686dcac5145b" },
+    { path = "r/require.pkg", install = "require.pkg", role = "record", sha256 = "4f5f4d572d5072ae0e97bb8b560e7d3193885646f1aa94a89538f9b0cd1ef360" },
+    { path = "r/require.sthlp", install = "require.sthlp", role = "help", sha256 = "feb27a290810ac8709ad5ba465c6e95334bab1ad6981fe1b9be7124734ccac09" },
+]
+
+[[package]]
+name = "eventstudyinteract"
+role = "primary"
+authors = ["Liyang Sun"]
+record = "https://ideas.repec.org/c/boc/bocode/s458978.html"
+license = "GPL v3"
+distribution_date = 2022-09-11
+version = "0.1"
+dependencies = ["avar", "ftools", "reghdfe"]
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "f60210f6f5d3dd22985e75824ff221fce22cf0208bdb17ee608c4e0808d32453" },
+    { path = "e/eventstudyinteract.ado", install = "eventstudyinteract.ado", role = "source", sha256 = "dcf01a334702e76254527beff4dac522fef8664327fe505121fca8651e7c04e9" },
+    { path = "e/eventstudyinteract.pkg", install = "eventstudyinteract.pkg", role = "record", sha256 = "308afe34319b5cca591e5beddc50360c0197d20cd4d1d09514cc8f561b48f426" },
+    { path = "e/eventstudyinteract.sthlp", install = "eventstudyinteract.sthlp", role = "help", sha256 = "e18ce548acc0bb20292b6a2b4810c368ca63fcaee12808ca1682e9f68a2e968e" },
+]
+
+[[package]]
+name = "eventstudyweights"
+role = "primary"
+authors = ["Liyang Sun"]
+record = "https://ideas.repec.org/c/boc/bocode/s458833.html"
+license = "GPL v3"
+distribution_date = 2021-08-04
+version = "0.2"
+dependencies = ["hdfe"]
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "310f78f7b6fd15a23911aabe1b372222f87dad42587eb41bfaa1a8247909b067" },
+    { path = "e/eventstudyweights.ado", install = "eventstudyweights.ado", role = "source", sha256 = "54b0efb2282a259eecfaea656d94cc8f948097054d4da537c3c05b25021c23e3" },
+    { path = "e/eventstudyweights.pkg", install = "eventstudyweights.pkg", role = "record", sha256 = "83b9ef5a39e898e818ddc1a071df7dd4f9ac80d6fbfedb20f3fc18e2a310c8cd" },
+    { path = "e/eventstudyweights.sthlp", install = "eventstudyweights.sthlp", role = "help", sha256 = "9139917d09fc6bb2d87336317caa9e2a7353176d528f4671ebd9269b51126200" },
+]
+
+[[package]]
+name = "csdid"
+role = "primary"
+authors = ["Fernando Rios-Avila", "Pedro H.C. Sant'Anna", "Brantly Callaway"]
+record = "https://ideas.repec.org/c/boc/bocode/s458976.html"
+license = "MIT"
+record_license = "GPL v3"
+# The bundled MIT license and 2.0.3 code supersede the old SSC description referencing drdid.
+distribution_date = 2026-11-05
+version = "2.0.3"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "9faa9f0d44d0c1e9ee7cd38d434e4e07f197176af5359807b8a71c347d579bd6" },
+    { install = "NOTICE", role = "notice", sha256 = "3af45cd3105e26560136c7b530355ea2d68f8f21e97de0be5f067095e95462ae" },
+    { path = "_/_csdid_engine_load.ado", install = "_csdid_engine_load.ado", role = "source", sha256 = "db162cc0365fee9375d1fe7a9a57e6567fc1ddb5fc00c01b1968edc746858689" },
+    { path = "_/_csdid_post.ado", install = "_csdid_post.ado", role = "source", sha256 = "ed124fb9bd0ea1d0b2c002da5de543719402cb2ec1c1b4631073d6acde1833a0" },
+    { path = "_/_gcsgvar.ado", install = "_gcsgvar.ado", role = "source", sha256 = "59cc0f31a9d41f7e9e6ac2a2a8d089e6d353aef34784b51edf9947f4a8dc72a4" },
+    { path = "c/csdid.ado", install = "csdid.ado", role = "source", sha256 = "64eba0160836f606da87ae8a3cdf92a711c3c1be1a5b6aa95d130ce3a2eb06d1" },
+    { path = "c/csdid.mata", install = "csdid.mata", role = "runtime", sha256 = "b5005788eff6279e50469e1e220d0a53942f2dc8b5bab5456d454a19f047ccb2" },
+    { path = "c/csdid.pkg", install = "csdid.pkg", role = "record", sha256 = "9e2eaf5296e7bfb1680f020982edb2071e78abdef4865f87a6320c66372b6dd6" },
+    { path = "c/csdid.sthlp", install = "csdid.sthlp", role = "help", sha256 = "df342505407eccb917ec6ab603d304b316062b56ad6a6e4694c04ab4f98e5579" },
+    { path = "c/csdid_estat.ado", install = "csdid_estat.ado", role = "source", sha256 = "c0fbecba36b609d61efd42284e421fe162b964988cb4de8d22504f5132dbcd1a" },
+    { path = "c/csdid_estat.sthlp", install = "csdid_estat.sthlp", role = "help", sha256 = "9f840d898a2554824701e4aa7af7ff52be5d34777fc4c2966bde32d1170bac89" },
+    { path = "c/csdid_legacy.sthlp", install = "csdid_legacy.sthlp", role = "help", sha256 = "7823ff05a3cee5679c94c1ed43a44ac34369d242ea247d2ffe35d83c5fb33065" },
+    { path = "c/csdid_license.txt", install = "csdid_license.txt", role = "license", sha256 = "9faa9f0d44d0c1e9ee7cd38d434e4e07f197176af5359807b8a71c347d579bd6" },
+    { path = "c/csdid_p.ado", install = "csdid_p.ado", role = "source", sha256 = "ecaea7a8333993ab47a60d43558c292d9a8f529c404de0e2db46bc33a2d1b1bd" },
+    { path = "c/csdid_plot.ado", install = "csdid_plot.ado", role = "source", sha256 = "ea138656e595fbaa13caafc08bf4f5255e72682ee59d175c71958596a2508a45" },
+    { path = "c/csdid_plot.sthlp", install = "csdid_plot.sthlp", role = "help", sha256 = "42a6e972d4239943cd3f3f08c735c2e38a8f87c5ea0a5bf4632ea2439ac7e0c6" },
+    { path = "c/csdid_postestimation.sthlp", install = "csdid_postestimation.sthlp", role = "help", sha256 = "e782aec1b4127e4505692ed7407b89a24ba771d62a91ed514ab6a2b310ad343c" },
+    { path = "c/csdid_rif.ado", install = "csdid_rif.ado", role = "source", sha256 = "02f076fd96ebcbacc8a8de285ea75992797d3d1d854082aebbd4e691e0cb8f74" },
+    { path = "c/csdid_rif.sthlp", install = "csdid_rif.sthlp", role = "help", sha256 = "df2990b8ac579a8f066b7e53ab15e170a457b5a48aadfae7f62fccae6ad738a5" },
+    { path = "c/csdid_stats.ado", install = "csdid_stats.ado", role = "source", sha256 = "7b625b91a0dc91224fd06a046062a8510fb27f07870e321428fb34cccadba611" },
+    { path = "c/csdid_stats.sthlp", install = "csdid_stats.sthlp", role = "help", sha256 = "be2ade7405b633a096bef69362ef9c293c0f51d33470f6ad02909003b7fcb673" },
+    { path = "c/csdid_table.ado", install = "csdid_table.ado", role = "source", sha256 = "02e0790693380f6e004dd957a5a8ae9fb917bdea5fef70e3453a947bc5ac064e" },
+    { path = "c/csdid_table.sthlp", install = "csdid_table.sthlp", role = "help", sha256 = "df2990b8ac579a8f066b7e53ab15e170a457b5a48aadfae7f62fccae6ad738a5" },
+    { path = "c/csdid_whatsnew.sthlp", install = "csdid_whatsnew.sthlp", role = "help", sha256 = "3b2ea2ea710e750e6ec26b18d51b4f4b5c9127aced1826da6fada30990015f16" },
+    { path = "c/csgvar.ado", install = "csgvar.ado", role = "source", sha256 = "65b636636a5aefc2007476527710515eeaaf23f8bcc2816176d4de0d1b754a63" },
+    { path = "c/csgvar.sthlp", install = "csgvar.sthlp", role = "help", sha256 = "b360e0c592a3c7ca5f464953eaa21336f2fa6181b81a32a24c407e547d2dc7d2" },
+    { path = "d/dipt.ado", install = "dipt.ado", role = "source", sha256 = "e56dbddee13416630e0392de10f6d6396a60cbc89afe1315a4496936be6ed44c" },
+    { path = "d/dipt.sthlp", install = "dipt.sthlp", role = "help", sha256 = "df2990b8ac579a8f066b7e53ab15e170a457b5a48aadfae7f62fccae6ad738a5" },
+    { path = "l/lcsdid_v2.mlib", install = "lcsdid_v2.mlib", role = "runtime", local = true, sha256 = "e773bf35edbfb5c3214af7c48c2863a9db7920caec21b3cb950eaa1519fb97d0" },
+    { path = "m/mpdta.dta", install = "mpdta.dta", role = "data", local = true, sha256 = "114e742ed979adb595e5642eda0262f00bd27f3570caa1ceecffa92d898326ae" },
+    { path = "t/tsvmat.ado", install = "tsvmat.ado", role = "source", sha256 = "4a60120a02368d16b4d455661159abd31dca57af511a35ec4e8f3681414cd404" },
+    { path = "t/tsvmat.sthlp", install = "tsvmat.sthlp", role = "help", sha256 = "df2990b8ac579a8f066b7e53ab15e170a457b5a48aadfae7f62fccae6ad738a5" },
+]
+
+[[package]]
+name = "drdid"
+role = "primary"
+authors = ["Fernando Rios-Avila", "Pedro H.C. Sant'Anna", "Asjad Naqvi"]
+record = "https://ideas.repec.org/c/boc/bocode/s458977.html"
+license = "GPL v3"
+distribution_date = 2025-10-05
+version = "1.91"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "15cf8269a6e236c1165c12541fb998b2e5de2e9246368288fc13aba9e7ec9505" },
+    { path = "_/_gmm_dripw.ado", install = "_gmm_dripw.ado", role = "source", sha256 = "7f061d4663198d92342daad61445a8c288c8f43f4f64964fa1b2ca0e5c14b104" },
+    { path = "_/_gmm_regipw.ado", install = "_gmm_regipw.ado", role = "source", sha256 = "43dc9231f5628b21cce95071388e5e7d621f9879d72c28fbad2d26894d64e64e" },
+    { path = "_/_gmm_repeated.ado", install = "_gmm_repeated.ado", role = "source", sha256 = "f1296928d17dc3ad633991b940872c5bbf27e69cc7cc07fd54f280d1ad9f4d7b" },
+    { path = "_/_het_did_gmm.ado", install = "_het_did_gmm.ado", role = "source", sha256 = "47cb3c3c7fb0cf7f48c8e3ba54e4d58e6646edd12d90c39776a996266902efac" },
+    { path = "d/drdid.ado", install = "drdid.ado", role = "source", sha256 = "242dd51923580cda80b28f1b00512b9f95666db989825c46a9fad21d87dcfc9f" },
+    { path = "d/drdid.pkg", install = "drdid.pkg", role = "record", sha256 = "fb4eccd99f51142133dce2f2c309f694cb8b5cfa2d127f71c4286541c67d9004" },
+    { path = "d/drdid.sthlp", install = "drdid.sthlp", role = "help", sha256 = "8fd3579f24b066e9c951c4fb8ffb310a28db8b24964f98cbc1c0f808753e6c18" },
+    { path = "d/drdid_display.ado", install = "drdid_display.ado", role = "source", sha256 = "aae13ade2b6382c9ce42f08db01c25a49e181a9fa9bfb66cac3efae6b798c785" },
+    { path = "d/drdid_predict.ado", install = "drdid_predict.ado", role = "source", sha256 = "071f5604dab87f389c576ca5cf3a2e27d2597cf2e9efd5d24815163c98470efc" },
+]
+
+[[package]]
+name = "avar"
+role = "dependency"
+authors = ["Christopher F Baum", "Mark E Schaffer"]
+record = "https://ideas.repec.org/c/boc/bocode/s457689.html"
+license = "GPL v3"
+distribution_date = 2015-07-30
+version = "1.0.07"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "ac9755ff27f8eaa20b3ee440ba075b285370c5b9ac50d44fa630a12b04471c74" },
+    { path = "a/avar.ado", install = "avar.ado", role = "source", sha256 = "4ae4a50e90ca94916d54fa130946dab74a9840f2a0a126ffd786e542c1ccc626" },
+    { path = "a/avar.pkg", install = "avar.pkg", role = "record", sha256 = "4c8333147edd2d3811af218d8b92821346535c929b1068d1bba4c7d3b0b3a183" },
+    { path = "a/avar.sthlp", install = "avar.sthlp", role = "help", sha256 = "56b7b61ed1bb2f3cf3a49c7b7807b524db7dc4f92da7c538c3c9ddd66ede54a5" },
+    { path = "a/avar9.ado", install = "avar9.ado", role = "source", sha256 = "59bc135cc557989c78f77388a49cb77ccde9c40b15e315b2f933f356fc99c403" },
+    { path = "c/cs_avar_1.0.06.do", install = "cs_avar_1.0.06.do", role = "example", sha256 = "8da0f5b748806ffa5afa9a666bf215a1ed2365d379b67321229a8ff9aa8d70c7" },
+    { path = "l/livreg2.mlib", install = "livreg2.mlib", role = "runtime", local = true, sha256 = "a2e917496f21c00c428b43ff77f6036f9e5b9889c867bcff33fbf2a494d84161" },
+]
+
+[[package]]
+name = "hdfe"
+role = "dependency"
+authors = ["Sergio Correia"]
+record = "https://ideas.repec.org/c/boc/bocode/s457985.html"
+license = "GPL v3"
+distribution_date = 2016-08-06
+version = "3.2.9"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "027d7aeb7fada462a9f553490a409f7749893b991edf0e2e78d61639fe3f736a" },
+    { path = "h/hdfe.ado", install = "hdfe.ado", role = "source", sha256 = "e98026b5322d2e13219908e2532f122285c2e584f194d9db56c92a46d4df1a22" },
+    { path = "h/hdfe.pkg", install = "hdfe.pkg", role = "record", sha256 = "a2cc0a003a7b251d04d9d93b19776ff4edbf7e55b94072d39c38ffe7c93917ee" },
+    { path = "h/hdfe.sthlp", install = "hdfe.sthlp", role = "help", sha256 = "cc9f8faf323b7aed10f0addd7ecea46d1d32092c867e2acd1bf66a91ba101d90" },
+]
+
+[[package]]
+name = "ranktest"
+role = "dependency"
+authors = ["Frank Kleibergen", "Mark E Schaffer", "Frank Windmeijer"]
+record = "https://ideas.repec.org/c/boc/bocode/s456865.html"
+license = "GPL v3"
+distribution_date = 2020-09-29
+version = "2.0.04"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "530b3035b7b967c378bf2a5644699aeef77bdfad53f4ff9ed94b3a330bca2626" },
+    { path = "c/cs_ranktest_2.0.03.do", install = "cs_ranktest_2.0.03.do", role = "example", sha256 = "7267ffb6a50fe69d663d0079ddbf82a464d67a933f1f886fb674183b618a7533" },
+    { path = "l/livreg2.mlib", install = "livreg2.mlib", role = "runtime", local = true, sha256 = "a2e917496f21c00c428b43ff77f6036f9e5b9889c867bcff33fbf2a494d84161" },
+    { path = "r/ranktest.ado", install = "ranktest.ado", role = "source", sha256 = "197ad146f8937e562c2e04b55a2f78d43f293ea90c5886a6d08069c8c77e6657" },
+    { path = "r/ranktest.pkg", install = "ranktest.pkg", role = "record", sha256 = "31eec7d7c26981a62b61ea4386045a1d5a77258f98d1645ea525c8b15e5957d7" },
+    { path = "r/ranktest.sthlp", install = "ranktest.sthlp", role = "help", sha256 = "c5fb691392076c61b4dbcc01bedc820757ab7895e814dbdac422ef7eda1238f7" },
+    { path = "r/ranktest11.ado", install = "ranktest11.ado", role = "source", sha256 = "fa75c3dcb817da094e7415aea2039a542f71ddb33012232a7d29c587385b6720" },
+    { path = "r/ranktest11.sthlp", install = "ranktest11.sthlp", role = "help", sha256 = "fa1a5b36ee7596a70839050774aa0a4645428ae0ef749733900607b0227c8894" },
+    { path = "r/ranktest9.ado", install = "ranktest9.ado", role = "source", sha256 = "d88a927179a8dc8748c96987594271b000d33f5a52b0d869e90178297d0fc6d0" },
+]
+
+[[package]]
+name = "moremata"
+role = "dependency"
+authors = ["Ben Jann"]
+record = "https://ideas.repec.org/c/boc/bocode/s455001.html"
+license = "GPL v3"
+distribution_date = 2026-01-11
+version = "2026-01-11"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "69b98497661ed9d29c22f95eaced61156d60ba733912a52acae048ef9c47ea5d" },
+    { path = "l/lmoremata.mlib", install = "lmoremata.mlib", role = "runtime", local = true, sha256 = "5bb06c33dd0f3c1b274e0612d61c254cce0e938e92f25128f52640b8ea244574" },
+    { path = "l/lmoremata10.mlib", install = "lmoremata10.mlib", role = "runtime", local = true, sha256 = "b076e6bc12b47a689b0b0fd881f266050788b1922ae66234c008d0a17dc3f054" },
+    { path = "l/lmoremata11.mlib", install = "lmoremata11.mlib", role = "runtime", local = true, sha256 = "3a06a0b0d6aa460127e977aa74d0224512b1c444e96e87fbaaa1d2918c731bef" },
+    { path = "l/lmoremata14.mlib", install = "lmoremata14.mlib", role = "runtime", local = true, sha256 = "67687fddadc9f46dab048dc5084bef8225ef30cc094f0459a63b97ed7157278c" },
+    { path = "m/mf_mm_aqreg.hlp", install = "mf_mm_aqreg.hlp", role = "help", sha256 = "aca5ecc8993abf6ad8b4a01375795a091ce89d3980b34cbe06926a2db842fca3" },
+    { path = "m/mf_mm_areg.hlp", install = "mf_mm_areg.hlp", role = "help", sha256 = "f7af50ab4af57d5ec3099697c0646d4efc4c18cdd2d052d877c03030d9fa8ee6" },
+    { path = "m/mf_mm_benford.hlp", install = "mf_mm_benford.hlp", role = "help", sha256 = "0bb1dec018f70e6747cdd1260ce4b3e213369d9ca28b416e018d16ed48236de7" },
+    { path = "m/mf_mm_bs.hlp", install = "mf_mm_bs.hlp", role = "help", sha256 = "17ccd821540367e19745abee99b0f67fb1142e1e42a412e59e809ef43d6f25c9" },
+    { path = "m/mf_mm_callf.hlp", install = "mf_mm_callf.hlp", role = "help", sha256 = "ca6c810c120103e1f07ca8ee7206be9979fc9f3eeef418b2c6d31edf2041c980" },
+    { path = "m/mf_mm_cauchy.hlp", install = "mf_mm_cauchy.hlp", role = "help", sha256 = "295466598b1050321ecef3679dcd1c56f1b613be04b95a40be3af961348bdac2" },
+    { path = "m/mf_mm_clip.hlp", install = "mf_mm_clip.hlp", role = "help", sha256 = "e5ce28765a617865e2bffd7148a4087ef1d431e702f4b066eabd48b91f6bd206" },
+    { path = "m/mf_mm_collapse.hlp", install = "mf_mm_collapse.hlp", role = "help", sha256 = "2c3a67b4a94da080c3a6e1f1d850e01f7b78f7582d81bad49f3711a891eb2995" },
+    { path = "m/mf_mm_colrunsum.hlp", install = "mf_mm_colrunsum.hlp", role = "help", sha256 = "c2ac42c41e04690720326f1f196c0d72108df44cc5b50de7262fc52dd1e7fa72" },
+    { path = "m/mf_mm_colvar.hlp", install = "mf_mm_colvar.hlp", role = "help", sha256 = "69e241fc7c7ae54a4a92c15bfe246ca78f01b1e39443f7b476cbff17e77c530a" },
+    { path = "m/mf_mm_cond.hlp", install = "mf_mm_cond.hlp", role = "help", sha256 = "890857525c5abffbdb765014f55ea7e936b1a32d68857372ffca626394a45a6e" },
+    { path = "m/mf_mm_crosswalk.sthlp", install = "mf_mm_crosswalk.sthlp", role = "help", sha256 = "727788fb392a62f59843350cece529b06f0e0734d0bb7c2cf7b4653e832d42ff" },
+    { path = "m/mf_mm_cut.hlp", install = "mf_mm_cut.hlp", role = "help", sha256 = "77b575c34273ee27e0d8ecee8241a42bc0f30e808d506111fb09a4048ade338d" },
+    { path = "m/mf_mm_ddens.hlp", install = "mf_mm_ddens.hlp", role = "help", sha256 = "3f89e7b6498f04ae04e0a174530cb3c9b7cef3303d28c6d6877a33899d05e8d4" },
+    { path = "m/mf_mm_density.sthlp", install = "mf_mm_density.sthlp", role = "help", sha256 = "f567425af1e2720f011dc26689122ba387b664ef573239d9161111618259c6f0" },
+    { path = "m/mf_mm_diff.hlp", install = "mf_mm_diff.hlp", role = "help", sha256 = "22db159eea9e13d766ecbcd8933372f4ba8524094fc9119aebcf8ba624b09efc" },
+    { path = "m/mf_mm_ebal.sthlp", install = "mf_mm_ebal.sthlp", role = "help", sha256 = "030c5ce5882e84af80aefd8580f19dadae884a460776acff37dd89837baba323" },
+    { path = "m/mf_mm_ebalance.sthlp", install = "mf_mm_ebalance.sthlp", role = "help", sha256 = "8b3ae7c1cc075fa436f818022d331d105ce7e3e5470ca4db8a94fcc74e049a58" },
+    { path = "m/mf_mm_ecdf.hlp", install = "mf_mm_ecdf.hlp", role = "help", sha256 = "2db6d07bae818345e6e0b6a29efb98239bce5d7f95de39c9bacd446e97165bef" },
+    { path = "m/mf_mm_expand.hlp", install = "mf_mm_expand.hlp", role = "help", sha256 = "bbcb516ce582e8bcde9a2706b87874bd3b0a361dc0cf899a019e7c0259d1a686" },
+    { path = "m/mf_mm_finvert.hlp", install = "mf_mm_finvert.hlp", role = "help", sha256 = "faf64cdd46a23eb72a441c9d82778769c02d88b3d885d6756d1d3916092f7cea" },
+    { path = "m/mf_mm_freq.hlp", install = "mf_mm_freq.hlp", role = "help", sha256 = "d2aa595415000e0bdd596e18f63b8b6e12cb0443353eb20f242a386983a75aee" },
+    { path = "m/mf_mm_gini.hlp", install = "mf_mm_gini.hlp", role = "help", sha256 = "8ae11127959eb41f105d2a80edba93553489796cc012c19f7b4c2d97aa651907" },
+    { path = "m/mf_mm_greedy.hlp", install = "mf_mm_greedy.hlp", role = "help", sha256 = "1cc7120ef0d760aed8672a94ec8c99d6db0085c60848826ceae99b9e22c7bb40" },
+    { path = "m/mf_mm_group.hlp", install = "mf_mm_group.hlp", role = "help", sha256 = "a97bbdb341ee2289b6f189423fe0de0824192f8c1071e429ee90d6d132659267" },
+    { path = "m/mf_mm_hdq.hlp", install = "mf_mm_hdq.hlp", role = "help", sha256 = "61e94ce33d5d46c5f237bc042c30523a1bdf1d39b134aeb549c9d0a5a0db4df4" },
+    { path = "m/mf_mm_histogram.hlp", install = "mf_mm_histogram.hlp", role = "help", sha256 = "0807c335a12c825fd9aa331abd3b6d94dc698f6f07c68bea212febb18289f020" },
+    { path = "m/mf_mm_hl.hlp", install = "mf_mm_hl.hlp", role = "help", sha256 = "e53ac013606694b1c950b62b5b8988803511a61b97b9f94209db2a45264c8277" },
+    { path = "m/mf_mm_insheet.hlp", install = "mf_mm_insheet.hlp", role = "help", sha256 = "c6651886c44c5239dfd34dc436f160798d8f19ca628da380402ace5246a0f421" },
+    { path = "m/mf_mm_integrate.hlp", install = "mf_mm_integrate.hlp", role = "help", sha256 = "0b4e35b16c0009f7049bf1d4cd99b09907b1db53fc8e2abacb950954bac527d8" },
+    { path = "m/mf_mm_invtokens.hlp", install = "mf_mm_invtokens.hlp", role = "help", sha256 = "5746b897151010979b73d5a28f58fa6e6bdb6ec3d37c498ca5283818ab91d010" },
+    { path = "m/mf_mm_ipolate.hlp", install = "mf_mm_ipolate.hlp", role = "help", sha256 = "3eaa13ac7a0324ad765c8f479634b14effed2bc91742f7d7b8c56b19531ea4c8" },
+    { path = "m/mf_mm_isconstant.hlp", install = "mf_mm_isconstant.hlp", role = "help", sha256 = "2060e678d66849b1485055e7d011286af26dc633f67a7ab901c705995362cb72" },
+    { path = "m/mf_mm_jk.hlp", install = "mf_mm_jk.hlp", role = "help", sha256 = "4d7c832f8e5588f1b35af01f99b5bd2aacdbfe88e99c9f130f9c90846397067f" },
+    { path = "m/mf_mm_kern.hlp", install = "mf_mm_kern.hlp", role = "help", sha256 = "754b3e3f143e144fcc33ab50b17a4f6b4a6be0a38466ba2750cb5d0824492131" },
+    { path = "m/mf_mm_linbin.hlp", install = "mf_mm_linbin.hlp", role = "help", sha256 = "47c280a958204b04c08719645490d5da5b2e1c82a626a9131ce76c3529124a54" },
+    { path = "m/mf_mm_linbin2.hlp", install = "mf_mm_linbin2.hlp", role = "help", sha256 = "efe6d4f93d9a568f7652429f534dda42a64d66e20c7f108ebb38f2bb3b789051" },
+    { path = "m/mf_mm_locate.hlp", install = "mf_mm_locate.hlp", role = "help", sha256 = "4a05bcfa61e2a9e3eeb5c710f1e3b44653fa8cf1c7e718e2c8581a3e544bdc44" },
+    { path = "m/mf_mm_loclin.hlp", install = "mf_mm_loclin.hlp", role = "help", sha256 = "fa877ae50159503e16b5e88ffe39e75c0cb19c1d68c2c3f116d0d737fe8742fb" },
+    { path = "m/mf_mm_ls.hlp", install = "mf_mm_ls.hlp", role = "help", sha256 = "308ed0577731de37faad56ca6d6a206eda5c845c1f6855894486413e9bcf9a9b" },
+    { path = "m/mf_mm_matlist.hlp", install = "mf_mm_matlist.hlp", role = "help", sha256 = "549e88ad5cec8f1ca52c42c2383c24efbce1bffcfc51a41fd425e4091567acb5" },
+    { path = "m/mf_mm_mgof.hlp", install = "mf_mm_mgof.hlp", role = "help", sha256 = "8b20914197ac0805a16875112dff003dc0956c52bde382670250f594b9f25e46" },
+    { path = "m/mf_mm_minim.hlp", install = "mf_mm_minim.hlp", role = "help", sha256 = "e35737835da03dd77d8e05e9642f097cd927b544280139089cdac92648da2e27" },
+    { path = "m/mf_mm_mloc.hlp", install = "mf_mm_mloc.hlp", role = "help", sha256 = "eca8326688e310f1df84e0f9172d6a1c8f776a55aa4cdd394ec3ea64b363616d" },
+    { path = "m/mf_mm_nobs.hlp", install = "mf_mm_nobs.hlp", role = "help", sha256 = "e2018f7aba41501800b9368194cdf6fac95bc7c10b99237c3205336d85867555" },
+    { path = "m/mf_mm_nrroot.hlp", install = "mf_mm_nrroot.hlp", role = "help", sha256 = "ff9212767d7187622808b6810343a490e35c16501cec65eb567cdb2bce839e96" },
+    { path = "m/mf_mm_nunique.hlp", install = "mf_mm_nunique.hlp", role = "help", sha256 = "4fae0f6479298265ca2d52b5b3eac624ed66b0a61dafa8f8a19c3adc082d79ff" },
+    { path = "m/mf_mm_panels.hlp", install = "mf_mm_panels.hlp", role = "help", sha256 = "ff92d3a224ec4b8cef9771213b92c0412b1a51acb149b435e9e364bd03d0af02" },
+    { path = "m/mf_mm_pieces.hlp", install = "mf_mm_pieces.hlp", role = "help", sha256 = "46e8134208cb0051eb7027a0411c93ba8917731fb8eff2c621144879ad5676d2" },
+    { path = "m/mf_mm_plot.hlp", install = "mf_mm_plot.hlp", role = "help", sha256 = "cc9e2488731f6bb88e6af34e9720c28748304563ca0287fb7c58e3e7cef2d009" },
+    { path = "m/mf_mm_polint.hlp", install = "mf_mm_polint.hlp", role = "help", sha256 = "b273c194edcea2a60827f8c804d1af5b206b2e9f6b5ba8d488a8577919be21d4" },
+    { path = "m/mf_mm_posof.hlp", install = "mf_mm_posof.hlp", role = "help", sha256 = "4ffa1decbf4b74969d67000d091af1905b13ce0230b131286193cc4eed6a93d5" },
+    { path = "m/mf_mm_prod.hlp", install = "mf_mm_prod.hlp", role = "help", sha256 = "d4a373dff811910a9b67c4c7fad5b969e05ccde4787e75aa6516230903937ce0" },
+    { path = "m/mf_mm_qr.sthlp", install = "mf_mm_qr.sthlp", role = "help", sha256 = "3cbe26d94531b9c019680264defa836f28ded0ff781e6231cf56475cdde31b3f" },
+    { path = "m/mf_mm_quantile.hlp", install = "mf_mm_quantile.hlp", role = "help", sha256 = "15c11f9b21bc05377a445fa95b5bbbfd6cd6ba26713e416c8e1dbf756598115a" },
+    { path = "m/mf_mm_ranks.hlp", install = "mf_mm_ranks.hlp", role = "help", sha256 = "58b8844a9a2321e171d6e9d17e4736a81da2cfecb1d988cd235653ba24a2bef5" },
+    { path = "m/mf_mm_rbinomial.hlp", install = "mf_mm_rbinomial.hlp", role = "help", sha256 = "5548b90ed09e71131f78893d6a84aa48e17484ada8ec9f62aa1787a6f41571ab" },
+    { path = "m/mf_mm_read_csv.hlp", install = "mf_mm_read_csv.hlp", role = "help", sha256 = "7f0ce7c11cb24ad83578eff37d750ad4dbff4ff99dd057b23c18c3bc13d555f3" },
+    { path = "m/mf_mm_realofstr.hlp", install = "mf_mm_realofstr.hlp", role = "help", sha256 = "193dfd3d3e04b669d3846223e69d594c4f5c58692f4d93652eef93511a86f3f5" },
+    { path = "m/mf_mm_regexr.hlp", install = "mf_mm_regexr.hlp", role = "help", sha256 = "f8b7ff04f6f167d0e0695eeb8c5547223c2cc7d0a585647473c5ca9e04fe4f0b" },
+    { path = "m/mf_mm_relrank.hlp", install = "mf_mm_relrank.hlp", role = "help", sha256 = "3828e9e23a13d317f9f339340b0edf0eb0501bc7cf25e4c26c41b46eb13a4210" },
+    { path = "m/mf_mm_root.hlp", install = "mf_mm_root.hlp", role = "help", sha256 = "a7927ed29236649c1edf03478d9273bc3b53b4fcec63a8c4fbef60a9b2d07597" },
+    { path = "m/mf_mm_sample.hlp", install = "mf_mm_sample.hlp", role = "help", sha256 = "3a20139b4b22c4fe4be69c5cf5b8429a89cd7b4af75640659d2768139d775b1d" },
+    { path = "m/mf_mm_seq.hlp", install = "mf_mm_seq.hlp", role = "help", sha256 = "9c53ebbba335a179b3544992c01efc619947aadaafba66a8aa778ae1fd2dd6b5" },
+    { path = "m/mf_mm_sort.hlp", install = "mf_mm_sort.hlp", role = "help", sha256 = "113b6679106d42e56755b08bc89bfadb75d97e4713a5422c1eff45bad889c3ac" },
+    { path = "m/mf_mm_sqrt.hlp", install = "mf_mm_sqrt.hlp", role = "help", sha256 = "26338dc6fbf24db270669216895f48595a53a34a891aa3d2789cc45936af91d9" },
+    { path = "m/mf_mm_strexpand.hlp", install = "mf_mm_strexpand.hlp", role = "help", sha256 = "f1386860d3a47efe38587a9bac5dfea31199b4a3be9bfe45b3daabcf2f13cd73" },
+    { path = "m/mf_mm_subset.hlp", install = "mf_mm_subset.hlp", role = "help", sha256 = "910cdd64fd3cf29efce0d98ece15a0fcc859ad6ea9216104eea1f7d6acacabbc" },
+    { path = "m/mf_mm_unorder2.hlp", install = "mf_mm_unorder2.hlp", role = "help", sha256 = "f45ea3061f7ae7c3fc27f1205f6e11cbbc76108845906cad974c8362b08885b5" },
+    { path = "m/mf_mm_version.hlp", install = "mf_mm_version.hlp", role = "help", sha256 = "956b6fd60cb76160e31fcd890a43607945d76bd97ac3aa9ee545aac8967cb872" },
+    { path = "m/mf_mm_wbal.sthlp", install = "mf_mm_wbal.sthlp", role = "help", sha256 = "e0268c466749eb56195abc5e9332d5aac73b17d75f35c40caa374a54617c6d1d" },
+    { path = "m/mf_mm_which.hlp", install = "mf_mm_which.hlp", role = "help", sha256 = "947a7d0b9e9153dc4f432626fac0305663366529af9ef6ed5a8128093038eab9" },
+    { path = "m/moremata.hlp", install = "moremata.hlp", role = "help", sha256 = "162798149abcacb7af1e057904bec47e2a7723c658d2c7c49928e57be5a24ae3" },
+    { path = "m/moremata.pkg", install = "moremata.pkg", role = "record", sha256 = "304b44df0790b8ef8642f96c205b074faa9cd08925e9c513559112b7a1c760ec" },
+    { path = "m/moremata.zip", install = "moremata.zip", role = "archive", local = true, sha256 = "900fe673a3bb4b53bc5097f0ffb3d268a2f3ed4a3409e22060f6b0927a57ade4" },
+    { path = "m/moremata10_source.hlp", install = "moremata10_source.hlp", role = "help", sha256 = "6fd4e0e7f5a6610d170197d2f4bb1ea389d99b9dbf3576eadf686be075788bca" },
+    { path = "m/moremata11_source.hlp", install = "moremata11_source.hlp", role = "help", sha256 = "a8b681edbb968301632885b5bc7ceb0db896882aef2b2aa2bf3faad102df7dcc" },
+    { path = "m/moremata14_source.hlp", install = "moremata14_source.hlp", role = "help", sha256 = "70eeda006b89d984fdb3c05eeba9efc407c6e29e600389eb69d86d1435130518" },
+    { path = "m/moremata_source.hlp", install = "moremata_source.hlp", role = "help", sha256 = "21d8c7de2374ebd1a68e2c74a186204a08ccccc9d85a773311cf070a1ba9bf19" },
+]
+
+[[package]]
+name = "staggered"
+role = "primary"
+authors = ["Mauricio Caceres Bravo", "Jonathan Roth", "Pedro H.C. Sant'Anna"]
+record = "https://ideas.repec.org/c/boc/bocode/s459209.html"
+license = "GPL v3"
+distribution_date = 2025-02-05
+version = "0.8.0"
+dependencies = []
+file = [
+    { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
+    { install = "NOTICE", role = "notice", sha256 = "1297bcf5d4a89b82c370fe5de0e95c615a6600869875e9566ddcea09f36536d8" },
+    { path = "l/lstaggered.mlib", install = "lstaggered.mlib", role = "runtime", local = true, sha256 = "19c43aac40bf66069f73ccb11cb46275972ddd6ea52fd917abf0c1e09ad5e2c3" },
+    { path = "s/staggered.ado", install = "staggered.ado", role = "source", sha256 = "719e9a4a14760ab23638c789676e978c6e897490df8c8e7d0d59172c01ec8c89" },
+    { path = "s/staggered.mata", install = "staggered.mata", role = "runtime", sha256 = "84bd93aa21fc6d739dea829e861299974ad0dd86ebb938502513894186be74e7" },
+    { path = "s/staggered.pkg", install = "staggered.pkg", role = "record", sha256 = "582f344e20618470e08d6b7d5f5410c3b7c4cc67c5b1c61a502ddd82fc007017" },
+    { path = "s/staggered.sthlp", install = "staggered.sthlp", role = "help", sha256 = "0fd04f9d8da9dbc2abaf2ef5fd239a67c098be84e100ff76ce4ea20b3410d7b9" },
+]
+
+[[package]]
+name = "csdid-1"
+role = "primary"
+base_url = "https://raw.githubusercontent.com/friosavila/stpackages/738defceb5413face7051754b259c82798c67e52/"
+authors = ["Fernando Rios-Avila", "Pedro H.C. Sant'Anna", "Brantly Callaway"]
+record = "https://github.com/friosavila/stpackages/blob/738defceb5413face7051754b259c82798c67e52/csdid.pkg"
+license = "MIT"
+distribution_date = 2023-02-25
+commit = "738defceb5413face7051754b259c82798c67e52"
+dependencies = ["drdid"]
+file = [
+    { path = "LICENSE", install = "LICENSE", role = "notice", sha256 = "4d873d8aabbf24c198994b736604333001983fe8b47a25a5bf6d21ee99ca1f4a" },
+    { install = "NOTICE", role = "notice", sha256 = "c54daffcdcb8598b120bdd5e715aab567328de630432633cef069198018f297b" },
+    { path = "csdid.pkg", install = "csdid.pkg", role = "record", sha256 = "b46a71c012276d26d95472700ff3111c81265cfff8f6b3f4b4a6cc344ad2d2cb" },
+    { path = "csdid/_gcsgvar.ado", install = "csdid/_gcsgvar.ado", role = "source", sha256 = "a76f772ffe18f0322faa7b491e234b3404f572b74739f0742a465c44777a355d" },
+    { path = "csdid/csdid.ado", install = "csdid/csdid.ado", role = "source", sha256 = "678d13b1e897dec365442090dfb908c05cd7fac88c0afb6fec31d263c307ea62" },
+    { path = "csdid/csdid.sthlp", install = "csdid/csdid.sthlp", role = "help", sha256 = "e8d443784817d8f1312ef0fd891e2bd463b478b0ae6786102fc91b8b865718a5" },
+    { path = "csdid/csdid_estat.ado", install = "csdid/csdid_estat.ado", role = "source", sha256 = "dc63daf8e106d83961cc0bb999e29e3edad80758329154b576b2dce8ede16e90" },
+    { path = "csdid/csdid_plot.ado", install = "csdid/csdid_plot.ado", role = "source", sha256 = "e4d9015e323aa8b5f91fa7d294bdf7c7cb10a8c14e63e1532bc1637b8bc73562" },
+    { path = "csdid/csdid_postestimation.sthlp", install = "csdid/csdid_postestimation.sthlp", role = "help", sha256 = "1003135e022bd19d2e2c5a297364c227ed13b6d701d08c0e9b6f1626efe05374" },
+    { path = "csdid/csdid_rif.ado", install = "csdid/csdid_rif.ado", role = "source", sha256 = "12fa4e30f13aec552de1dfd27ab02d774e38c2e88151a2b5a56fd0fb538cf164" },
+    { path = "csdid/csdid_stats.ado", install = "csdid/csdid_stats.ado", role = "source", sha256 = "bea995da0550a39f3255db3980c22f0ea2dd881e96272caa1229a8abe9744ce8" },
+    { path = "csdid/csdid_table.ado", install = "csdid/csdid_table.ado", role = "source", sha256 = "6efaac3e8aee1092c7033dc97625d41ed605892bd4585f26d626afbe33388a88" },
+    { path = "csdid/tsvmat.ado", install = "csdid/tsvmat.ado", role = "source", sha256 = "cdc9476da5809d2a3c31ad8bfc249347949702fbeaf7698fe2c6ab69da72140f" },
+]
+
+[[package]]
+name = "csdid2"
+role = "primary"
+base_url = "https://raw.githubusercontent.com/friosavila/stpackages/738defceb5413face7051754b259c82798c67e52/"
+authors = ["Fernando Rios-Avila"]
+record = "https://github.com/friosavila/stpackages/blob/738defceb5413face7051754b259c82798c67e52/csdid2.pkg"
+license = "MIT"
+distribution_date = 2023-04-14
+commit = "738defceb5413face7051754b259c82798c67e52"
+dependencies = []
+file = [
+    { path = "LICENSE", install = "LICENSE", role = "notice", sha256 = "4d873d8aabbf24c198994b736604333001983fe8b47a25a5bf6d21ee99ca1f4a" },
+    { install = "NOTICE", role = "notice", sha256 = "2715cf199c27364c15fa1556c03a0231755aff677391795a5ba943b096713d27" },
+    { path = "csdid2.pkg", install = "csdid2.pkg", role = "record", sha256 = "557c00451d85646042dbb13a16e10ce1d38d32b5cdd8b87bdaba172170df2cde" },
+    { path = "csdid2/csdid2.ado", install = "csdid2/csdid2.ado", role = "source", sha256 = "916a2fb5d3cf4b4c7b53eff6315f02926b2394d80313323f8b51e45eed34270b" },
+    { path = "csdid2/csdid2_clean.ado", install = "csdid2/csdid2_clean.ado", role = "source", sha256 = "d34dc9be0080d0fc2ccacfacc34b4cf9bae269421a485e6f73ba1bb0621668f4" },
+    { path = "csdid2/csdid2_estat.ado", install = "csdid2/csdid2_estat.ado", role = "source", sha256 = "f7c0415736430a24c506e5f2cbe818d328b20f4b29f031d7c5f53ca506ab9b16" },
+    { path = "csdid2/csdid2_plot.ado", install = "csdid2/csdid2_plot.ado", role = "source", sha256 = "96aa42503d94a1323e25861a5ef168023481184f7057c291a3ffd8990a2faa5a" },
+    { path = "csdid2/drdid.mata", install = "csdid2/drdid.mata", role = "runtime", sha256 = "d5991728573f7433b087232003b13805f10123e800bc2e9247c2e4b72d06b44b" },
+    { path = "csdid2/lcsdid.mlib", install = "csdid2/lcsdid.mlib", role = "runtime", local = true, sha256 = "1fb2f32383827de9d10f8038abdcfc8e10d51c60bfc2ef165e1cdcba46433187" },
+]

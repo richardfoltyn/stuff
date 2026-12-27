@@ -14,5 +14,8 @@ stuff_stata_stdlib = { workspace = true }
 ruff_formatter = { workspace = true }
 ruff_text_size = { workspace = true }
 
+[dev-dependencies]
+toml = { workspace = true }
+
 [lints]
 workspace = true

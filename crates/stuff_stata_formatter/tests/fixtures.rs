@@ -352,3 +352,31 @@ fn new_breaks_use_the_first_surviving_line_ending() {
         assert_format(source, "assert 1\ngen x = 1 ///\n    + 2\n", &options);
     }
 }
+
+#[path = "../../../tests/fixtures/ssc.rs"]
+mod ssc;
+
+#[test]
+fn full_corpus() {
+    ssc::for_each(|name, source, row| {
+        let options = StataFormatOptions::default();
+        match format_module_source(source, options.clone()) {
+            Ok(printed) => {
+                let output = printed.as_code();
+                let status = if source == output {
+                    "unchanged"
+                } else {
+                    "changed"
+                };
+                assert_eq!(row["format"].as_str(), Some(status), "{name}");
+                let second = format_module_source(output, options).unwrap();
+                assert!(output == second.as_code(), "unstable formatting in {name}");
+            }
+            Err(stuff_stata_formatter::FormatModuleError::ParseError(err)) => {
+                assert_eq!(row["format"].as_str(), Some("refused"), "{name}");
+                assert_eq!(row["reason"].as_str().unwrap(), err.to_string(), "{name}");
+            }
+            Err(err) => panic!("{name}: {err}"),
+        }
+    });
+}

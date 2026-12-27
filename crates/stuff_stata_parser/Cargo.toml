@@ -11,6 +11,7 @@ stuff_stata_ast = { workspace = true }
 ruff_text_size = { workspace = true }
 
 [dev-dependencies]
+toml = { workspace = true }
 stuff_stata_index = { workspace = true }
 ruff_source_file = { workspace = true }
 
