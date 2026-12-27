@@ -1,4 +1,4 @@
-di "bad
+di="bad
 local x `oops
 gen x = (1 + 2
 }

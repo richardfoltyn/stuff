@@ -31,6 +31,10 @@ impl<'src> TokenSource<'src> {
         self.lexer.delimiter()
     }
 
+    pub(crate) fn accept_line_literal(&mut self, token: Token) {
+        self.lexer.accept_line_literal(token.range());
+    }
+
     pub(crate) fn statement(&mut self, tokens: &mut Vec<Token>) -> Token {
         tokens.clear();
         let mut embedded = None;

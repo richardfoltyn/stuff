@@ -121,6 +121,19 @@ impl<'src> Lexer<'src> {
     pub(crate) fn finish(self) -> Vec<ParseError> {
         self.errors
     }
+
+    /// Only the command grammar can distinguish literal text extending to the
+    /// end of a command from a broken string expression.
+    pub(crate) fn accept_line_literal(&mut self, range: TextRange) {
+        if self.delimiter == Delimiter::Cr
+            && self.errors.last().is_some_and(|error| {
+                error.error == ParseErrorType::UnterminatedString && error.location == range
+            })
+        {
+            self.errors.pop();
+        }
+    }
+
     pub(crate) fn next_token(&mut self) -> TokenKind {
         let start = self.cursor.offset();
         let kind = self.lex_token(start);
@@ -162,7 +175,15 @@ impl<'src> Lexer<'src> {
             return K::Whitespace;
         }
         if self.cursor.eat("/*") {
-            self.block_comment(start);
+            // Stata skips a standalone comment through EOF. An inline
+            // opener can swallow the preceding command, even a program's end.
+            if self.statement_start && self.delimiter == Delimiter::Cr {
+                if !self.cursor.block_comment_body() {
+                    return K::BlockCommentToEof;
+                }
+            } else {
+                self.block_comment(start);
+            }
             return K::BlockComment;
         }
         if self.cursor.rest().starts_with("//")

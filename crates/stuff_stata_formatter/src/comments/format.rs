@@ -204,8 +204,13 @@ pub(crate) fn leading(
         cursor = token.end();
     }
     let gap = TextRange::new(cursor, end);
+    // Adding a final newline inside a comment changes its literal contents.
     if f.context().comments.suppressed(cursor)
-        || position == Position::EndOfFile && f.context().comments.off_at_eof
+        || position == Position::EndOfFile
+            && (f.context().comments.off_at_eof
+                || tokens
+                    .last()
+                    .is_some_and(|t| t.kind() == K::BlockCommentToEof))
     {
         verbatim(gap, f);
     } else {

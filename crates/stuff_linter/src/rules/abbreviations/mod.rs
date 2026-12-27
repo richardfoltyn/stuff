@@ -289,6 +289,22 @@ sum reg [aw=w], d
     }
 
     #[test]
+    fn plugin_handles_shadow_abbreviations() {
+        let result = lint_fix(
+            Path::new("-"),
+            Noqa::Enabled,
+            UnsafeFixes::Hint,
+            &LinterSettings::default(),
+            "program reg, plugin\nreg y x [pw=w], nocons\nsum y\n",
+        )
+        .unwrap();
+        assert_eq!(
+            result.transformed,
+            "program reg, plugin\nreg y x [pw=w], nocons\nsummarize y\n"
+        );
+    }
+
+    #[test]
     fn stored_program_can_observe_a_later_call() {
         let source = "program define inspect_result\ndisplay e(cmdline)\nend\nreg y x [pw=w], nocons\ninspect_result\n";
         let result = lint_fix(

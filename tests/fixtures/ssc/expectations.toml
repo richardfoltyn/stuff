@@ -8,8 +8,9 @@
 # Refusals give the error count and the first diagnostic in the original file.
 "apc/apc_example.do" = { statements = 22, opaque = 0, protected = 0, protected_bytes = 0, rules = [0, 0, 0, 17], safe = 17, format = "changed", combined = "changed", sha256 = "8d576c4566ee382cfe8857c8ffee585c7052ee4374882df8a2098910fc3b3e66" }
 "apc/apc_ie.ado" = { statements = 238, opaque = 3, protected = 0, protected_bytes = 149, rules = [25, 0, 4, 0], safe = 29, format = "changed", combined = "changed", sha256 = "ba55286bad4d710552bf97d306de82a64158cae69493a2e2aeea3ab3fa19265c" }
-# Line 98 opens a display string without a closing quote.
-"asdoc/asdoc.ado" = { statements = 4010, opaque = 382, protected = 129, protected_bytes = 27511, rules = [0, 0, 0, 124], safe = 0, errors = 5, format = "refused", reason = "Unterminated string at byte range 8411..8450" }
+# Quotes depend on macro values. A plain or empty title fails at 1812 (r(132)),
+# and an empty level fails at 3785 (r(198)).
+"asdoc/asdoc.ado" = { statements = 4010, opaque = 382, protected = 129, protected_bytes = 27511, rules = [0, 0, 0, 124], safe = 0, errors = 2, format = "refused", reason = "Unterminated string at byte range 56812..56813" }
 "avar/avar.ado" = { statements = 295, opaque = 20, protected = 8, protected_bytes = 5398, rules = [58, 0, 4, 103], safe = 165, format = "changed", combined = "changed", sha256 = "21d479f739e545a51403f9403741e689e637608c611212d6558032bbb17a3350" }
 "avar/avar9.ado" = { statements = 284, opaque = 19, protected = 3, protected_bytes = 25415, rules = [57, 0, 4, 105], safe = 166, format = "changed", combined = "changed", sha256 = "f7d1ef45c1a7d2038ded778f54ac329b382bd0a4499752e93d2389150f754e10" }
 "avar/cs_avar_1.0.06.do" = { statements = 238, opaque = 26, protected = 2, protected_bytes = 686, rules = [211, 1, 0, 18], safe = 230, format = "changed", combined = "changed", sha256 = "65a3ad20237dbe0247508d19e60a1ed505a53e801502f8fa39f39e1e87268d5a" }
@@ -17,14 +18,12 @@
 "csdid/_csdid_engine_load.ado" = { statements = 128, opaque = 10, protected = 16, protected_bytes = 897, rules = [0, 0, 0, 296], safe = 296, format = "changed", combined = "changed", sha256 = "40ef49602c3aa6c89afcf881efc1f4a40c7fd3242e490837fd6736ce5dceb6f2" }
 "csdid/_csdid_post.ado" = { statements = 368, opaque = 6, protected = 2, protected_bytes = 483, rules = [0, 0, 0, 201], safe = 201, format = "changed", combined = "changed", sha256 = "9800d27effedc82added9a7f546b38a6e0075dac1941b28234f4319743ef9588" }
 "csdid/_gcsgvar.ado" = { statements = 66, opaque = 4, protected = 0, protected_bytes = 47, rules = [8, 0, 0, 69], safe = 77, format = "changed", combined = "changed", sha256 = "39bff92798678afe0c0be8255afbebe7f59846cf35733ff324d7317f748504d0" }
-# Line 2174 closes a block containing a program ..., plugin using() declaration at 2155.
-"csdid/csdid.ado" = { statements = 1564, opaque = 30, protected = 63, protected_bytes = 7649, rules = [0, 0, 0, 1321], safe = 0, errors = 18, format = "refused", reason = "Unexpected closing brace at byte range 124593..124594" }
+"csdid/csdid.ado" = { statements = 1564, opaque = 30, protected = 63, protected_bytes = 7649, rules = [0, 0, 2, 1321], safe = 1323, format = "changed", combined = "changed", sha256 = "1793c81cd7fb7451764dbd4318a6248d27208ff4d7518ecd7f22bd133888daec" }
 "csdid/csdid_estat.ado" = { statements = 441, opaque = 29, protected = 3, protected_bytes = 1164, rules = [0, 0, 0, 419], safe = 419, format = "changed", combined = "changed", sha256 = "1b9890248d1ffe5693bffe1fda40cfad03fc8ddad2cc9b79d5d252206cba45ab" }
 "csdid/csdid_p.ado" = { statements = 12, opaque = 0, protected = 0, protected_bytes = 0, rules = [0, 0, 0, 31], safe = 31, format = "unchanged", combined = "changed", sha256 = "c980f224dfb658479a5419d3ef22cfae49af211731aba9c474ab1565d1689871" }
 "csdid/csdid_plot.ado" = { statements = 225, opaque = 9, protected = 6, protected_bytes = 856, rules = [0, 0, 0, 91], safe = 91, format = "changed", combined = "changed", sha256 = "6071462492401ffa33829ac8f748c0429bfa1d92e104b3c1fd9f65af3341d852" }
 "csdid/csdid_rif.ado" = { statements = 82, opaque = 6, protected = 10, protected_bytes = 7846, rules = [1, 0, 0, 47], safe = 48, format = "changed", combined = "changed", sha256 = "074236f6dd8b78103de8f4664a05421a02ec9c3deaa6dca41c899d59ce5bc2a9" }
-# Line 877 closes the corresponding plugin binding block. See the declaration at 860.
-"csdid/csdid_stats.ado" = { statements = 966, opaque = 22, protected = 21, protected_bytes = 10406, rules = [0, 0, 0, 591], safe = 0, errors = 18, format = "refused", reason = "Unexpected closing brace at byte range 46423..46424" }
+"csdid/csdid_stats.ado" = { statements = 966, opaque = 22, protected = 21, protected_bytes = 10406, rules = [0, 0, 0, 591], safe = 591, format = "unchanged", combined = "changed", sha256 = "f4aef94e49ed0cfd5c9c4fb6ba238c6373a1e07f5ccecba78311da300ac48723" }
 "csdid/csdid_table.ado" = { statements = 153, opaque = 18, protected = 0, protected_bytes = 1168, rules = [0, 0, 0, 64], safe = 64, format = "changed", combined = "changed", sha256 = "d58c87aa29fbee1314a2ba1dbddedbb965ccd01c461dd23db099a62d7535f992" }
 "csdid/csgvar.ado" = { statements = 10, opaque = 1, protected = 0, protected_bytes = 75, rules = [0, 0, 0, 17], safe = 17, format = "changed", combined = "changed", sha256 = "ca4292f74db801127c866e4d1ab2634dc22457057ffef94dd84e4aaa9aa73d50" }
 "csdid/dipt.ado" = { statements = 10, opaque = 1, protected = 0, protected_bytes = 179, rules = [0, 0, 3, 20], safe = 23, format = "changed", combined = "changed", sha256 = "b4eda8bf1c2b2379d8fed03a9355a10f46fb380fda7fed3225bfc47afe4a039d" }
@@ -32,7 +31,7 @@
 "csdid-1/csdid/_gcsgvar.ado" = { statements = 21, opaque = 3, protected = 0, protected_bytes = 32, rules = [7, 0, 0, 2], safe = 9, format = "changed", combined = "changed", sha256 = "acdde970f703bfa44c6ef0d3b05a587cd4f62752f19ff6556653dd699379935d" }
 "csdid-1/csdid/csdid.ado" = { statements = 516, opaque = 46, protected = 7, protected_bytes = 16053, rules = [61, 0, 4, 91], safe = 156, format = "changed", combined = "changed", sha256 = "d03ba4997c7ffbd428e0189ac111cd76c1e3981cd53c94383b073fb8b76a08af" }
 "csdid-1/csdid/csdid_estat.ado" = { statements = 313, opaque = 73, protected = 7, protected_bytes = 14480, rules = [35, 0, 0, 22], safe = 57, format = "changed", combined = "changed", sha256 = "20612c145d318cebfc2d63e1f9c5716a0818adaf33c5d8fa90a4a5a8e0e74341" }
-# Line 399 has an unmatched closing brace after the graph command.
+# The loop closes at 381. The extra brace at 399 causes r(199) on invocation.
 "csdid-1/csdid/csdid_plot.ado" = { statements = 305, opaque = 40, protected = 0, protected_bytes = 2067, rules = [0, 0, 0, 12], safe = 0, errors = 1, format = "refused", reason = "Unexpected closing brace at byte range 10480..10481" }
 "csdid-1/csdid/csdid_rif.ado" = { statements = 58, opaque = 7, protected = 2, protected_bytes = 5395, rules = [4, 0, 0, 5], safe = 9, format = "changed", combined = "changed", sha256 = "ef1987d836574239af03d9b8993b3e520ee89440f5ebd61607772d0e5f4d4bef" }
 "csdid-1/csdid/csdid_stats.ado" = { statements = 226, opaque = 29, protected = 2, protected_bytes = 12959, rules = [11, 0, 0, 9], safe = 20, format = "changed", combined = "changed", sha256 = "4f9088d9577d75986e5fa7b588cef294224aa8d476cd18aa2f7d330ee8403880" }
@@ -58,7 +57,7 @@
 "eventstudyinteract/eventstudyinteract.ado" = { statements = 110, opaque = 6, protected = 21, protected_bytes = 1206, rules = [30, 0, 4, 18], safe = 49, format = "changed", combined = "changed", sha256 = "4d2ff7ede1308b2f6cc3505fb371b178981f3d2e120c3cea49a07113d3cf9919" }
 "eventstudyweights/eventstudyweights.ado" = { statements = 36, opaque = 6, protected = 0, protected_bytes = 225, rules = [13, 0, 4, 6], safe = 23, format = "changed", combined = "changed", sha256 = "882981bab7afe18098902447fd18160134066239a41a8e897cbe8b0cb77f224f" }
 "freduse/_fredweb.ado" = { statements = 39, opaque = 6, protected = 2, protected_bytes = 283, rules = [10, 0, 0, 0], safe = 10, format = "changed", combined = "changed", sha256 = "c3eab99416971c42c9cf3b73fd72e7d02428bd5153db335a10764ffe8e5ce1b3" }
-# Line 56 ends in loc eqsign =, with no expression following the equals sign.
+# The weighted branch runs loc eqsign = at 56 with no expression, causing r(198).
 "ftools/fcollapse.ado" = { statements = 186, opaque = 24, protected = 17, protected_bytes = 1465, rules = [0, 0, 0, 3], safe = 0, errors = 1, format = "refused", reason = "Expected an expression at byte range 1972..1973" }
 "ftools/fegen.ado" = { statements = 39, opaque = 5, protected = 0, protected_bytes = 130, rules = [5, 0, 0, 9], safe = 14, format = "changed", combined = "changed", sha256 = "9cb1c538238c652aab04bdc5efc184a5f89e356f7285f161cc2952ef9e2f8f60" }
 "ftools/fegen_group.ado" = { statements = 73, opaque = 8, protected = 4, protected_bytes = 586, rules = [30, 0, 0, 5], safe = 35, format = "changed", combined = "changed", sha256 = "af7dc1445898226dcd5e6608b8d6671e5b4c87032229f4394db61893fd9cd94c" }
@@ -106,12 +105,11 @@
 "ivreg210/ivreg210_p.ado" = { statements = 66, opaque = 10, protected = 0, protected_bytes = 263, rules = [17, 0, 0, 17], safe = 34, format = "changed", combined = "changed", sha256 = "604fb2006498eb5dac436dedd627c26e65dac1a8566af1234f94740683d84e61" }
 "ivreghdfe/ivreghdfe.ado" = { statements = 2594, opaque = 189, protected = 55, protected_bytes = 127807, rules = [593, 0, 8, 674], safe = 1275, format = "changed", combined = "changed", sha256 = "8d26e11fd39438813b9905396e7ac7ff953548c8287843695f8921e84ab1409f" }
 "oaxaca/oaxaca.ado" = { statements = 920, opaque = 85, protected = 12, protected_bytes = 29057, rules = [192, 0, 8, 1], safe = 201, format = "changed", combined = "changed", sha256 = "a582314c85896cc16aa16b893a0b3d26f7a4c75728592874643ace55c0049d33" }
-# Line 1076 ends a local macro assignment with a stray double quote.
-"outreg2/outreg2.ado" = { statements = 5377, opaque = 384, protected = 0, protected_bytes = 22084, rules = [0, 0, 0, 1268], safe = 0, errors = 3, format = "refused", reason = "Unterminated string at byte range 26628..26629" }
+# At 5690 capture hides r(198) from a macro reference missing its closing apostrophe.
+"outreg2/outreg2.ado" = { statements = 5377, opaque = 384, protected = 0, protected_bytes = 22084, rules = [0, 0, 0, 1268], safe = 0, errors = 1, format = "refused", reason = "Unterminated macro reference at byte range 151321..151333" }
 "outreg2/outreg2_prf.ado" = { statements = 3, opaque = 3, protected = 0, protected_bytes = 44, rules = [0, 0, 0, 0], safe = 0, format = "changed", combined = "changed", sha256 = "ac75f87811c64122769c6079d50e0bb0d22c68e099216573f6a156b8662a17dd" }
 "outreg2/seeout.ado" = { statements = 252, opaque = 25, protected = 0, protected_bytes = 1088, rules = [29, 0, 0, 61], safe = 90, format = "changed", combined = "changed", sha256 = "80320ce1427b872a165be605166d2a48f23a442d1c0e7a4c92f1755fdb7e5f0b" }
-# Line 55 begins a block comment containing the old implementation through EOF.
-"outreg2/shellout.ado" = { statements = 22, opaque = 5, protected = 0, protected_bytes = 143, rules = [0, 0, 0, 12], safe = 0, errors = 1, format = "refused", reason = "Unterminated block comment at byte range 1589..1995" }
+"outreg2/shellout.ado" = { statements = 22, opaque = 5, protected = 0, protected_bytes = 143, rules = [5, 0, 0, 12], safe = 17, format = "changed", combined = "changed", sha256 = "f79b75f38cdd56f1cc6c60b80cd576cc394f645546822023c6c5cb1d27f03404" }
 "ppmlhdfe/ppmlhdfe.ado" = { statements = 236, opaque = 41, protected = 36, protected_bytes = 2969, rules = [56, 0, 2, 16], safe = 74, format = "changed", combined = "changed", sha256 = "02039c6ee3dd5aa2bd860910ea4f9eeae7cb365faf0290c31d8f735c0a19e503" }
 "ppmlhdfe/ppmlhdfe_header.ado" = { statements = 30, opaque = 1, protected = 0, protected_bytes = 67, rules = [24, 0, 0, 0], safe = 24, format = "changed", combined = "changed", sha256 = "ae45527d758788d8d28d0077b8faadf265d17bcb1888a671c0a3290478f6804a" }
 "ppmlhdfe/ppmlhdfe_p.ado" = { statements = 75, opaque = 24, protected = 0, protected_bytes = 734, rules = [42, 0, 0, 25], safe = 67, format = "changed", combined = "changed", sha256 = "c2536d259f4118158b617f9f77155ae28faddb450d3701071e9c546a600b0fcd" }
@@ -135,8 +133,7 @@
 "reghdfe/reghdfe_footnote.ado" = { statements = 42, opaque = 10, protected = 1, protected_bytes = 527, rules = [14, 0, 0, 0], safe = 14, format = "changed", combined = "changed", sha256 = "8df599e7700810f2751e4e5ffc4c74e8410a6a882c5fdf6f0f714ccca52f3c2b" }
 "reghdfe/reghdfe_header.ado" = { statements = 103, opaque = 25, protected = 0, protected_bytes = 2274, rules = [11, 0, 0, 10], safe = 21, format = "changed", combined = "changed", sha256 = "649a0f458d448a5342bdaaae8f2502c9dc8685caf30dde780a3b1133625676d6" }
 "reghdfe/reghdfe_p.ado" = { statements = 44, opaque = 15, protected = 0, protected_bytes = 595, rules = [18, 0, 0, 14], safe = 32, format = "changed", combined = "changed", sha256 = "3efcfb23ffc945d2747cdd38eaa811edb426f4f1d63fbcc5b53197cd06ba91d7" }
-# Line 34 uses a version prefix with qui and no following command.
-"require/require.ado" = { statements = 384, opaque = 34, protected = 8, protected_bytes = 18772, rules = [0, 0, 0, 69], safe = 0, errors = 1, format = "refused", reason = "Expected a command at byte range 892..923" }
+"require/require.ado" = { statements = 384, opaque = 34, protected = 8, protected_bytes = 18772, rules = [154, 0, 0, 69], safe = 223, format = "changed", combined = "changed", sha256 = "a97fbfeddc1f81f19ec3e6d895ccfe30156d6257544256e8d2b8e3f074f095e8" }
 "staggered/staggered.ado" = { statements = 115, opaque = 17, protected = 0, protected_bytes = 545, rules = [20, 0, 0, 7], safe = 27, format = "changed", combined = "changed", sha256 = "9693a936a45f5135881154e28aa96736b9d937f4911c3c4d8b28c0222c9ed779" }
 # Project holdouts follow the initial corpus.
 "coefplot/coefplot.ado" = { statements = 1480, opaque = 288, protected = 41, protected_bytes = 66286, rules = [151, 0, 0, 0], safe = 151, format = "changed", combined = "changed", sha256 = "c7a88251ab57c1cbb5e50c12beacc2956fc42f6a307bc47c8c03d7077263586e" }

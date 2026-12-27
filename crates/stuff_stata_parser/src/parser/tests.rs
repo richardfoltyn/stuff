@@ -122,6 +122,22 @@ fn expressions_and_missing_assignments() {
 }
 
 #[test]
+fn conditional_macro_assignment_requires_a_value() {
+    // fcollapse.ado skips this branch without weights. Stata 18 and 19
+    // return r(198) when it runs. A quoted equals sign is a literal.
+    for source in [
+        r#"if ("`weight'" != "") loc eqsign ="#,
+        "if 1 local eqsign =",
+        "if 1 global EQSIGN =",
+    ] {
+        let error = parse_module(source).unwrap_err();
+        assert_eq!(error.error, ParseErrorType::ExpectedExpression);
+        assert_eq!(&source[error.range()], "=");
+        parse_module(&format!("{source} \"=\"")).unwrap();
+    }
+}
+
+#[test]
 fn expression_precedence() {
     let source = "local x = -2^3^2 + f(1, 2 * 3)";
     let parsed = parse_module(source).unwrap();
@@ -270,6 +286,35 @@ fn matrix_subscript_preserves_both_indices() {
 }
 
 #[test]
+fn standalone_comment_can_extend_to_eof() {
+    let tail = "/* Old code\r\nprogram define stale\r\nend\r\n\r\n";
+    let source = format!("program define p\r\nend\r\n\r\n{tail}");
+    let parsed = parse_module(&source).unwrap();
+    assert!(matches!(parsed.suite().as_slice(), [Stmt::Program(_)]));
+    let last = parsed.tokens().last().unwrap();
+    assert_eq!(last.kind(), TokenKind::BlockCommentToEof);
+    assert_eq!(&source[last.range()], tail);
+    for source in [
+        "display 1 /* unfinished",
+        "program define p\nend /* unfinished",
+        "display 1 ///\n/* unfinished",
+        "#delimit ;\ndisplay 1;\n/* unfinished",
+    ] {
+        assert_eq!(
+            parse_module(source).unwrap_err().error,
+            ParseErrorType::UnterminatedComment,
+            "{source}"
+        );
+    }
+    assert_eq!(
+        parse_module("program define p\n/* disabled\nend")
+            .unwrap_err()
+            .error,
+        ParseErrorType::ExpectedEnd
+    );
+}
+
+#[test]
 fn star_comments_cover_whole_logical_lines() {
     for comment in [
         "* disabled /// with a note\r\ngenerate y =",
@@ -362,6 +407,11 @@ fn standalone_modifiers_preserve_return_code_idioms() {
         "cap noi",
         "quietly",
         "nobreak",
+        "version 15:",
+        "version `required_version': qui",
+        "version 15, user: quietly",
+        "version 15: qui/*note*/etly",
+        "capture version 15: noisily",
     ] {
         let source = format!("{modifier}\ndisplay _rc");
         let parsed = parse_module(&source).unwrap();
@@ -371,10 +421,20 @@ fn standalone_modifiers_preserve_return_code_idioms() {
         assert_eq!(&source[command.range], modifier);
         assert_eq!(&source[display.range], "display _rc");
     }
-    assert_eq!(
-        parse_module("by x:").unwrap_err().error,
-        ParseErrorType::ExpectedCommand
-    );
+    for incomplete in [
+        "by x:",
+        "version :",
+        "version : qui",
+        "version foo:",
+        "version , user: qui",
+        "version 15: by x:",
+    ] {
+        assert_eq!(
+            parse_module(incomplete).unwrap_err().error,
+            ParseErrorType::ExpectedCommand,
+            "{incomplete}"
+        );
+    }
 }
 
 #[test]
@@ -589,6 +649,62 @@ fn abbreviated_heads_and_local_option_spans() {
 }
 
 #[test]
+fn plugin_declarations_do_not_consume_a_program_body() {
+    for header in [
+        "capture program `handle', plugin using(\"`path'\")",
+        "program define p, plug",
+        "pr p, rclass plugi",
+        "program p, using(plugin) plug/*note*/in",
+    ] {
+        let source = format!("{header}\ndisplay 1");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::Program(plugin), Stmt::Command(next)] = parsed.suite().as_slice() else {
+            panic!("{header}");
+        };
+        assert_eq!(&source[plugin.range], header);
+        assert_eq!(plugin.body.len(), 0);
+        assert!(plugin.end.is_none());
+        assert_eq!(&source[next.name], "display");
+    }
+    for header in [
+        "program plugin, rclass",
+        "program demo, properties(plugin)",
+        "program p, plu",
+        "program p, pluginx",
+        "program p, plug`suffix'",
+    ] {
+        assert_eq!(
+            parse_module(header).unwrap_err().error,
+            ParseErrorType::ExpectedEnd,
+            "{header}"
+        );
+    }
+    assert_eq!(
+        parse_module("program p, plugin using(foo")
+            .unwrap_err()
+            .error,
+        ParseErrorType::UnbalancedDelimiter
+    );
+}
+
+#[test]
+fn stray_program_brace_is_diagnosed_without_losing_the_next_program() {
+    // Stata accepts this definition but reports r(199) when the helper runs.
+    let source = "program helper\nforeach i in item {\ndisplay 1\n}\ndisplay 2\n}\nend\nprogram next\ncount\nend";
+    let parsed = parse_unchecked(source, ParseOptions::default());
+    let [error] = parsed.errors() else { panic!() };
+    assert_eq!(error.error, ParseErrorType::UnexpectedClosingBrace);
+    assert_eq!(&source[error.range()], "}");
+    assert_eq!(error.start().to_usize(), source.rfind('}').unwrap());
+    let stuff_stata_ast::Mod::Module(module) = parsed.syntax();
+    let [Stmt::Program(helper), Stmt::Program(next)] = module.body.as_slice() else {
+        panic!()
+    };
+    assert_eq!(&source[helper.end.unwrap()], "end");
+    assert_eq!(&source[next.name], "next");
+}
+
+#[test]
 fn closing_brace_requires_a_boundary_since_version_8() {
     for source in [
         "if 1 { display 2 }",
@@ -621,6 +737,64 @@ fn closing_brace_requires_a_boundary_since_version_8() {
         parse_module("if 1 { display 2").unwrap_err().error,
         ParseErrorType::ExpectedClosingBrace
     );
+}
+
+#[test]
+fn ordinary_quotes_can_end_with_display_text_or_a_raw_macro_tail() {
+    for source in [
+        "di \"text",
+        "display as error \"cannot write!",
+        "noi di in red \"missing {opt clear}",
+        "loc title : dis \"`title'",
+        "local x e(name)\"",
+        "return local groups \"\"`accum'\"",
+    ] {
+        let source = format!("{source}\r\ncount\n");
+        let parsed = parse_module(&source).unwrap();
+        let [first, next] = parsed.suite().as_slice() else {
+            panic!()
+        };
+        assert_eq!(&source[first.range()], source.lines().next().unwrap());
+        assert_eq!(&source[next.range()], "count");
+    }
+
+    // The title might not supply the missing opening quote and an empty
+    // level would leave just a lone quote as the macro value.
+    for source in [
+        "if `title'\"==\"\" local title \"Table\"",
+        "loc accum `level'\"",
+        "return local groups \"",
+        "local x \"unclosed",
+        "local x = \"unclosed",
+        "local x : display = \"unclosed",
+        "di = \"unclosed",
+        "di `\"unclosed",
+        "di \"unclosed `name",
+        "di \"unclosed ${name",
+        "#delimit ;\ndi \"unclosed;",
+    ] {
+        let error = parse_module(source).unwrap_err();
+        assert_eq!(error.error, ParseErrorType::UnterminatedString, "{source}");
+    }
+    let source = "local x = \"bad\ndi \"ok\nlocal y = \"bad\n";
+    let parsed = parse_unchecked(source, ParseOptions::default());
+    assert_eq!(parsed.errors().len(), 2);
+    for error in parsed.errors() {
+        assert_eq!(&source[error.range()], "\"bad");
+    }
+}
+
+#[test]
+fn capture_does_not_close_a_macro_reference() {
+    // Stata 18 and 19 report r(198) even when the named string variable exists.
+    let valid = "cap confirm string variable `temp', exact";
+    let source = format!("cap confirm string variable `temp, exact\r\n{valid}\r\n");
+    let parsed = parse_unchecked(&source, ParseOptions::default());
+    let [error] = parsed.errors() else { panic!() };
+    assert_eq!(error.error, ParseErrorType::UnterminatedMacro);
+    assert_eq!(&source[error.range()], "`temp, exact");
+    let stuff_stata_ast::Mod::Module(module) = parsed.syntax();
+    assert_eq!(&source[module.body[1].range()], valid);
 }
 
 #[test]

@@ -1,4 +1,8 @@
-use super::{Braces, Parser, command::name_end, condition_end, span};
+use super::{
+    Braces, Parser,
+    command::{group_end, name_end},
+    condition_end, span,
+};
 use crate::ParseErrorType;
 use ruff_text_size::{Ranged, TextRange};
 use std::borrow::Cow;
@@ -238,6 +242,33 @@ impl<'src> Parser<'src> {
         })
     }
 
+    // Only a bare, top-level plug[in] option supplies the program's body.
+    // A name like plugin or an argument like properties(plugin) does not.
+    fn plugin_declaration(&self, attributes: &[Token]) -> bool {
+        let Some((comma, mut options)) = attributes.split_first() else {
+            return false;
+        };
+        if comma.kind() != K::Comma {
+            return false;
+        }
+        while let [name, rest @ ..] = options {
+            if name.kind() != K::Name || name_end(options) != 1 {
+                return false;
+            }
+            if rest.first().is_some_and(|t| t.kind() == K::Lpar) {
+                options = &rest[group_end(rest, 0)..];
+            } else if matches!(
+                self.tokens.keyword(*name).as_ref(),
+                "plug" | "plugi" | "plugin"
+            ) {
+                return true;
+            } else {
+                options = rest;
+            }
+        }
+        false
+    }
+
     fn parse_program(
         &mut self,
         rest: &[Token],
@@ -253,18 +284,26 @@ impl<'src> Parser<'src> {
         } else {
             1
         };
-        let name = rest.get(name_index).map_or_else(
-            || {
-                self.error(ParseErrorType::ExpectedName, range);
-                TextRange::empty(range.end())
-            },
-            |_| span(&rest[name_index..name_index + name_end(&rest[name_index..])]),
-        );
+        let arguments = &rest[name_index..];
+        let (name, attributes) = arguments.split_at(name_end(arguments).min(arguments.len()));
+        let name = if name.is_empty() {
+            self.error(ParseErrorType::ExpectedName, range);
+            TextRange::empty(range.end())
+        } else {
+            span(name)
+        };
+        let plugin = self.plugin_declaration(attributes);
         self.advance();
-        // Without an explicit version a program runs in its caller's mode.
-        let outer = std::mem::replace(&mut self.braces, Braces::Inherited);
-        let (body, end) = self.parse_suite(Some(K::Name), depth + 1);
-        self.braces = outer;
+        let (body, end) = if plugin {
+            self.check_delimiters(attributes);
+            (Vec::new(), None)
+        } else {
+            // Without an explicit version a program runs in its caller's mode.
+            let outer = std::mem::replace(&mut self.braces, Braces::Inherited);
+            let suite = self.parse_suite(Some(K::Name), depth + 1);
+            self.braces = outer;
+            suite
+        };
         if body.iter().any(|stmt| {
             matches!(stmt, Stmt::Command(cmd) if &self.source[cmd.name] == "syntax"
                 && cmd.prefixes.is_empty() && cmd.opaque.is_empty() && !cmd.options.is_empty())
@@ -291,16 +330,103 @@ impl<'src> Parser<'src> {
         self.parse_expression(tokens)
     }
 
+    // Standalone capture resets _rc. A version prefix can check the
+    // requested version on its own or with a modifier such as quietly.
+    fn standalone_prefix(&self, tokens: &[Token], prefix: &Prefix) -> bool {
+        let start = tokens.partition_point(|t| t.start() < prefix.range.start());
+        let name = self.tokens.keyword(tokens[start]);
+        if name != "version" {
+            return simple_prefix(&name);
+        }
+        let Some(args) = prefix.arguments else {
+            return false;
+        };
+        let end = tokens.partition_point(|t| t.end() <= args.end());
+        let version = match &tokens[start + 1..end] {
+            [v] => v,
+            [v, comma, user]
+                if comma.kind() == K::Comma && self.tokens.keyword(*user) == "user" =>
+            {
+                v
+            }
+            _ => return false,
+        };
+        version.kind() == K::Number || version.kind().is_macro()
+    }
+
+    // A standalone display string may end at the newline. Expressions such
+    // as display = "text still require the closing quote. Leave compound
+    // quotes and unbalanced macro references to the lexer.
+    fn line_literal(&self, word: &str, args: &[Token], string: Token) -> bool {
+        let Some(text) = self.text(string).strip_prefix('"') else {
+            return false;
+        };
+        if text.contains('"')
+            || text.contains("${")
+            || text.split('`').skip(1).any(|part| !part.contains('\''))
+        {
+            return false;
+        }
+        let raw = match (word, args) {
+            ("display", []) => return true,
+            ("display", [style, color]) => {
+                let color = self.text(*color);
+                return match self.text(*style) {
+                    "in" => matches!(
+                        color,
+                        "smcl" | "red" | "blue" | "green" | "yellow" | "white"
+                    ),
+                    "as" => {
+                        matches!(color, "text" | "txt")
+                            || color.len() >= 3
+                                && ["error", "result", "input"]
+                                    .iter()
+                                    .any(|s| s.starts_with(color))
+                    }
+                    _ => false,
+                };
+            }
+            ("local" | "global", [name, tail @ ..]) if name.kind() == K::Name => {
+                if let [colon, display] = tail
+                    && colon.kind() == K::Colon
+                    && builtins::command(self.text(*display)) == Some("display")
+                {
+                    return true;
+                }
+                tail
+            }
+            ("return", [sub, name, tail @ ..])
+                if builtins::subcommand(word, self.text(*sub)) == Some("local")
+                    && name.kind() == K::Name =>
+            {
+                tail
+            }
+            _ => return false,
+        };
+        // A trailing quote can itself be part of a raw macro value. Require
+        // a literal first token: an initial macro could expand to nothing.
+        text.is_empty()
+            && raw
+                .first()
+                .is_some_and(|t| matches!(t.kind(), K::Name | K::Number | K::String))
+            && raw.last().is_some_and(|t| t.end() == string.start())
+    }
+
     fn parse_simple(&mut self, tokens: &[Token]) -> Stmt {
         let (prefixes, rest) = self.prefixes(tokens);
         let range = span(tokens);
-        // Standalone capture is used to reset _rc. Leave the whole form
-        // literal instead of interpreting its last modifier as a command.
-        if rest.is_empty() && prefixes.iter().all(|p| simple_prefix(&self.source[p.name])) {
+        // Keep the entire chain literal, including any macro argument.
+        if rest.is_empty() && prefixes.iter().all(|p| self.standalone_prefix(tokens, p)) {
             return self.parse_command(range, Vec::new(), tokens);
         }
         let word = self.head(rest);
         let word = word.as_ref();
+        if let [_, args @ .., string] = rest
+            && string.kind() == K::String
+            && self.line_literal(word, args, *string)
+        {
+            self.tokens.accept_line_literal(*string);
+        }
         if matches!(word, "local" | "global") {
             let kind = if word.starts_with('l') {
                 MacroKind::Local

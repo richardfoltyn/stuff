@@ -35,6 +35,8 @@ pub enum TokenKind {
     Comment,
     StarComment,
     BlockComment,
+    /// A standalone comment whose contents extend through EOF.
+    BlockCommentToEof,
     Continuation,
     NonLogicalNewline,
     Newline,
@@ -69,6 +71,7 @@ impl TokenKind {
                 | Self::Comment
                 | Self::StarComment
                 | Self::BlockComment
+                | Self::BlockCommentToEof
                 | Self::Continuation
                 | Self::NonLogicalNewline
         )
@@ -77,7 +80,11 @@ impl TokenKind {
     pub const fn is_comment(self) -> bool {
         matches!(
             self,
-            Self::Comment | Self::StarComment | Self::BlockComment | Self::Continuation
+            Self::Comment
+                | Self::StarComment
+                | Self::BlockComment
+                | Self::BlockCommentToEof
+                | Self::Continuation
         )
     }
     #[must_use]

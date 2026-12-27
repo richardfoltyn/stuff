@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 6A is complete. Phase 6B is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [Phase 6 plan](#phase-6-expanded-testing), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
+**Phase 6A.1 is complete. Phase 6B is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [Phase 6 plan](#phase-6-expanded-testing), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -52,6 +52,7 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 5.1. Correctness and safety (complete) | Addressed the audit's P0 and P1 findings with targeted regressions. | Verified the [corrections](#phase-51-corrections) in both Stata editions, checked filesystem protections and repeated the offline suite and SSC measurements. |
 | 5.2. Architecture and code quality (complete) | Reviewed Ruff alignment, consolidated repeated logic and addressed the P2 and P3 findings. | See [corrections](#phase-52-corrections) and [verification and measurements](#phase-52-verification). |
 | 6A. Offline corpus (complete) | Pinned the [expanded corpus](#6a-offline-corpus) and extended parser, formatter and CLI coverage. | Verified the original ten-file baseline, 126 source files, two project holdouts and a clean offline export. |
+| 6A.1. Parser corrections (complete) | Investigated the eight [Phase 6A refusals](#6a-offline-corpus) in Stata 18 and 19. | [Four more files now pass](#6a1-parser-corrections). Retained five diagnostics in four files where execution fails or depends on macro contents. |
 | 6B. Package execution in Stata | Run [reviewed scenarios](#6b-package-execution-in-stata) on synthetic data. | Compare observed results within each licensed installation and verify that the transformed package actually loaded. |
 | 6C. Installed source sweep | Format copies of [vendor-supplied sources](#6c-installed-source-sweep). | Account for every supported file, verify stability and preserve all installed originals. |
 | 6D. Generated tests | Add [property tests and fuzzing](#6d-generated-tests-and-verification). | Record seeds, minimized failures, fuzz budgets and results from clean offline and licensed environments. |
@@ -66,9 +67,9 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Current handoff
 
-Phase 6A on `main` follows `9f24389`. The [offline corpus](#6a-offline-corpus) grew from 10 to 126 sources. The original 1,157 fixes still match. All 150 tests passed offline. Direct formatting changed 116 files and left two unchanged. Eight files have reviewed syntax refusals. Keep the [originals](tests/fixtures/ssc/) read-only and use temporary copies. No production code changed. Runtime macro expansion remains outside the [static model](#canonical-formatting).
+Phase 6A.1 on `main` follows `59b30a6`. The [parser corrections](#6a1-parser-corrections) cover plugin declarations, standalone version checks, literal quotes and trailing block comments. All 160 tests passed offline. The [SSC workflow](crates/stuff/tests/cli/ssc.rs) now converges on 122 of 126 sources. All 118 previously accepted files retain identical final hashes. Five diagnostics remain across four files. The [expectations](tests/fixtures/ssc/expectations.toml) record the failing branches and macro assumptions. Keep the originals read-only.
 
-Next implement [6B](#6b-package-execution-in-stata) under `crates/stuff/tests/stata/` with reviewed drivers in `tests/fixtures/stata/`. Begin with `estout` and a synthetic regression table on Stata SE 18 and 19. Verify negative controls before expanding. Reuse the [manifest](tests/fixtures/ssc/manifest.toml) and keep `csdid-1`, `csdid` 2.0.3 and `csdid2` isolated. Resolve refusals on required paths before counting package comparisons as complete. In particular, plugin declarations in `csdid` and `csdid_stats` currently confuse block parsing. Do not silently substitute pristine code. Release preparation remains deferred.
+Next implement [6B](#6b-package-execution-in-stata) under `crates/stuff/tests/stata/` with reviewed drivers in `tests/fixtures/stata/`. Begin with `estout` and a synthetic regression table on Stata SE 18 and 19. Verify negative controls before expanding. Reuse the [manifest](tests/fixtures/ssc/manifest.toml) and isolate `csdid-1`, `csdid` 2.0.3 and `csdid2`. Account for the four remaining refusals explicitly. A skipped branch or a captured error can conceal a failure. Never substitute unmodified code and count it as a successful transformation. Release preparation remains deferred.
 
 ### Phase 5.2 corrections
 
@@ -588,9 +589,29 @@ Of 382 pinned files, 367 are committed. The other 15 are compiled libraries, arc
 | Formatting after fixes | All 118 accepted files changed and converged |
 | First holdout run after freezing checks | `coefplot` (151 fixes) and `winsor2` (66 fixes) both changed, preserved protected bytes and converged |
 
-The eight refusals returned 48 syntax diagnostics and retained their original bytes. See the annotated rows for quotes and comments in `asdoc` and `outreg2`, plugin declarations in `csdid`, a closing brace in the older `csdid_plot`, a trailing equals sign in `fcollapse` and a bare prefix in `require`. These remain gaps in transformation coverage.
+At the 6A checkpoint the eight refusals returned 48 syntax diagnostics and retained their original bytes. See the [6A.1 investigation](#6a1-parser-corrections) for the updated results.
 
 **Verification and Ruff alignment.** Rustfmt, strict all-target Clippy and the locked offline release build passed. All 150 tests passed both in the workspace and in a clean export without Git metadata, references, optional assets, Stata or Python on the toolchain path. With the same Cargo registry path, both release binaries were byte-identical at 4,560,736 bytes. Relocating the registry increased the size by 4,096 bytes through embedded paths. Ruff and ty checked the [preparation script](scripts/prepare_ssc.py). As in Ruff's parser and formatter `tests/fixtures.rs`, the tests check token ranges, syntax and stability. Stuff shares a compact TOML snapshot across crates to preserve path-specific expectations for multi-file Stata packages. The only lockfile changes add the existing TOML dependency to two test targets.
+
+### 6A.1. Parser corrections
+
+Use the [Phase 6A results](#6a-offline-corpus) as the baseline. The probes below ran small reproductions on Stata SE 18 and 19. Check execution of the affected branch and a completion marker. Defining a program successfully can leave an error undiscovered until invocation.
+
+| Source | Evidence and parser decision |
+| --- | --- |
+| `csdid.ado` and `csdid_stats.ado` | Both versions consumed a [plugin declaration](https://www.stata.com/manuals/pprogram.pdf) in one statement. A deliberately missing plugin produced `r(601)` and the captured call continued. Keep the handle as a program name for shadowing, preserve the raw header and consume no body or `end`. |
+| `csdid-1/csdid/csdid_plot.ado` | The loop closes at line 381. The extra brace at 399 caused `r(199)` on invocation. Preserve the error and recover at the next program. |
+| `ftools/fcollapse.ado` | The branch at line 56 succeeds when skipped. A weight activates the assignment with a bare equals sign and produces `r(198)`. Keep the missing-expression diagnostic. |
+| `require/require.ado` | A supplied version followed by a colon and an optional standalone modifier checks the requested version and preserves the previous return code. Accept the macro argument at line 34. A missing version fails with `r(198)`. |
+| `asdoc/asdoc.ado` | A simple display string may terminate at a newline. A trailing quote can also be literal macro data. Lines 98, 1263 and 3852 now parse. At 1812 an empty or plain title produced `r(132)`. At 3785 an empty level produced `r(198)`. Keep both diagnostics because the quotes depend on runtime values. |
+| `outreg2/outreg2.ado` | Preserve the literal quote at 1076 and accept the display text at 9429. At 5690 the missing closing apostrophe caused `r(198)` even for an existing string variable. The corrected reference succeeded. Keep the macro diagnostic despite `capture`. |
+| `outreg2/shellout.ado` | Stata loaded a program with a standalone block comment through EOF. An inline opener after `end` swallowed the terminator and failed with `r(612)`. Accept standalone comments at a new statement in newline mode. Preserve all 406 bytes from the opening comment through EOF. |
+
+**Implementation.** Follow Ruff's `ruff_python_parser/src/parser/statement.rs` and `ruff_python_ast/src/token.rs` layout. Stuff retains plugin declarations as `StmtProgram` nodes with no body or terminator so their names still shadow built-ins. The command grammar can resolve a lexer error for a matching newline-terminated literal. Expressions and compound quotes retain their diagnostics. The invalid recovery fixture uses `di="bad` because Stata 18 and 19 accept `di "bad` as display text. `BlockCommentToEof` lets the formatter preserve a comment without adding a final newline. `CACHE_REVISION` is now 2. The old cache could hide an extra `end` after a plugin declaration.
+
+**Verification.** Rustfmt, strict all-target Clippy, the locked offline release build and all 160 workspace tests passed. The stripped binary is 4,568,928 bytes, up 8,192. All 382 input hashes matched. Direct formatting changed 119 files, left three unchanged and refused four without writing. Default fixes applied 18,518 edits. All 122 accepted files converged with empty second diffs. The original, formatted, fixed and combined plugin and version probes produced the same return codes and completion markers in both installations.
+
+On the installed base ado trees, rejected files fell from 213 to 176 of 3,872 in Stata 18 and from 223 to 182 of 4,094 in Stata 19. No new syntax diagnostics appeared. Formatting alone and after safe fixes converged on temporary copies of all 37 and 41 newly accepted files. The full automated sweep remains in 6C.
 
 ### 6B. Package execution in Stata
 

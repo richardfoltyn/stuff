@@ -195,8 +195,12 @@ impl<'a> Tree<'a> {
                     && self.same_body(&a.body, other, &b.body)
             }
             (Stmt::Program(a), Stmt::Program(b)) => {
-                self.source[a.name] == other.source[b.name]
-                    && self.same_body(&a.body, other, &b.body)
+                if a.end.is_none() || b.end.is_none() {
+                    a.end == b.end && self.source[a.header] == other.source[b.header]
+                } else {
+                    self.source[a.name] == other.source[b.name]
+                        && self.same_body(&a.body, other, &b.body)
+                }
             }
             (Stmt::If(a), Stmt::If(b)) => {
                 self.expression(a.condition.as_ref()) == other.expression(b.condition.as_ref())
@@ -290,6 +294,7 @@ mod tests {
             ("gen x=$NAME+1", "gen x=$NAME +1"),
             ("gen x=$NAME", "gen x=${NAME}"),
             ("local a   raw text", "local a raw text"),
+            ("program p,  plugin", "program p, plugin"),
             ("display x // a note", "display x // a  note"),
             ("custom a  b", "custom a b"),
             ("matrix M = (1, 2)", "matrix M = (1, 3)"),

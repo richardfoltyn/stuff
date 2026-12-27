@@ -26,6 +26,62 @@ fn blocks() {
 }
 
 #[test]
+fn plugin_handles_preserve_paths_and_enclosing_blocks() {
+    let header = r#"capture program `handle',  plugin using("`dir'`file'")"#;
+    assert_format(
+        &format!("program define demo\nif 1 {{\n{header}\nlocal rc = _rc\n}}\nend\n"),
+        &format!(
+            "program define demo\n    if 1 {{\n        {header}\n        local rc = _rc\n    }}\nend\n"
+        ),
+        &StataFormatOptions::default(),
+    );
+}
+
+#[test]
+fn line_literals_preserve_text_and_statement_boundaries() {
+    let source = r#"program define demo
+version `required_version': qui
+display as error "missing value
+local title : display "`title'
+local names e(names)"
+return local labels ""`labels'"
+generate x=1
+end
+"#;
+    let expected = r#"program define demo
+    version `required_version': qui
+    display as error "missing value
+    local title : display "`title'
+    local names e(names)"
+    return local labels ""`labels'"
+    generate x = 1
+end
+"#;
+    assert_format(source, expected, &StataFormatOptions::default());
+}
+
+#[test]
+fn standalone_block_comment_preserves_eof_bytes() {
+    for tail in [
+        "/* disabled\r\n* old\r\ngen x=\r\n\r\n",
+        "/* disabled\ngen x=  ",
+        "/* disabled /* nested */",
+        "/*",
+    ] {
+        assert_format(
+            &format!("gen x=1\n{tail}"),
+            &format!("gen x = 1\n{tail}"),
+            &StataFormatOptions::default(),
+        );
+    }
+    assert_format(
+        "/* closed */",
+        "/* closed */\n",
+        &StataFormatOptions::default(),
+    );
+}
+
+#[test]
 fn metadata_keeps_its_column() {
     let source =
         "  *! private\nprogram define p\r\n*! version 1\r\nif 1 {\n\t*! note\n* comment\n}\nend\n";

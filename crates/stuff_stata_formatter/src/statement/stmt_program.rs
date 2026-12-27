@@ -10,6 +10,11 @@ pub(super) struct FormatStmtProgram;
 
 impl FormatNodeRule<StmtProgram> for FormatStmtProgram {
     fn fmt_fields(&self, node: &StmtProgram, f: &mut StataFormatter) -> FormatResult<()> {
+        // A plugin binds a handle in a single statement. Keep its file
+        // specification and any adjacent macro references exactly as written.
+        let Some(end) = node.end else {
+            return piece(node.range, Separator::Keep, f);
+        };
         let header = format_with(|f: &mut StataFormatter| {
             // The attribute list is not parsed as command options. Preserve
             // each attribute and the complete (possibly computed) name.
@@ -40,6 +45,6 @@ impl FormatNodeRule<StmtProgram> for FormatStmtProgram {
             Ok(())
         });
         super::logical_line(node.header, header, f)?;
-        super::suite::block(&node.body, node.end.expect("checked program"), f)
+        super::suite::block(&node.body, end, f)
     }
 }

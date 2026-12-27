@@ -11,7 +11,7 @@ fn weight_name(name: &str) -> bool {
     name == "weight" || Weight::canonical_name(name).is_some()
 }
 
-fn group_end(tokens: &[Token], start: usize) -> usize {
+pub(super) fn group_end(tokens: &[Token], start: usize) -> usize {
     let mut depth = 0;
     for (i, token) in tokens.iter().enumerate().skip(start) {
         match token.kind() {
