@@ -22,6 +22,7 @@ pub enum NameKind {
 
 /// A macro may expand to any text, including an empty string. Only the
 /// literal ends of a computed name can rule out a collision at a call site.
+#[derive(Debug)]
 struct UnresolvedProgram<'a> {
     prefix: &'a str,
     suffix: &'a str,
@@ -52,6 +53,7 @@ impl<'a> UnresolvedProgram<'a> {
 
 /// Program names are visible across program bodies. Collect them before
 /// resolving any call, including calls preceding the definition.
+#[derive(Debug)]
 pub struct SemanticModel<'a> {
     source: &'a str,
     tokens: &'a Tokens,
@@ -123,7 +125,8 @@ impl<'a> SemanticModel<'a> {
             .any(|pattern| pattern.matches(spelling) || pattern.matches(target))
     }
 
-    fn shadowed(&self, spelling: &str, target: &str) -> bool {
+    #[must_use]
+    pub fn shadowed(&self, spelling: &str, target: &str) -> bool {
         self.programs.contains_key(spelling)
             || self.programs.contains_key(target)
             || self.unresolved_shadow(spelling, target)

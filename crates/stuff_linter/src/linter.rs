@@ -58,7 +58,7 @@ pub fn check_path(
             .collect();
     }
     let Mod::Module(module) = parsed.syntax();
-    let mut context = LintContext::new(path, source, settings, parsed.tokens());
+    let mut context = LintContext::new(path, source, settings);
     crate::checkers::tokens::check_tokens(parsed.tokens(), &mut context);
     check_ast(module, parsed.tokens(), &mut context);
     let mut diagnostics = context.diagnostics;

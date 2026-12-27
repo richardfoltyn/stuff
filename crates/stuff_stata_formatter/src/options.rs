@@ -1,5 +1,5 @@
 pub use ruff_formatter::FormatOptions;
-use ruff_formatter::printer::PrinterOptions;
+use ruff_formatter::printer::{LineEnding, PrinterOptions};
 pub use ruff_formatter::{IndentStyle, IndentWidth, LineWidth};
 
 #[derive(Debug, Clone)]
@@ -7,6 +7,7 @@ pub struct StataFormatOptions {
     indent_style: IndentStyle,
     indent_width: IndentWidth,
     line_width: LineWidth,
+    pub(crate) line_ending: LineEnding,
 }
 
 impl Default for StataFormatOptions {
@@ -15,6 +16,7 @@ impl Default for StataFormatOptions {
             indent_style: IndentStyle::Space,
             indent_width: IndentWidth::try_from(4).unwrap(),
             line_width: LineWidth::try_from(88).unwrap(),
+            line_ending: LineEnding::default(),
         }
     }
 }
@@ -54,7 +56,7 @@ impl FormatOptions for StataFormatOptions {
             indent_width: self.indent_width,
             line_width: self.line_width,
             indent_style: self.indent_style,
-            line_ending: ruff_formatter::printer::LineEnding::default(),
+            line_ending: self.line_ending,
         }
     }
 }

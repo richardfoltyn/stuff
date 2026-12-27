@@ -182,10 +182,24 @@ pub struct StmtCommand {
     pub qualifier: Option<Expr>,
     pub in_range: Option<InRange>,
     pub using: Option<TextRange>,
+    pub plots: Vec<Plot>,
     pub options: Vec<OptionArgument>,
     pub opaque: Vec<TextRange>,
 }
 impl Ranged for StmtCommand {
+    fn range(&self) -> TextRange {
+        self.range
+    }
+}
+/// One parenthesized layer of a twoway command, including both parentheses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plot {
+    pub range: TextRange,
+    pub name: TextRange,
+    pub expression: Option<Expr>,
+    pub options: Vec<OptionArgument>,
+}
+impl Ranged for Plot {
     fn range(&self) -> TextRange {
         self.range
     }

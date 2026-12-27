@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 4A.1 is complete. Phase 4B is next.** Start with the [phase 4 handoff](#phase-4-handoff), [shared interfaces](#phase-3-interfaces), [linter review corrections](#phase-4a1-review-corrections) and [open decisions](#decisions-for-the-next-design-discussion).
+**Phase 4B is complete. Phase 4C is next.** Start with the [phase 4 handoff](#phase-4-handoff), [shared interfaces](#phase-3-interfaces), [formatter defaults](#canonical-formatting) and [open decisions](#decisions-for-the-next-design-discussion).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -43,8 +43,8 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 3. End-to-end examples (complete) | Integration owner wired settings, discovery, stdin, diagnostic rendering, fixes and the printer through the CLI. | Verified `ABR003` and four-space block indentation on files and stdin, report, diff and write modes, and second-pass stability. See the [baseline](#phase-3-baseline). |
 | 3.1. Review corrections | Protect observable command text and Stata metadata, honor file exclusions and suppressions, and match Ruff's stdin exit behavior. | Reproduce the six review findings, verify the fixes against Stata 19 and Ruff 0.17.7 and rerun the SSC workflow on temporary copies. |
 | 4A. Linter (complete) | Implemented `C001`, `ABR001` and `ABR002` and integrated `ABR003` with the shared vocabulary. | Verified independent selection, suppression, safe and unsafe fixes, convergence and all ten SSC files. See [coverage](#phase-4a-vocabulary) and [verification](#phase-4a-verification). |
-| 4A.1. Linter review corrections | Protect names split by block comments and calls that can resolve to macro-generated programs. Honor star-comment suppressions with explanations. | Verify that default fixes preserve Stata 18 and 19 behavior, including raw argument text. Check suppression boundaries and rerun the SSC workflow. |
-| 4B. Formatter | Implement the agreed formatting rules using the shared parser. | Verify golden outputs, source preservation, idempotence and compatibility with the phase 4A fixes. |
+| 4A.1. Linter review corrections (complete) | Protected names split by block comments and calls that can resolve to macro-generated programs. Honored star-comment suppressions with explanations. | Verified [default fixes and suppression boundaries](#phase-4a1-review-corrections) with Stata 18 and 19 and the SSC workflow. |
+| 4B. Formatter (complete) | Implemented the [agreed defaults](#canonical-formatting) with the shared parser and Ruff printer. | Verified [golden outputs, source preservation, idempotence and compatibility with safe fixes](#phase-4b-verification). |
 | 4C. CLI and integration | Complete the agreed Ruff interface, configuration, output and cache behavior. | Record the CLI parity matrix, compare cold and warm runs and verify the combined workflow. |
 | 5. Integration and release review | Run the final review on the phase 4C commit. | Check the release criteria below against the final tree. |
 
@@ -58,10 +58,40 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Phase 4 handoff
 
-Start phase 4B from the phase 4A.1 commit on `main` (parent `e16ac9d`). All four rules run by default. See the [linter review corrections](#phase-4a1-review-corrections), [vocabulary limits](#phase-4a-vocabulary) and [Ruff comparison](#phase-4a-comparison-with-ruff-0177). Keep the SSC files and reference clones read-only. Work from the reviewed phase commit in a fresh context.
+Start phase 4C on `main` from the reviewed 4B commit (parent `3f07ca1`) in a fresh context. Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. The [formatter defaults](#canonical-formatting) are settled. Keep marker conversion and abbreviation expansion in the four existing lint rules. See the [4B verification](#phase-4b-verification), [Ruff comparison](#phase-4b-comparison-with-ruff-0177) and [linter limits](#phase-4a-vocabulary).
 
-- **4B.** Resolve [continuations and canonical formatting](#decisions-for-the-next-design-discussion) with concrete examples first. Inspect Ruff's corresponding node implementations and fixtures. Start at `crates/stuff_stata_formatter/src/lib.rs`, then extend `statement/`, `comments/` and `verbatim.rs`. Add golden pairs under `resources/test/fixtures/` and assertions in `tests/fixtures.rs`. Keep comment marker selection and abbreviation expansion in lint. Only relax `significant_tokens` for explicitly approved transformations with preservation tests. Verify macro adjacency, metadata columns, continuations, both delimiters and protected bytes. For parser changes include a minimal fixture and check the affected spans. Rerun `crates/stuff/tests/cli/ssc.rs` with safe fixes and formatting together twice. Commit the verified handoff and stop for review.
-- **4C.** Complete `crates/stuff/` and `crates/stuff_workspace/` against the [command contract](#command-contract). Verify files and stdin, record any agreed deferrals and prepare the phase 5 handoff.
+1. Compare installed Ruff 0.17.7 `help`, `check --help` and `format --help` with `crates/stuff/src/{args,lib,resolve}.rs`. Build the [parity matrix](#command-contract). Resolve release scope and record deferrals before implementing flags.
+2. Finish `stuff_workspace/src/{options,configuration,settings,resolver}.rs` and `stuff/src/{commands,printer,diagnostics}.rs`. Cover configuration precedence, output, selectors, suppressions, statistics and documentation commands. Test both files and stdin under `stuff/tests/cli/`.
+3. Inspect upstream `ruff/src/cache.rs`. Implement cache controls and invalidation. Verify cached and uncached results, cold and warm timings, changed settings and intervening edits. Rerun the ten-file combined workflow, update this handoff, commit 4C and stop before phase 5.
+
+### Phase 4B verification
+
+Rustfmt and its check, strict all-target Clippy and all **92 tests** passed with none ignored. The parser now recognizes the two layers of the SSC `twoway` example. The ten snapshots still cover 456,139 bytes, 8,348 statements, 1,066 comments and 464 continuations, with 789 opaque ranges (down one). All 684 synthetic combinations and 50 corpus cases (ten files at widths 1, 20, 40, 88 and 120) converged on a second format pass.
+
+The locked offline release build passed without warnings. The stripped Linux x86-64 binary measured **4,073,296 bytes**, up 69,632 from 4A.1. The normal and build dependency tree still has 96 external packages. The formatter now depends directly on the existing local `stuff_stata_semantic` and `stuff_stata_stdlib` crates. A fresh export without Git metadata, reference checkouts or Stata on `PATH` passed the same 92 tests offline and produced a byte-identical release binary.
+
+All ten original SHA-256 digests matched. On temporary copies the [combined workflow](crates/stuff/tests/cli/ssc.rs) applied **1,157 safe fixes** (C001 262, ABR001 857, ABR002 2, ABR003 36) and formatted **all ten** files. Both second diffs were empty. Both repeat writes were byte-identical. Reviewed changes across all packages, including the APC semicolon blocks, the IPFRAKING plot, annotated continuations, long declarations, macro joins and protected regions. All six CRLF and four LF files kept their respective endings.
+
+Stata SE 18 and 19 matched the originals on ten targeted do-files per edition. Nine completed successfully and one intentionally failed with `r(9)`. Comparisons covered return codes, weighted mean (−18.5), coefficient (9), raw arguments, `e(cmdline)`, macro expansion, compound quotes, split names, subscripts, delimiter modes, option parsing including a wildcard, and a two-layer plot.
+
+Release process timings follow the [phase 3 procedure](#phase-3-baseline) on pristine copies. Runs include process startup with normal OS caching and no Stuff result cache. A concurrent local LLM workload skewed these measurements. They are unsuitable for comparisons across phases.
+
+| Release command | First run | Median of next 15 | Exit |
+| --- | ---: | ---: | ---: |
+| `stuff check --isolated .` | 45.639 ms | 44.630 ms | 1 |
+| `stuff check --fix --isolated .` | 49.254 ms | 49.283 ms | 0 |
+| `stuff format --check --isolated .` | 56.441 ms | 59.931 ms | 1 |
+| `stuff format --isolated .` | 58.397 ms | 63.328 ms | 0 |
+
+**Coverage limits.** Only fully modeled expressions and statically recognizable command parts can be reformatted safely. Dynamic declarations, grouped varlists, raw macro values, display directives, unknown commands, unsupported plot grammars (including `||`), embedded languages and input data retain source slices. Plot recognition covers parenthesized `scatter`, `line` and `connected` with simple names and `function y=` with a parsed expression. Existing local definitions and detected reads of stored command text can prevent edits. Runtime macro expansion and external program definitions remain outside the static model. The soft target can be exceeded by unsplittable terms, comments or continuation markers.
+
+### Phase 4B comparison with Ruff 0.17.7
+
+- `ruff_python_formatter/src/{lib,context,module/mod_module,statement/suite}.rs` map to the same files in `stuff_stata_formatter`. Keep `format_module_source`, `format_module_ast`, `FormatNodeRule::fmt_fields` and `FormatSuite`. The context now borrows the lossless tokens and semantic model inputs. Handwritten dispatch replaces upstream generated node wrappers. The cursor tracks original gaps because Stata can observe token adjacency.
+- `ruff_python_formatter/src/expression/{expr_bin_op,expr_unary_op,expr_call,expr_subscript}.rs` retain their paths. `statement/stmt_assign.rs` and `other/{arguments,keyword}.rs` correspond to Stata commands, macro definitions, options, weights and plot layers. `builders.rs` uses `ruff_formatter` groups, conditional elements, fills, indentation and printer widths. Stata breaks need an explicit continuation or semicolon mode. Keep source parentheses and original operator spellings.
+- `ruff_python_formatter/src/{comments/format,verbatim}.rs` and `ruff_python_trivia/src/comments.rs` map to formatter gap handling and token-indexed suppression ranges. Line comments and nested block comments have different effects on joins. Raw source slices preserve embedded languages, data, opaque syntax and mixed terminators. Use Ruff's native CR setting for CR-only files.
+- `ruff_python_parser/src/parser/{statement,expression}.rs` map to Stata's existing `parser/{command,expression}.rs`. The parser exposes simple parenthesized `twoway` layers and fully parsed matrix right-hand sides. Reuse statement and option positions, expression precedence and AST visitors. `stuff_stata_semantic` now shares shadow checks and the linter's existing stored-command read detection with formatting.
+- Ruff's `tests/{fixtures,normalizer}.rs` correspond to [fixtures](crates/stuff_stata_formatter/tests/fixtures.rs) and [output validation](crates/stuff_stata_formatter/src/validate.rs). Direct output snapshots use Ruff's path-based names without adding a snapshot library. Reparse changed buffers before returning them to either CLI path. Compare token spellings, logical boundaries, statement and expression structure, comment placement, metadata columns, macro and block-comment joins, protected and suppressed bytes. Normalize only layout whitespace, blank lines, bare continuations inside statements and ordinary line-comment padding. The CLI writes only after validation and an intervening-edit check.
 
 ### Phase 4A.1 review corrections
 
@@ -113,7 +143,7 @@ Using the [phase 3 timing procedure](#phase-3-baseline) on pristine copies, each
 | --- | --- |
 | CLI and workspace | Each command partitions arguments, normalizes virtual paths and calls `resolve::resolve`. `project_files_in_path` returns sorted, deduplicated `ResolvedFile` values and a `Resolver`. For aliases use `path()` for reporting, `target()` for I/O and `linter_settings(&resolver)` to respect both sets of restrictions. Invocation modes come from `RootProject.project.settings`. |
 | Linter | `lint_only(path, settings, noqa, source)` returns `LinterResult`. `lint_fix(path, noqa, unsafe_fixes, settings, source)` returns a fallible `FixerResult` with the final diagnostics, `Cow<str>` and per-rule counts. Both call `check_path` with a recovering parse and `Indexer`. Syntax errors prevent AST fixes. Diagnostics and edits use half-open byte ranges in the corresponding buffer. |
-| Formatter | `format_module_source(&str, StataFormatOptions) -> Result<Printed, FormatModuleError>` uses `parse_module`, `Indexer::from_tokens` and `format_module_ast`. Changed output must reparse and preserve all non-whitespace tokens, including boundaries. Only the CLI renders Unicode locations, diffs and writes. |
+| Formatter | `format_module_source(&str, StataFormatOptions) -> Result<Printed, FormatModuleError>` uses `parse_module`, `Indexer::from_tokens` and `format_module_ast`. Changed output must reparse and pass the [phase 4B checks](#phase-4b-comparison-with-ruff-0177), including logical statement boundaries. Only the CLI renders Unicode locations, diffs and writes. |
 | Shared AST | `Weight::canonical_name` resolves the four static types. Only edit `Weight.names`. Generic weights, observation indices and unresolved syntax stay untouched. Dynamic lists beginning with a recognizable type are opaque. Both consumers use the same statement ranges and token trivia. |
 
 ### Phase 3.1 corrections
@@ -179,14 +209,8 @@ Compared with Ruff 0.17.7, `main.rs` and `lib.rs` retain argument expansion, dis
 
 ## Decisions for the next design discussion
 
-Resolve the remaining questions before implementing the affected behavior in 4B or 4C. Capture each formatting decision with an input and expected output in the formatter fixtures.
-
-| Decision | Open points |
-| --- | --- |
-| Continuations | Decide when to insert `///`, how to indent continuations, whether to keep the 10-character minimum continuation, and whether to switch delimiter modes for long commands, plots and `syntax` declarations. Decide whether to add an optional line-length lint check. |
-| Canonical formatting | Review the [proposed formatting defaults](#proposed-formatting-defaults). Decide whether to support formatting suppression markers. |
-| Lint scope | Keep the additional candidates below as proposals. Choose any to promote, their defaults and fix safety. Define how to identify entry scripts and legacy definitions only if their rules are selected. Defer any expansion beyond the [reviewed vocabulary](#phase-4a-vocabulary) to a separate decision. |
-| Release scope | Choose which remaining Ruff flags and output formats must ship in the first release. Record explicit deferrals in the parity matrix. |
+- **4C release scope.** Agree on which Ruff flags and output formats must ship. Record explicit deferrals in the CLI parity matrix. Decide how to handle Stata-specific automatic suppressions in both delimiter modes.
+- **Future lint work.** The [additional candidates](#additional-candidates) remain proposals. Defer expansion beyond the [reviewed vocabulary](#phase-4a-vocabulary) to a separate decision. The formatter owns line wrapping. There is no line-length diagnostic.
 
 ## Line length
 
@@ -198,16 +222,17 @@ Default to **four spaces per indentation level**. Normalize leading indentation 
 
 Set `indent-style` under `[format]` to `"space"` (default) or `"tab"` (one tab per level). The top-level `indent-width` defaults to 4 and controls the number of spaces per level in space mode and the visual width of tabs for line wrapping and linting. [Ruff indentation settings](https://docs.astral.sh/ruff/settings/#indent-width)
 
-## Proposed formatting defaults
+## Canonical formatting
 
-The global Stata guidelines already suggest one space around binary operators and assignments, tight unary operators, tight weight assignments, no vertical alignment of assignments and a final newline. Preserve Stata-specific syntax such as varlist ranges (`x1-x5`) and factor interactions (`i.group##c.age`). The following choices still need agreement.
+Phase 4B settled the following defaults. Only line length, indentation width and indentation style are configurable. The [input fixtures](crates/stuff_stata_formatter/resources/test/fixtures/stuff/) and [golden outputs](crates/stuff_stata_formatter/tests/snapshots/) illustrate the rules.
 
-| Area | Suggested default |
-| --- | --- |
-| Commas and parentheses | Use `regress y x, vce(cluster id) level(95)` and `inlist(x, 1, 2)`. Keep spaces that distinguish Stata constructs. |
-| Blank lines | Preserve single blank lines between statements, collapse longer runs to one and use one blank line between top-level programs. |
-| Inline comments | Use two spaces before `//` and one after it. Skip column alignment across lines. Preserve comment text, directives and metadata. |
-| File endings | Preserve LF or CRLF for consistently formatted input. End nonempty files with exactly one newline. |
+- **Expressions.** Use one space around binary operators, including `^`, and around assignment `=`. Keep unary operators tight. Remove alignment padding. Write `local delta = -x[_n - 1] + A[1, 2]`, `inlist(x, 1, 2)` and `if (x > 0) {`. Preserve parentheses and operator spelling. Keep weight assignments tight, as in `[pw=w + 1]`.
+- **Commands.** Use no space before a comma and one after it. Use one space between options and tight parentheses, as in `reg y i.group##c.age L.x x1-x5 [pw=w], vce(cluster id) level(95)`. Preserve factor, time-series and range syntax. Retain strings, compound quotes, macro spelling, nesting, joins and both global macro forms. A macro joined to an operator takes precedence over spacing. Leave unparsed arguments and opaque fragments intact. Only lint expands abbreviations or changes comment markers.
+- **Continuations.** Preserve delimiter modes and directive spelling, even for long commands, plots and `syntax`. Rejoin bare continuations where a modeled command fits. Break at clause boundaries, between options or simple varlist terms, and within parsed expressions and argument lists. Use one extra indentation level, with ` ///` before each new break in newline mode. Keep annotated continuations attached. There is no ten-character minimum. In semicolon mode use plain newlines, with `;` attached on single lines and on a separate continuation line for expanded commands.
+- **Plots and declarations.** Keep short commands on one line. For multiline `twoway`, put recognized parenthesized layers on separate continuation lines, then graph options. Keep axis titles together when possible. For long `syntax` declarations, place one option per line. Preserve declaration case, option order, defaults, brackets, weight order, trailing slash, catch-all `*` and existing descriptions. Do not invent documentation.
+- **Comments.** Indent standalone comments with their suite. Keep `*!` metadata at its original column. Use two spaces before ordinary inline `//` and one after the marker. Preserve text and directives. Keep gaps touching inline block comments and all indentation and line breaks inside block comments. Stata removes these comments without inserting spaces.
+- **Suppression.** Recognize standalone `// fmt: off` and `// fmt: on` at logical statement boundaries. Keep the region byte-exact. An unmatched `off` extends to EOF. A trailing `// fmt: skip` protects one logical statement, including its continuations. Only actual line comments count. The parser still checks suppressed syntax. Protect the physical scope of `// noqa`.
+- **Vertical spacing and endings.** Preserve one blank line between statements, collapse longer runs and separate top-level programs by one blank line before attached comments or `capture program drop`. Remove leading and trailing blank lines and trailing layout whitespace. Preserve the BOM and existing line endings. In mixed LF/CRLF files use the first retained logical newline for new breaks so deleting a leading blank or rejoining a continuation cannot change the next pass. End nonempty files with one newline. Empty files stay empty. Protected and suppressed bytes take priority.
 
 ## Lint rule for star comments
 
@@ -260,7 +285,7 @@ ignore = ["ABR003"]
 | Entry scripts | For explicitly selected entry points, check startup settings, `set linesize 150` before logging, and consistent opening and closing of named text logs. |
 | Reproducibility | Flag order-sensitive `by` operations without an explicit within-group key and random operations without a fresh, distinct seed. Start with opt-in diagnostics on statically recognizable cases. |
 
-Keep spacing, line breaks, indentation and the final newline in the formatter. Discuss the global guidelines' wrapping and continuation policy when selecting the remaining formatting rules.
+Keep spacing, line breaks, indentation and the final newline in the formatter. Follow the [agreed defaults](#canonical-formatting).
 
 ## Command contract
 
@@ -345,7 +370,7 @@ Match the source layout for fixture tests. Use `stuff/tests/cli/{lint,format}.rs
 ### Lint and format
 
 - Follow Ruff's [checkers and fix loop][lint-loop]. Run enabled token, physical-line and logical-line checks. Run AST checks on valid structure. Apply per-file ignores and comment suppressions. Select eligible fixes deterministically, keep multi-edit fixes atomic, defer conflicts and reparse until stable. Abort on a cycle, iteration limit or new syntax error before writing. A diagnostic can ship without a fix.
-- Follow Ruff's [formatting entry points][format-entry]. `format_module_source` parses, collects trivia and calls `format_module_ast`. Attach comments once, lower nodes to printer documents and emit protected source slices verbatim. Check the result before replacing a file. In newline mode an ordinary printer line break can terminate a command, so the Stata layer must own every legal break opportunity. The style discussion will supply the actual formatting rules and expected outputs.
+- Follow Ruff's [formatting entry points][format-entry]. `format_module_source` parses, collects trivia and calls `format_module_ast`. Attach comments once, lower nodes to printer documents and emit protected source slices verbatim. Check the result before replacing a file. In newline mode an ordinary printer line break can terminate a command, so the Stata layer must own every legal break opportunity. Follow the [canonical formatting rules](#canonical-formatting) and golden fixtures.
 - Process independent files in parallel and sort results deterministically. Write a file only after validation and a check for intervening edits. Cache by source identity, resolved settings, mode and tool version. Verify cold and warm runs agree. Follow Ruff's `--no-cache`, `--cache-dir` and `clean` interface.
 
 ## Test suite

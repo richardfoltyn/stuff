@@ -1,48 +1,120 @@
-use crate::{StataFormatter, verbatim::verbatim};
-use ruff_formatter::{FormatOptions, prelude::*};
-use ruff_text_size::{TextLen, TextRange, TextSize};
+mod format;
+pub(crate) use format::{Position, between, leading};
+use ruff_text_size::{Ranged, TextRange, TextSize};
+use stuff_stata_ast::token::{TokenKind, Tokens};
 use stuff_stata_index::Indexer;
+
+pub(crate) fn is_noqa(body: &str) -> bool {
+    body.trim_start()
+        .get(..4)
+        .is_some_and(|s| s.eq_ignore_ascii_case("noqa"))
+}
 
 /// Statement interiors own all comments within their spans. Attach each
 /// remaining comment to its containing suite, including comment-only suites.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Comments<'a>(&'a Indexer);
+#[derive(Debug)]
+pub(crate) struct Comments<'a> {
+    index: &'a Indexer,
+    suppressed: Vec<TextRange>,
+    pub(crate) off_at_eof: bool,
+}
 
 impl<'a> Comments<'a> {
-    pub(crate) fn new(trivia: &'a Indexer) -> Self {
-        Self(trivia)
+    pub(crate) fn from_tokens(index: &'a Indexer, tokens: &Tokens, source: &str) -> Self {
+        let mut suppressed = Vec::new();
+        let mut off = None;
+        let statements = index.statement_ranges();
+        for token in tokens
+            .iter()
+            .filter(|t| matches!(t.kind(), TokenKind::StarComment | TokenKind::Comment))
+        {
+            let raw = &source[token.range()];
+            let directive = if raw.starts_with("*!") {
+                None
+            } else if let Some(action) = raw
+                .strip_prefix("//")
+                .and_then(|s| s.trim().strip_prefix("fmt:"))
+            {
+                Some(action.trim_start())
+            } else {
+                continue;
+            };
+            let i = statements.partition_point(|r| r.start() < token.start());
+            let previous = i.checked_sub(1).map(|pos| statements[pos]);
+            if previous.is_some_and(|stmt| stmt.end() > token.start()) {
+                continue;
+            }
+            let line = line_start(source, token.start());
+            let own = source[TextRange::new(line, token.start())]
+                .trim_start_matches('\u{feff}')
+                .trim()
+                .is_empty();
+            let Some(action) = directive else {
+                // In semicolon mode *! can follow other statements. Their
+                // layout determines the metadata column too.
+                if !own && off.is_none() {
+                    let start = previous
+                        .filter(|stmt| stmt.end() >= line)
+                        .map_or(line, |stmt| line.min(stmt.start()));
+                    suppressed.push(TextRange::new(start, token.end()));
+                }
+                continue;
+            };
+            match (action, own, off) {
+                ("off", true, None) => off = Some(line),
+                ("on", true, Some(start)) => {
+                    suppressed.push(TextRange::new(start, token.end()));
+                    off = None;
+                }
+                ("skip", false, None) => {
+                    if let Some(stmt) = previous.filter(|stmt| stmt.end() >= line) {
+                        let start = line_start(source, stmt.start());
+                        // A preceding semicolon-delimited statement on the same line
+                        // remains eligible for formatting.
+                        let start = if source[TextRange::new(start, stmt.start())]
+                            .trim()
+                            .is_empty()
+                        {
+                            start
+                        } else {
+                            stmt.start()
+                        };
+                        suppressed.push(TextRange::new(start, token.end()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(start) = off {
+            suppressed.push(TextRange::new(
+                start,
+                TextSize::try_from(source.len()).unwrap(),
+            ));
+        }
+        Self {
+            index,
+            suppressed,
+            off_at_eof: off.is_some(),
+        }
     }
 
-    pub(crate) fn in_gap(self, range: TextRange) -> &'a [TextRange] {
-        self.0.comment_ranges().comments_in_range(range)
+    pub(crate) fn suppressed(&self, offset: TextSize) -> bool {
+        let i = self.suppressed.partition_point(|r| r.end() <= offset);
+        self.suppressed.get(i).is_some_and(|r| r.contains(offset))
+    }
+
+    pub(crate) fn in_gap(&self, range: TextRange) -> &'a [TextRange] {
+        self.index.comment_ranges().comments_in_range(range)
+    }
+
+    pub(crate) fn suppressed_ranges(&self) -> &[TextRange] {
+        &self.suppressed
     }
 }
 
-/// Emit the gap up to the next statement or comment. Only replace whitespace
-/// when the target starts its physical line. Semicolons never imply a break.
-pub(crate) fn leading(start: TextSize, end: TextSize, f: &mut StataFormatter) -> FormatResult<()> {
-    let source = f.context().source();
-    let gap = &source[TextRange::new(start, end)];
-    let prefix = gap.trim_end_matches([' ', '\t']);
-    let at_start = start == TextSize::default() && (prefix.is_empty() || prefix == "\u{feff}");
-    if !at_start && !prefix.ends_with(['\n', '\r']) {
-        verbatim(TextRange::new(start, end), f);
-        return Ok(());
-    }
-    verbatim(TextRange::at(start, prefix.text_len()), f);
-    if prefix.ends_with('\n') {
-        // A hard break on an already empty line sets the printer's pending
-        // indentation without adding a second newline.
-        hard_line_break().fmt(f)?;
-    } else if prefix.ends_with('\r') {
-        // A bare CR does not reset Ruff's printer column.
-        let level = f.context().indent_level;
-        let indent = if f.options().indent_style().is_tab() {
-            "\t".repeat(level)
-        } else {
-            " ".repeat(level * f.options().indent_width().value() as usize)
-        };
-        text(&indent).fmt(f)?;
-    }
-    Ok(())
+fn line_start(source: &str, offset: TextSize) -> TextSize {
+    let line = source[..offset.to_usize()]
+        .rfind(['\n', '\r'])
+        .map_or(0, |i| i + 1);
+    TextSize::try_from(line).unwrap()
 }

@@ -1,4 +1,4 @@
-use crate::{Expr, InRange, OptionArgument, Prefix, Stmt, Weight};
+use crate::{Expr, InRange, OptionArgument, Plot, Prefix, Stmt, Weight};
 
 pub trait Visitor<'a> {
     fn visit_body(&mut self, body: &'a [Stmt]) {
@@ -19,6 +19,14 @@ pub trait Visitor<'a> {
     }
     fn visit_prefix(&mut self, _prefix: &'a Prefix) {}
     fn visit_option(&mut self, _option: &'a OptionArgument) {}
+    fn visit_plot(&mut self, plot: &'a Plot) {
+        if let Some(expr) = &plot.expression {
+            self.visit_expr(expr);
+        }
+        for option in &plot.options {
+            self.visit_option(option);
+        }
+    }
     fn visit_in_range(&mut self, range: &'a InRange) {
         self.visit_expr(&range.first);
         if let Some(last) = &range.last {
@@ -65,6 +73,9 @@ pub fn walk_stmt<'a, V: Visitor<'a> + ?Sized>(visitor: &mut V, stmt: &'a Stmt) {
             }
             if let Some(range) = &node.in_range {
                 visitor.visit_in_range(range);
+            }
+            for plot in &node.plots {
+                visitor.visit_plot(plot);
             }
             for option in &node.options {
                 visitor.visit_option(option);

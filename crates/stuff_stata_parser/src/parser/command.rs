@@ -2,7 +2,7 @@ use super::{Parser, span};
 use crate::ParseErrorType;
 use ruff_text_size::{Ranged, TextRange};
 use stuff_stata_ast::{
-    InRange, OptionArgument, Prefix, Stmt, StmtCommand, Weight,
+    InRange, OptionArgument, Plot, Prefix, Stmt, StmtCommand, Weight,
     token::{Token, TokenKind as K},
 };
 use stuff_stata_stdlib::builtins;
@@ -165,6 +165,7 @@ impl Parser<'_> {
             qualifier: None,
             in_range: None,
             using: None,
+            plots: Vec::new(),
             options: Vec::new(),
             opaque: Vec::new(),
         };
@@ -178,6 +179,14 @@ impl Parser<'_> {
         let name = builtins::command(spelling).unwrap_or(spelling);
         let mut args = &tokens[end..];
         command.arguments = (!args.is_empty()).then(|| span(args));
+        if matches!(name, "twoway" | "tw") {
+            if self.parse_plots(&mut command, args).is_none() {
+                command.plots.clear();
+                command.options.clear();
+                command.opaque = vec![span(tokens)];
+            }
+            return Stmt::Command(Box::new(command));
+        }
         let syntax = name == "syntax";
         if name == "scalar"
             && let Some(first) = args.first()
@@ -207,7 +216,13 @@ impl Parser<'_> {
             command.subcommand = Some(args[0].range());
             args = &args[1..];
         }
-        if !takes_raw_arguments(name)
+        if name == "matrix"
+            && command.subcommand.is_some()
+            && let [equal, rhs @ ..] = args
+            && equal.kind() == K::Equal
+        {
+            command.assignment = self.try_parse_expression(rhs);
+        } else if !takes_raw_arguments(name)
             || name == "label"
                 && command.subcommand.is_some_and(|range| {
                     builtins::subcommand(name, &self.source[range]) == Some("define")
@@ -224,6 +239,69 @@ impl Parser<'_> {
             self.error(ParseErrorType::ExpectedAssignment, command.name);
         }
         Stmt::Command(Box::new(command))
+    }
+
+    /// Keep dynamic layers, || notation and unrecognized plot grammars opaque.
+    fn parse_plots(&self, command: &mut StmtCommand, mut args: &[Token]) -> Option<()> {
+        if args.iter().any(|token| token.kind().is_macro()) {
+            return None;
+        }
+        while args.first()?.kind() == K::Lpar {
+            let (layer, rest) = args.split_at(group_end(args, 0));
+            let [_, name, inner @ .., close] = layer else {
+                return None;
+            };
+            if close.kind() != K::Rpar {
+                return None;
+            }
+            let mut end = 0;
+            while end < inner.len() && inner[end].kind() != K::Comma {
+                end = if inner[end].kind() == K::Lpar {
+                    group_end(inner, end)
+                } else {
+                    end + 1
+                };
+            }
+            let data = &inner[..end];
+            let expression = match self.text(*name) {
+                "scatter" | "line" | "connected"
+                    if data.len() >= 2 && data.iter().all(|t| t.kind() == K::Name) =>
+                {
+                    None
+                }
+                "function"
+                    if data.len() >= 3
+                        && self.text(data[0]) == "y"
+                        && data[1].kind() == K::Equal =>
+                {
+                    Some(self.try_parse_expression(&data[2..])?)
+                }
+                _ => return None,
+            };
+            if let Some(options) = inner.get(end + 1..) {
+                self.parse_options(command, options, false);
+            }
+            command.plots.push(Plot {
+                range: span(layer),
+                name: name.range(),
+                expression,
+                options: std::mem::take(&mut command.options),
+            });
+            args = rest;
+            if args.is_empty() {
+                break;
+            }
+        }
+        if command.plots.is_empty() {
+            return None;
+        }
+        if let Some((comma, options)) = args.split_first() {
+            if comma.kind() != K::Comma {
+                return None;
+            }
+            self.parse_options(command, options, false);
+        }
+        command.opaque.is_empty().then_some(())
     }
 
     fn parse_arguments(&mut self, command: &mut StmtCommand, name: &str, args: &[Token]) {

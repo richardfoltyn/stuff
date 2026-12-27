@@ -61,6 +61,7 @@ impl<'a> Visitor<'a> for Spans {
 struct Structure<'a> {
     tokens: Vec<(TokenKind, Cow<'a, str>)>,
     protected: Vec<&'a str>,
+    macro_edges: Vec<(bool, bool)>,
 }
 
 // Independently pin every spelling change seen in the ten-file corpus.
@@ -92,13 +93,21 @@ fn expanded(text: &str) -> &str {
     }
 }
 
-fn structure(source: &str) -> Structure<'_> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    Fix,
+    Format,
+}
+
+fn structure(source: &str, pass: Pass) -> Structure<'_> {
     let parsed = parse_module(source).unwrap();
     let mut spans = Spans::default();
     spans.visit_body(parsed.suite());
     let mut tokens = Vec::new();
     let mut newline_mode = true;
-    for token in parsed.tokens() {
+    let mut statement = false;
+    let mut macro_edges = Vec::new();
+    for (i, token) in parsed.tokens().iter().enumerate() {
         let start = token.start().to_usize();
         if token.kind() == TokenKind::Whitespace
             && (start == 0 || source[..start].ends_with(['\r', '\n', '\u{feff}']))
@@ -106,6 +115,33 @@ fn structure(source: &str) -> Structure<'_> {
             continue;
         }
         let mut text = &source[token.range()];
+        if pass == Pass::Format {
+            match token.kind() {
+                TokenKind::Whitespace | TokenKind::NonLogicalNewline => continue,
+                TokenKind::Continuation if text.trim_end() == "///" => continue,
+                TokenKind::Newline => {
+                    if !statement {
+                        continue;
+                    }
+                    statement = false;
+                }
+                TokenKind::Comment => text = text[2..].trim_matches([' ', '\t']),
+                TokenKind::Semicolon => statement = false,
+                kind if !kind.is_trivia() => statement = true,
+                _ => {}
+            }
+            if token.kind().is_macro() {
+                let adjacent = |pos: usize| {
+                    parsed
+                        .tokens()
+                        .get(pos)
+                        .is_some_and(|t| !t.kind().is_trivia() && !t.kind().is_boundary())
+                };
+                macro_edges.push((i > 0 && adjacent(i - 1), adjacent(i + 1)));
+            }
+            tokens.push((token.kind(), Cow::Borrowed(text)));
+            continue;
+        }
         if token.kind() == TokenKind::Directive {
             newline_mode = text.ends_with("cr");
         }
@@ -130,6 +166,7 @@ fn structure(source: &str) -> Structure<'_> {
     }
     Structure {
         tokens,
+        macro_edges,
         protected: spans
             .protected
             .iter()
@@ -184,22 +221,29 @@ fn combined_workflow() {
     }
     assert_eq!(diagnostics.len(), 1157);
     test.run(&["check", "--fix"], b"", 0);
+    let mut fixed_copies = Vec::new();
     for (path, source) in &originals {
         let fixed = fs::read_to_string(path).unwrap();
         assert!(
-            structure(source) == structure(&fixed),
+            structure(source, Pass::Fix) == structure(&fixed, Pass::Fix),
             "unexpected lint edit in {}",
             path.display()
         );
+        fixed_copies.push(fixed);
     }
     test.run(&["format", "--exit-non-zero-on-format"], b"", 1);
-    for (path, source) in &originals {
+    for ((path, _), source) in originals.iter().zip(&fixed_copies) {
         let formatted = fs::read_to_string(path).unwrap();
+        assert!(
+            source != &formatted,
+            "expected layout changes in {}",
+            path.display()
+        );
         if path.ends_with("apc_ie.ado") {
             assert_eq!(formatted.lines().nth(1), Some("*! v1.2 24July2006 SSW"));
         }
         assert!(
-            structure(source) == structure(&formatted),
+            structure(source, Pass::Format) == structure(&formatted, Pass::Format),
             "unexpected formatting edit in {}",
             path.display()
         );

@@ -1,65 +1,57 @@
 use super::FormatStmt;
 use crate::{
-    FormatNodeRule, StataFormatContext, StataFormatter, comments::leading, verbatim::verbatim,
+    FormatNodeRule, StataFormatContext, StataFormatter,
+    builders::{Separator, piece},
+    comments::{Position, leading},
 };
 use ruff_formatter::{FormatRefWithRule, prelude::*};
-use ruff_text_size::{Ranged, TextLen, TextRange, TextSize};
-use stuff_stata_ast::Suite;
+use ruff_text_size::{Ranged, TextRange};
+use stuff_stata_ast::{Stmt, Suite};
+use stuff_stata_stdlib::builtins;
 
 pub(crate) struct FormatSuite(pub(crate) TextRange);
 
 impl FormatRule<Suite, StataFormatContext<'_>> for FormatSuite {
     fn fmt(&self, statements: &Suite, f: &mut StataFormatter) -> FormatResult<()> {
-        let mut cursor = self.0.start();
-        for stmt in statements {
-            let start = comments(TextRange::new(cursor, stmt.start()), f)?;
-            leading(start, stmt.start(), f)?;
+        let top = f.context().indent_level == 0;
+        let source = f.context().source();
+        for (i, stmt) in statements.iter().enumerate() {
+            let blank = top
+                && i > 0
+                && matches!(statements[i - 1], Stmt::Program(_))
+                && (matches!(stmt, Stmt::Program(_))
+                    || matches!(stmt, Stmt::Command(c) if builtins::command(&source[c.name]) == Some("program")
+                        && c.subcommand.is_some_and(|s| &source[s] == "drop")
+                        && matches!(statements.get(i+1), Some(Stmt::Program(_)))));
+            leading(stmt.start(), blank, Position::Next, f)?;
             FormatStmt.fmt_fields(stmt, f)?;
-            cursor = stmt.end();
         }
-        let start = comments(TextRange::new(cursor, self.0.end()), f)?;
-        verbatim(TextRange::new(start, self.0.end()), f);
-        Ok(())
+        leading(
+            self.0.end(),
+            false,
+            if top {
+                Position::EndOfFile
+            } else {
+                Position::Closing
+            },
+            f,
+        )
     }
 }
 
-fn comments(gap: TextRange, f: &mut StataFormatter) -> FormatResult<TextSize> {
-    let mut cursor = gap.start();
-    for &range in f.context().comments.in_gap(gap) {
-        // Stata's `which` only reports *! metadata starting in column one.
-        // Preserve the gap so that we neither hide nor promote these comments.
-        if f.context().source()[range].starts_with("*!") {
-            verbatim(TextRange::new(cursor, range.end()), f);
-        } else {
-            leading(cursor, range.start(), f)?;
-            verbatim(range, f);
-        }
-        cursor = range.end();
-    }
-    Ok(cursor)
-}
-
-pub(super) fn block(
-    header: TextRange,
-    body: &Suite,
-    end: TextRange,
-    f: &mut StataFormatter,
-) -> FormatResult<()> {
-    verbatim(header, f);
-    // Keep the closing line break outside the indent so the closing token
-    // receives the enclosing suite's indentation.
-    let gap = &f.context().source()[TextRange::new(header.end(), end.start())];
-    let trimmed = gap.trim_end_matches([' ', '\t']);
-    let split = if trimmed.ends_with(['\n', '\r']) {
-        header.end() + trimmed[..trimmed.len() - 1].text_len()
-    } else {
-        end.start()
-    };
-    let nested = FormatRefWithRule::new(body, FormatSuite(TextRange::new(header.end(), split)));
+pub(super) fn block(body: &Suite, end: TextRange, f: &mut StataFormatter) -> FormatResult<()> {
+    let range = TextRange::new(f.context().cursor, end.start());
+    let nested = FormatRefWithRule::new(body, FormatSuite(range));
     f.context_mut().indent_level += 1;
     indent(&nested).fmt(f)?;
     f.context_mut().indent_level -= 1;
-    leading(split, end.start(), f)?;
-    verbatim(end, f);
-    Ok(())
+    // A hard break on a fresh line resets Ruff's pending indentation for
+    // the closing keyword, without emitting another newline.
+    let tail = f.context().source()[range].trim_end_matches([' ', '\t']);
+    if !f.context().comments.suppressed(end.start())
+        && (tail.ends_with('\n') || f.context().newline == "\r" && tail.ends_with('\r'))
+    {
+        hard_line_break().fmt(f)?;
+    }
+    piece(end, Separator::Keep, f)
 }

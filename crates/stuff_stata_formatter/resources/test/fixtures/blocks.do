@@ -5,7 +5,7 @@ foreach item in $ITEMS {
     // Loop body
     frame sample {
         forvalues i = 1/$LIMIT {
-            display "`item'`i'" // Value
+            display "`item'`i'"  // Value
         }
     }
     if `flag' {

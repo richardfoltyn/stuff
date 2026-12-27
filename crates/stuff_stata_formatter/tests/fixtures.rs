@@ -1,7 +1,7 @@
 use ruff_formatter::FormatOptions;
 use stuff_stata_formatter::{
     StataFormatOptions, format_module_source,
-    options::{IndentStyle, IndentWidth},
+    options::{IndentStyle, IndentWidth, LineWidth},
 };
 
 fn assert_format(source: &str, expected: &str, options: &StataFormatOptions) {
@@ -71,14 +71,18 @@ end
     local p = `name'_`suffix'
     if x display "}"
 end"#;
-    assert_format(source, expected, &StataFormatOptions::default());
+    assert_format(
+        source,
+        &format!("{expected}\n"),
+        &StataFormatOptions::default(),
+    );
 }
 
 #[test]
 fn empty_suites_and_delimiters() {
     let source = "#delimit ;\nif 1 {; display 1;\n  display 2; };\n#delimit cr\nif 1 {\n // x\n }";
     let expected =
-        "#delimit ;\nif 1 {; display 1;\n    display 2; };\n#delimit cr\nif 1 {\n    // x\n}";
+        "#delimit ;\nif 1 {; display 1;\n    display 2; };\n#delimit cr\nif 1 {\n    // x\n}\n";
     assert_format(source, expected, &StataFormatOptions::default());
 }
 
@@ -97,7 +101,168 @@ fn options_and_physical_lines() {
     ] {
         let source = "\u{feff}  if 1 {\r\n\r\n\tdisplay 1\r  /* x\r\n   a */\n  }";
         let expected =
-            format!("\u{feff}if 1 {{\r\n\r\n{indent}display 1\r{indent}/* x\r\n   a */\n}}");
+            format!("\u{feff}if 1 {{\r\n\r\n{indent}display 1\r{indent}/* x\r\n   a */\n}}\r\n");
         assert_format(source, &expected, &options);
+    }
+}
+
+macro_rules! fixture {
+    ($name:ident, $path:literal) => {
+        #[test]
+        fn $name() {
+            let input = include_str!(concat!("../resources/test/fixtures/stuff/", $path, ".do"));
+            let expected = std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+                    "tests/snapshots/format@{}.do.snap",
+                    $path.replace('/', "__")
+                )),
+            )
+            .unwrap();
+            assert_ne!(input, expected);
+            assert_format(input, &expected, &StataFormatOptions::default());
+        }
+    };
+}
+
+fixture!(operators, "expression/operators");
+fixture!(arguments, "statement/arguments");
+fixture!(syntax, "statement/syntax");
+fixture!(plots, "statement/plots");
+fixture!(continuations, "statement/continuations");
+fixture!(comments, "comments");
+fixture!(macros, "statement/macros");
+fixture!(newlines, "newlines");
+fixture!(suppression, "fmt_on_off/statements");
+fixture!(protected, "statement/protected");
+
+#[test]
+fn target_width() {
+    for width in [87, 88, 89] {
+        let start = format!(
+            "regress outcome {},",
+            "x".repeat(width - "regress outcome , level(95)".len())
+        );
+        let input = format!("{start} level(95)\n");
+        assert_eq!(input.trim_end().len(), width);
+        let expected = if width > 88 {
+            format!("{start} ///\n    level(95)\n")
+        } else {
+            input.clone()
+        };
+        assert_format(&input, &expected, &StataFormatOptions::default());
+    }
+    let narrow = StataFormatOptions::default().with_line_width(LineWidth::try_from(26).unwrap());
+    assert_format(
+        "regress price weight, robust",
+        "regress price weight, ///\n    robust\n",
+        &narrow,
+    );
+    assert_format(
+        "if 1 {\r\nregress price weight, robust\r\n}\r\n",
+        "if 1 {\r\n\tregress price weight, ///\r\n\t\trobust\r\n}\r\n",
+        &narrow.clone().with_indent_style(IndentStyle::Tab),
+    );
+    assert_format(
+        "if 1 {\ngen y=long_variable_name+second\n}\n",
+        "if 1 {\n  gen y = long_variable_name ///\n    + second\n}\n",
+        &narrow
+            .clone()
+            .with_indent_width(IndentWidth::try_from(2).unwrap()),
+    );
+    assert_format(
+        "generate x = inlist(a, 100, 200)\n",
+        "generate x = inlist(a, ///\n    100, ///\n    200)\n",
+        &narrow,
+    );
+    let literal = "generate text = \"an unbreakable value with spaces\"\n";
+    assert_format(literal, literal, &narrow);
+}
+
+#[test]
+fn endings_and_suppressed_bytes() {
+    let options = StataFormatOptions::default();
+    for (input, expected) in [
+        ("", ""),
+        (" \n\t\n", ""),
+        ("\u{feff}", "\u{feff}"),
+        ("\n\nassert 1  \n\t \n", "assert 1\n"),
+        ("//hi   \r\n\r\n\r\nassert 1\t", "// hi\r\n\r\nassert 1\r\n"),
+        (
+            "\u{feff}  assert 1\r\nassert 2\nassert 3",
+            "\u{feff}assert 1\r\nassert 2\nassert 3\r\n",
+        ),
+        ("// fmt: off\ngen x=  2  ", "// fmt: off\ngen x=  2  "),
+        (
+            "#d ;\n  gen x=1; gen y=2; // fmt: skip\n#d cr",
+            "#d ;\ngen x = 1; gen y=2; // fmt: skip\n#d cr\n",
+        ),
+        (
+            "// fmt: off\n#d ;\n// fmt: on\ngen x=2;\n#d cr\n",
+            "// fmt: off\n#d ;\n// fmt: on\ngen x = 2;\n#d cr\n",
+        ),
+        ("gen x=1 //noqa: ABR001\n", "gen x=1  //noqa: ABR001\n"),
+    ] {
+        assert_format(input, expected, &options);
+    }
+}
+
+#[test]
+fn command_text_and_local_calls() {
+    let options = StataFormatOptions::default();
+    for input in [
+        "regress y   x [pw = z],   level(95)\nassert e(cmdline) != \"\"\n",
+        "program define p\n    display r(cmd/* join */line)\nend\nsum x   y, meanonly\np\n",
+        "program define reg\n    display \"`0'\"\nend\nreg y   x [pw = z],   level(95)\n",
+        "program define `name'\n    display \"`0'\"\nend\nreg y   x [pw = z],   level(95)\n",
+        "local msg   a    b\nlocal expr = foo (  1 )\n",
+    ] {
+        assert_format(input, input, &options);
+    }
+}
+
+#[test]
+fn comment_joins_and_terminators() {
+    let options = StataFormatOptions::default();
+    for (input, expected) in [
+        ("#d ;\ngen x=`y'   ;\n#d cr", "#d ;\ngen x=`y';\n#d cr\n"),
+        (
+            "#d ;\ngen y=1; *! note;\n#d cr",
+            "#d ;\ngen y=1; *! note;\n#d cr\n",
+        ),
+        (
+            "gen t=1 /*hello*/// inline",
+            "gen t = 1 /*hello*/// inline\n",
+        ),
+        ("if 1 {\rgen y=1+2\r}", "if 1 {\r    gen y = 1 + 2\r}\r"),
+        (
+            "program   define p  ,rclass\nend",
+            "program define p, rclass\nend\n",
+        ),
+    ] {
+        assert_format(input, expected, &options);
+    }
+    let narrow = options.with_line_width(LineWidth::try_from(20).unwrap());
+    assert_format(
+        "#d ;\ngen y=1; gen x=2;\n#d cr",
+        "#d ;\ngen y = 1; gen x = 2;\n#d cr\n",
+        &narrow,
+    );
+    assert_format(
+        "if 1 {\rgen y=1+2\r}",
+        "if 1 {\r    gen y = 1 + 2\r}\r",
+        &narrow,
+    );
+}
+
+#[test]
+fn new_breaks_use_the_first_surviving_line_ending() {
+    assert_format(
+        "if 1 {\r gen x=1+2 ///\n+ 3\r}\r",
+        "if 1 {\r    gen x = 1 + 2 + 3\r}\r",
+        &StataFormatOptions::default(),
+    );
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(12).unwrap());
+    for source in ["\r\nassert 1\ngen x=1+2", "assert ///\r\n 1\ngen x=1+2"] {
+        assert_format(source, "assert 1\ngen x = 1 ///\n    + 2\n", &options);
     }
 }

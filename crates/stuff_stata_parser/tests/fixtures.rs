@@ -182,6 +182,39 @@ fn valid_syntax() {
 }
 
 #[test]
+fn plots_and_matrix_expressions() {
+    let source = include_str!("../resources/valid/plots.do");
+    let parsed = parse_module(source).unwrap();
+    validate(source, &parsed);
+    let [
+        Stmt::Command(plot),
+        Stmt::Command(raw),
+        Stmt::Command(matrix),
+        Stmt::Command(literal),
+    ] = parsed.suite().as_slice()
+    else {
+        panic!()
+    };
+    let [scatter, function] = plot.plots.as_slice() else {
+        panic!()
+    };
+    assert_eq!(&source[scatter.range], "(scatter y x, msize(small))");
+    assert_eq!(&source[scatter.options[0].range], "msize(small)");
+    assert_eq!(&source[function.name], "function");
+    assert_eq!(
+        &source[function.expression.as_ref().unwrap().range()],
+        "x+1"
+    );
+    assert_eq!(&source[plot.options[0].range], "legend(off)");
+    assert_eq!(raw.opaque, [raw.range]);
+    assert_eq!(
+        &source[matrix.assignment.as_ref().unwrap().range()],
+        "B[1,2]+I(2)"
+    );
+    assert!(literal.assignment.is_none());
+}
+
+#[test]
 fn invalid_syntax() {
     let source = include_str!("../resources/invalid/recovery.do");
     let parsed = parse_unchecked(source, ParseOptions::default());

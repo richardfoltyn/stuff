@@ -1,8 +1,12 @@
+mod builders;
 mod comments;
 pub mod context;
+mod expression;
 mod module;
 pub mod options;
+mod other;
 mod statement;
+mod validate;
 mod verbatim;
 
 pub use context::StataFormatContext;
@@ -14,7 +18,7 @@ use ruff_formatter::{
     formatter::Formatter,
 };
 use ruff_text_size::{Ranged, TextRange};
-use stuff_stata_ast::{ModModule, token::TokenKind};
+use stuff_stata_ast::ModModule;
 use stuff_stata_index::Indexer;
 use stuff_stata_parser::{ParseError, Parsed, parse_module};
 
@@ -69,23 +73,11 @@ pub fn format_module_source(
     let output = printed.as_code();
     if source != output {
         let reparsed = parse_module(output).map_err(|_| FormatModuleError::InvalidOutput)?;
-        if !significant_tokens(&parsed, source).eq(significant_tokens(&reparsed, output)) {
+        if !validate::equivalent(&parsed, source, &reparsed, output) {
             return Err(FormatModuleError::InvalidOutput);
         }
     }
     Ok(printed)
-}
-
-// Include comments, protected bytes, macros and physical and logical boundaries.
-fn significant_tokens<'a>(
-    parsed: &'a Parsed<ModModule>,
-    source: &'a str,
-) -> impl Iterator<Item = (TokenKind, &'a str)> {
-    parsed
-        .tokens()
-        .iter()
-        .filter(|t| t.kind() != TokenKind::Whitespace)
-        .map(|t| (t.kind(), &source[t.range()]))
 }
 
 /// Lower a checked parse and its trivia into a printer document.
@@ -99,7 +91,7 @@ pub fn format_module_ast<'a>(
     options: StataFormatOptions,
 ) -> FormatResult<Formatted<StataFormatContext<'a>>> {
     format!(
-        StataFormatContext::new(options, source, trivia),
+        StataFormatContext::new(options, source, trivia, parsed),
         [FormatRefWithRule::new(parsed.syntax(), FormatModModule)]
     )
 }

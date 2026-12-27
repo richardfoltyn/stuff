@@ -181,18 +181,22 @@ impl ExpressionParser<'_> {
 }
 
 impl Parser<'_> {
-    pub(super) fn parse_expression(&mut self, tokens: &[Token]) -> Option<Expr> {
-        if tokens.is_empty() {
-            return None;
-        }
+    /// Only accept a fully modeled expression in an otherwise raw argument.
+    pub(super) fn try_parse_expression(&self, tokens: &[Token]) -> Option<Expr> {
         let mut parser = ExpressionParser {
             source: self.source,
             tokens,
             position: 0,
         };
-        if let Some(expr) = parser.parse_binary_expression_or_higher(1, 0)
-            && parser.position == tokens.len()
-        {
+        let expr = parser.parse_binary_expression_or_higher(1, 0)?;
+        (parser.position == tokens.len()).then_some(expr)
+    }
+
+    pub(super) fn parse_expression(&mut self, tokens: &[Token]) -> Option<Expr> {
+        if tokens.is_empty() {
+            return None;
+        }
+        if let Some(expr) = self.try_parse_expression(tokens) {
             return Some(expr);
         }
         if let Some(last) = tokens.last()

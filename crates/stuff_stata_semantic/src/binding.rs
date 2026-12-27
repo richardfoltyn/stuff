@@ -2,6 +2,7 @@ use ruff_text_size::Ranged;
 use stuff_stata_ast::{Stmt, StmtProgram, token::Tokens};
 use stuff_stata_stdlib::builtins;
 
+#[derive(Debug)]
 pub(super) struct OptionBinding {
     name: String,
     minimum: usize,

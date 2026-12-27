@@ -123,3 +123,44 @@ fn hierarchical_and_fixed_settings() {
         2,
     );
 }
+
+#[test]
+fn line_length_and_combined_workflow() {
+    let test = CliTest::new();
+    test.write("stuff.toml", "line-length=30\nindent-width=2\n");
+    let source = b"regress price weight, vce(robust)\r\n";
+    assert_eq!(
+        test.run(&["format", "--stdin-filename", "sample.do"], source, 0)
+            .stdout,
+        b"regress price weight, ///\r\n  vce(robust)\r\n"
+    );
+    assert_eq!(
+        test.run(
+            &[
+                "format",
+                "--line-length",
+                "60",
+                "--stdin-filename",
+                "sample.do"
+            ],
+            source,
+            0
+        )
+        .stdout,
+        source
+    );
+    test.write(
+        "test.do",
+        "reg price weight [pw = w] ,nocons\nreg price weight, nocons // noqa\n",
+    );
+    test.run(&["check", "--fix"], b"", 0);
+    test.run(&["format"], b"", 0);
+    let path = test.0.join("test.do");
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(written.contains("[pweight=w]"));
+    assert!(written.contains("noconstant"));
+    assert!(written.ends_with("reg price weight, nocons  // noqa\n"));
+    test.run(&["check", "--fix", "--exit-non-zero-on-fix"], b"", 0);
+    test.run(&["format", "--exit-non-zero-on-format"], b"", 0);
+    assert_eq!(fs::read_to_string(&path).unwrap(), written);
+}

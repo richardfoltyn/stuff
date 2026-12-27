@@ -9,6 +9,8 @@ license = { workspace = true }
 stuff_stata_ast = { workspace = true }
 stuff_stata_parser = { workspace = true }
 stuff_stata_index = { workspace = true }
+stuff_stata_semantic = { workspace = true }
+stuff_stata_stdlib = { workspace = true }
 ruff_formatter = { workspace = true }
 ruff_text_size = { workspace = true }
 
