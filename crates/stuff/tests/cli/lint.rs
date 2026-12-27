@@ -8,7 +8,13 @@ fn check_explicit_files() -> anyhow::Result<()> {
     let path = dir.join("sample.do");
     let check = || {
         command()
-            .args(["check", "--quiet", "--output-format", "concise"])
+            .args([
+                "check",
+                "--no-cache",
+                "--quiet",
+                "--output-format",
+                "concise",
+            ])
             .arg(&path)
             .output()
     };
@@ -25,7 +31,7 @@ fn check_explicit_files() -> anyhow::Result<()> {
     assert_eq!(
         String::from_utf8(output.stdout)?,
         format!(
-            "{}:1:6: invalid-syntax Unterminated string\n",
+            "{}:1:6: invalid-syntax: Unterminated string\n",
             path.display()
         )
     );
@@ -35,7 +41,7 @@ fn check_explicit_files() -> anyhow::Result<()> {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         String::from_utf8(output.stdout)?,
-        format!("{}:2:1: invalid-syntax Invalid UTF-8\n", path.display())
+        format!("{}:2:1: invalid-syntax: Invalid UTF-8\n", path.display())
     );
     assert_eq!(fs::read(&path)?, b"di 1\r\n\xff");
     fs::remove_dir_all(dir)?;
@@ -638,4 +644,337 @@ fn command_text_applicability() {
             .stdout,
         b"quietly regress y x [pweight=w], noconstant level(90)\ndisplay e(cmdline)\n"
     );
+}
+
+#[test]
+fn automatic_suppressions() {
+    let test = CliTest::new();
+    let input = concat!(
+        "* note\r\n",
+        "qui sum x, d  // original\r\n",
+        "reg y x [pw=w] // noqa: ABR001 -- see https://example.com\r\n",
+        "reg y /// keep\r\n    x, nocons\r\n",
+        "di 1 // fmt: skip\r\n",
+        "#d ;\r\ngen x=1; reg y x, nocons;\r\n",
+        "reg y x\r\n, l(90);\r\n#d cr\r\n",
+        "display \"// noqa: ABR001\"\r\n",
+        "mata:\r\nsum x\r\nend\r\n",
+        "sum x"
+    );
+    test.write("file.do", input);
+    let args = ["check", "--add-noqa=legacy"];
+    let result = test.run(&args, b"", 0);
+    assert_eq!(result.stdout, b"");
+    let log = String::from_utf8(result.stderr).unwrap();
+    assert!(log.contains("Added 8 noqa directives."), "{log}");
+    for row in [4, 6] {
+        assert!(log.contains(&format!("file.do:{row}")));
+    }
+    let path = test.0.join("file.do");
+    let changed = fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        changed,
+        concat!(
+            "* note  // noqa: C001 -- legacy\r\n",
+            "qui sum x, d  // noqa: ABR001, ABR002 -- legacy  // original\r\n",
+            "reg y x [pw=w] // noqa: ABR001, ABR003 -- see https://example.com\r\n",
+            "reg y /// keep\r\n    x, nocons  // noqa: ABR002 -- legacy\r\n",
+            "di 1 // fmt: skip\r\n",
+            "#d ;\r\ngen x=1; reg y x, nocons;  // noqa: ABR001, ABR002 -- legacy\r\n",
+            "reg y x  // noqa: ABR001 -- legacy\r\n, l(90);  // noqa: ABR002 -- legacy\r\n#d cr\r\n",
+            "display \"// noqa: ABR001\"\r\n",
+            "mata:\r\nsum x\r\nend\r\n",
+            "sum x  // noqa: ABR001 -- legacy"
+        )
+    );
+    test.run(&args, b"", 0);
+    assert_eq!(fs::read_to_string(&path).unwrap(), changed);
+    for (extra, count) in [("", 2), ("--ignore-noqa", 15)] {
+        let mut flags = vec!["check", "--output-format=json"];
+        if !extra.is_empty() {
+            flags.push(extra);
+        }
+        let output = test.run(&flags, b"", 1);
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(rows.len(), count);
+    }
+}
+
+#[test]
+fn suppression_guard_and_selection() {
+    let test = CliTest::new();
+    test.write("file.do", "reg y x [aw=w], nocons\n");
+    test.run(&["check", "--add-noqa=bad\nreason"], b"", 2);
+    test.run(&["check", "--add-noqa", "--select=ABR003"], b"", 0);
+    assert_eq!(
+        fs::read(test.0.join("file.do")).unwrap(),
+        b"reg y x [aw=w], nocons  // noqa: ABR003\n"
+    );
+    test.run(&["check", "--select=ABR003"], b"", 0);
+    test.run(&["check", "--ignore-noqa"], b"", 1);
+    for text in [
+        "reg y x\nif 1 {\n",
+        "reg y /* note\n*/ x\n",
+        "#d ;\nsum y; *! metadata;\n#d cr\n",
+    ] {
+        test.write("file.do", text);
+        test.run(
+            &["check", "--add-noqa"],
+            b"",
+            if text.contains('{') { 2 } else { 0 },
+        );
+        assert_eq!(fs::read_to_string(test.0.join("file.do")).unwrap(), text);
+    }
+}
+
+#[test]
+fn statistics_and_output_file() {
+    let test = CliTest::new();
+    let source = b"* test\nqui sum x, d\n";
+    test.write("data.do", source);
+    let stats = test.run(&["check", "-q", "--statistics"], b"", 1);
+    assert_eq!(stats.stdout,b"2\tABR001\t[*] abbreviated-command\n1\tABR002\t[*] abbreviated-option\n1\tC001  \t[*] star-comment\n");
+    let stats = test.run(
+        &[
+            "check",
+            "--statistics",
+            "--output-format=json",
+            "--unfixable=C",
+            "-",
+        ],
+        source,
+        1,
+    );
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(&stats.stdout).unwrap();
+    assert_eq!(
+        rows[0],
+        serde_json::json!({"code":"ABR001","name":"abbreviated-command","count":2,"fixable":true,"fixable_count":2})
+    );
+    assert_eq!(rows[2]["fixable"], false);
+    test.run(
+        &["check", "--statistics", "--output-format=json-lines"],
+        source,
+        2,
+    );
+    let file = test.0.join("build/report");
+    let output = test.run(&["check", "--color=always", "-o", "build/report"], b"", 1);
+    assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    assert_eq!(
+        fs::read(&file).unwrap(),
+        test.run(&["check", "--color=never"], b"", 1).stdout
+    );
+    let diff = test.run(&["check", "--diff", "-o", "build/report"], b"", 1);
+    assert!(diff.stdout.starts_with(b"--- data.do"));
+    assert_eq!(fs::read(&file).unwrap(), b"Would fix 4 errors.\n");
+    test.run(
+        &["check", "--show-files", "--output-file=build/report"],
+        b"",
+        0,
+    );
+    assert!(fs::read(&file).unwrap().ends_with(b"data.do\n"));
+    let fixed = test.run(&["check", "--fix", "-o", "build/report", "-"], source, 0);
+    assert_eq!(fixed.stdout, b"// test\nquietly summarize x, detail\n");
+    assert!(!fixed.stderr.is_empty() && fs::read(&file).unwrap().is_empty());
+    assert_eq!(fs::read(test.0.join("data.do")).unwrap(), source);
+}
+
+#[test]
+fn verbosity_color_and_output_environment() {
+    let test = CliTest::new();
+    let source = b"sum x\n";
+    let silent = test.run(&["check", "-s", "-"], source, 1);
+    assert!(silent.stdout.is_empty() && silent.stderr.is_empty());
+    assert_eq!(
+        test.run(&["check", "--silent", "--fix", "-"], source, 0)
+            .stdout,
+        b"summarize x\n"
+    );
+    let verbose = test.run(
+        &["check", "-v", "--isolated", "--color=always", "-"],
+        source,
+        1,
+    );
+    assert!(
+        verbose.stdout.contains(&27)
+            && String::from_utf8(verbose.stderr)
+                .unwrap()
+                .contains("Isolated")
+    );
+    test.write("data.do", source);
+    let result = command()
+        .current_dir(&test.0)
+        .env("STUFF_OUTPUT_FILE", "lint.log")
+        .env("STUFF_OUTPUT_FORMAT", "json-lines")
+        .env("FORCE_COLOR", "1")
+        .arg("check")
+        .output()
+        .unwrap();
+    assert_eq!(result.stdout, b"");
+    let row: serde_json::Value =
+        serde_json::from_slice(&fs::read(test.0.join("lint.log")).unwrap()).unwrap();
+    assert_eq!(row["code"], "ABR001");
+}
+
+#[test]
+fn layer_priority_and_boolean_overrides() {
+    let test = CliTest::new();
+    test.write(
+        "stuff.toml",
+        "fix=true\nshow-fixes=true\n[lint]\nselect=[]\nignore=['ABR003']\n",
+    );
+    test.write(
+        "sub/stuff.toml",
+        "extend='../stuff.toml'\n[lint]\nselect=['ALL']\n",
+    );
+    let source = b"reg y x [pw=w], nocons\n";
+    let report = test.run(
+        &[
+            "check",
+            "--stdin-filename=sub/data.do",
+            "--no-fix",
+            "--config",
+            "output-format='concise'",
+            "--config",
+            "output-format='json'",
+        ],
+        source,
+        1,
+    );
+    let report = String::from_utf8(report.stdout).unwrap();
+    assert!(
+        report.contains("ABR001") && !report.contains("ABR003") && !report.contains("filename")
+    );
+    let fixed = test.run(
+        &[
+            "check",
+            "--stdin-filename=sub/data.do",
+            "--select=ALL",
+            "--fix",
+            "--no-show-fixes",
+            "--no-fix-only",
+            "--no-unsafe-fixes",
+        ],
+        source,
+        0,
+    );
+    assert_eq!(fixed.stdout, b"regress y x [pweight=w], noconstant\n");
+    assert!(!String::from_utf8(fixed.stderr).unwrap().contains("Fixed"));
+}
+
+#[test]
+fn report_destination_cannot_overwrite_input() {
+    let test = CliTest::new();
+    let source = b"sum x\n";
+    test.write("sample.do", source);
+    test.run(&["check", "-o", "./sample.do", "sample.do"], b"", 2);
+    test.run(&["check", "--diff", "-o", "sample.do"], b"", 2);
+    test.run(&["check", "--fix", "-o", "sample.do/report"], b"", 2);
+    assert_eq!(fs::read(test.0.join("sample.do")).unwrap(), source);
+    let result = test.run(&["check", "--color=always", "--diff", "sample.do"], b"", 1);
+    assert!(result.stdout.contains(&27));
+}
+
+#[test]
+fn mixed_fix_statistics_and_hints() {
+    let test = CliTest::new();
+    let input = b"sum x\ndisplay r(cmdline)\nsum y\n";
+    let args = ["check", "--statistics", "-"];
+    let result = test.run(&args, input, 1);
+    let summary = String::from_utf8(result.stdout).unwrap();
+    assert!(summary.starts_with("2\tABR001\t[-] abbreviated-command"));
+    assert!(summary.contains("1 unsafe fix available"));
+    let disabled = test.run(
+        &["check", "--no-unsafe-fixes", "--statistics", "-"],
+        input,
+        1,
+    );
+    assert!(
+        !String::from_utf8(disabled.stdout)
+            .unwrap()
+            .contains("unsafe")
+    );
+    let fixed = test.run(&["check", "--fix", "--show-fixes", "-"], input, 1);
+    assert!(
+        String::from_utf8(fixed.stderr)
+            .unwrap()
+            .contains("1 × ABR001")
+    );
+}
+
+#[test]
+fn exclusions_and_negated_patterns() {
+    let test = CliTest::new();
+    test.write("a.do", "sum x\n");
+    test.write("b.ado", "sum x\n");
+    test.write(".ignore", "a.do\n");
+    test.write("stuff.toml", "force-exclude=true\nexclude=['b.ado']\n");
+    test.run(&["check", "--no-force-exclude", "b.ado"], b"", 1);
+    test.run(
+        &["check", "--no-force-exclude", "--force-exclude", "b.ado"],
+        b"",
+        0,
+    );
+    test.run(
+        &["check", "--no-respect-gitignore", "--respect-gitignore"],
+        b"",
+        0,
+    );
+    test.run(&["check", "--no-respect-gitignore"], b"", 1);
+    test.run(
+        &[
+            "check",
+            "--no-respect-gitignore",
+            "--per-file-ignores=!*.ado:ABR",
+        ],
+        b"",
+        0,
+    );
+    test.run(
+        &[
+            "check",
+            "--no-respect-gitignore",
+            "--per-file-ignores=!*.do:ABR",
+        ],
+        b"",
+        1,
+    );
+    test.run(
+        &[
+            "check",
+            "--no-respect-gitignore",
+            "--per-file-ignores=*.ado:C",
+            "--extend-per-file-ignores=*.do:ABR001",
+        ],
+        b"",
+        0,
+    );
+}
+
+#[test]
+fn suppression_explanations_never_select_additional_rules() {
+    let test = CliTest::new();
+    for comment in [
+        "//note ABR001",
+        "// ABR001",
+        "// noqa: ABR002\t-- ABR001",
+        "//noqa: ABR002\t//note ABR001",
+        "// noqa: ABR002 -- see https://example.org",
+    ] {
+        test.write("file.do", format!("reg y x [pw=w]   {comment}\n"));
+        let add = ["check", "--select=ABR003", "--add-noqa"];
+        test.run(&add, b"", 0);
+        let path = test.0.join("file.do");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("ABR003"));
+        let note = comment
+            .split_once("ABR002")
+            .map_or(comment, |(_, note)| note);
+        assert!(saved.trim_end().ends_with(note));
+        let report = test.run(&["check", "--output-format=json"], b"", 1);
+        let findings: Vec<serde_json::Value> = serde_json::from_slice(&report.stdout).unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0]["code"], "ABR001");
+        test.run(&add, b"", 0);
+        assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    }
 }

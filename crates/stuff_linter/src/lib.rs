@@ -3,6 +3,7 @@ pub mod codes;
 mod fix;
 pub mod fs;
 pub mod linter;
+pub mod logging;
 pub mod message;
 mod noqa;
 pub mod registry;

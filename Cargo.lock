@@ -789,6 +789,7 @@ dependencies = [
  "anyhow",
  "clap",
  "rayon",
+ "ruff_cache",
  "ruff_command_line",
  "ruff_diagnostics",
  "ruff_source_file",
@@ -803,6 +804,7 @@ dependencies = [
  "stuff_stata_parser",
  "stuff_workspace",
  "toml",
+ "walkdir",
  "wild",
 ]
 
@@ -814,6 +816,7 @@ dependencies = [
  "clap",
  "globset",
  "ruff_diagnostics",
+ "ruff_source_file",
  "ruff_text_size",
  "serde",
  "stuff_stata_ast",

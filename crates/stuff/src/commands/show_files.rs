@@ -10,6 +10,7 @@ pub(crate) fn show_files(
     writer: &mut impl Write,
 ) -> Result<()> {
     let (paths, _) = project_files_in_path(files, root, config)?;
+    config.report_discovery(paths.len());
     for file in paths {
         writeln!(writer, "{}", file.path().display())?;
     }

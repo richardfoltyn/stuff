@@ -15,7 +15,7 @@ impl ViolationMetadata for StarComment {
 
 impl AlwaysFixableViolation for StarComment {
     fn message(&self) -> String {
-        "Use `//` instead of a leading `*` comment".to_owned()
+        Self::rule().summary().to_owned()
     }
 
     fn fix_title(&self) -> String {

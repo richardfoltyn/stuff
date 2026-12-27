@@ -12,16 +12,18 @@ stuff_workspace = { workspace = true }
 similar = { workspace = true }
 rayon = { workspace = true }
 
+ruff_cache = { workspace = true }
 ruff_command_line = { workspace = true }
 ruff_diagnostics = { workspace = true }
 ruff_source_file = { workspace = true }
 ruff_text_size = { workspace = true }
 
 anyhow = { workspace = true }
-clap = { workspace = true, features = ["wrap_help"] }
+clap = { workspace = true, features = ["env", "wrap_help"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
+walkdir = { workspace = true }
 wild = { workspace = true }
 
 [dev-dependencies]

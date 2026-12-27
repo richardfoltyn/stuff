@@ -7,6 +7,7 @@ use stuff_stata_formatter::StataFormatOptions;
 
 #[derive(Debug)]
 pub struct Settings {
+    pub cache_dir: PathBuf,
     pub fix: bool,
     pub fix_only: bool,
     pub unsafe_fixes: UnsafeFixes,
@@ -51,6 +52,7 @@ impl std::fmt::Display for Settings {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
+        writeln!(f, "cache_dir = {}", self.cache_dir.display())?;
         writeln!(f, "project_root = {}", resolver.project_root.display())?;
         writeln!(f, "exclude = [{}]", patterns(&resolver.exclude))?;
         writeln!(f, "force_exclude = {}", resolver.force_exclude)?;

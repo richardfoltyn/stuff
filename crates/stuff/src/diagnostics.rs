@@ -1,3 +1,4 @@
+use crate::cache::{Cache, FileCacheKey};
 use crate::fs::{diff, write_if_unchanged};
 use anyhow::{Context, Result};
 use ruff_text_size::{TextRange, TextSize};
@@ -26,6 +27,7 @@ pub(crate) struct Diagnostics {
 
 pub(crate) fn lint_path(
     file: &ResolvedFile,
+    cache: Option<&Cache>,
     settings: &LinterSettings,
     noqa: Noqa,
     mode: FixMode,
@@ -33,7 +35,27 @@ pub(crate) fn lint_path(
 ) -> Result<Diagnostics> {
     let bytes = std::fs::read(file.target())
         .with_context(|| format!("Failed to read {}", file.path().display()))?;
-    lint_source(
+    let cached = cache.filter(|_| noqa == Noqa::Enabled).and_then(|cache| {
+        let key = FileCacheKey::new(
+            file,
+            &bytes,
+            ("check", mode),
+            (settings.rules_for_path(file.path()), unsafe_fixes),
+        )?;
+        Some((cache, key))
+    });
+    if let Some((cache, key)) = cached
+        && cache.get(key)
+    {
+        return Ok(Diagnostics {
+            path: file.path().to_owned(),
+            source: String::new(),
+            inner: Vec::new(),
+            fixed: FixTable::new(),
+            diff: None,
+        });
+    }
+    let diagnostics = lint_source(
         Some(file.path()),
         bytes,
         settings,
@@ -41,7 +63,14 @@ pub(crate) fn lint_path(
         mode,
         unsafe_fixes,
         Some(file.target()),
-    )
+    )?;
+    if let Some((cache, key)) = cached
+        && diagnostics.inner.is_empty()
+        && diagnostics.fixed.is_empty()
+    {
+        cache.update(key);
+    }
+    Ok(diagnostics)
 }
 
 pub(crate) fn lint_stdin(

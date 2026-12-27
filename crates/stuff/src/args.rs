@@ -11,18 +11,96 @@ use stuff_workspace::{
 use clap::Parser;
 use clap::builder::Styles;
 use clap::builder::styling::{AnsiColor, Effects};
+use ruff_command_line::TerminalColor;
+use stuff_linter::logging::LogLevel;
 
 #[derive(Debug, Default, Clone, clap::Args)]
 pub struct GlobalConfigArgs {
     /// Path to a configuration file or a TOML key-value override.
     #[arg(long, global = true, value_name = "CONFIG_OPTION")]
-    config: Vec<String>,
+    config: Vec<SingleConfigArgument>,
     /// Ignore all configuration files.
     #[arg(long, global = true)]
     isolated: bool,
-    /// Omit summaries.
-    #[arg(short, long, global = true)]
-    pub(crate) quiet: bool,
+    /// Control when colored output is used.
+    #[arg(long, global = true, value_name = "WHEN")]
+    color: Option<TerminalColor>,
+    #[command(flatten)]
+    log_level_args: LogLevelArgs,
+}
+
+#[derive(Debug, Default, Clone, clap::Args)]
+struct LogLevelArgs {
+    /// Enable verbose logging.
+    #[arg(
+        short,
+        long,
+        global = true,
+        group = "verbosity",
+        help_heading = "Log levels"
+    )]
+    verbose: bool,
+    /// Print diagnostics without summaries.
+    #[arg(
+        short,
+        long,
+        global = true,
+        group = "verbosity",
+        help_heading = "Log levels"
+    )]
+    quiet: bool,
+    /// Disable logging and diagnostics without changing the exit status.
+    #[arg(
+        short,
+        long,
+        global = true,
+        group = "verbosity",
+        help_heading = "Log levels"
+    )]
+    silent: bool,
+}
+
+impl GlobalConfigArgs {
+    pub(crate) fn log_level(&self) -> LogLevel {
+        let args = &self.log_level_args;
+        if args.silent {
+            LogLevel::Silent
+        } else if args.quiet {
+            LogLevel::Quiet
+        } else if args.verbose {
+            LogLevel::Verbose
+        } else {
+            LogLevel::Default
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+enum SingleConfigArgument {
+    FilePath(PathBuf),
+    SettingsOverride(Box<Configuration>),
+}
+
+impl std::str::FromStr for SingleConfigArgument {
+    type Err = anyhow::Error;
+    fn from_str(arg: &str) -> Result<Self> {
+        let path = PathBuf::from(arg);
+        if path.is_file() {
+            return Ok(Self::FilePath(path));
+        }
+        ensure!(
+            arg.contains('='),
+            "Expected an existing configuration file or a TOML key-value pair"
+        );
+        let options: Options = toml::from_str(arg)?;
+        ensure!(
+            options.extend.is_none(),
+            "Cannot override extend on the command line"
+        );
+        Ok(Self::SettingsOverride(Box::new(
+            Configuration::from_options(options, &std::env::current_dir()?)?,
+        )))
+    }
 }
 
 const STYLES: Styles = Styles::styled()
@@ -50,6 +128,31 @@ pub struct Args {
 pub enum Command {
     /// Run the Stuff linter on the given files or directories.
     Check(Box<CheckCommand>),
+    /// Explain a rule or all rules.
+    #[command(group=clap::ArgGroup::new("selector").required(true))]
+    Rule {
+        #[arg(group = "selector", value_name = "CODE")]
+        rule: Option<String>,
+        /// Explain all rules.
+        #[arg(long, group = "selector")]
+        all: bool,
+        #[arg(long, value_enum, default_value = "text")]
+        output_format: HelpFormat,
+    },
+    /// List or describe available settings.
+    Config {
+        #[arg(value_name = "KEY")]
+        option: Option<String>,
+        #[arg(long, value_enum, default_value = "text")]
+        output_format: HelpFormat,
+    },
+    /// List Stata rule families.
+    Linter {
+        #[arg(long, value_enum, default_value = "text")]
+        output_format: HelpFormat,
+    },
+    /// Clear Stuff caches in the current directory and its subdirectories.
+    Clean,
     /// Run the Stuff formatter on the given files or directories.
     ///
     /// Stuff formats expressions before Stata expands macros. If macros supply
@@ -66,18 +169,29 @@ pub enum Command {
 #[derive(Debug, Clone, clap::Args)]
 #[expect(clippy::struct_excessive_bools)]
 struct FileSelection {
+    /// Disable the file cache.
+    #[arg(
+        short = 'n',
+        long,
+        env = "STUFF_NO_CACHE",
+        help_heading = "Miscellaneous"
+    )]
+    no_cache: bool,
+    /// Directory for cached results.
+    #[arg(long, env = "STUFF_CACHE_DIR", help_heading = "Miscellaneous")]
+    cache_dir: Option<PathBuf>,
     /// File patterns to exclude.
     #[arg(long, value_delimiter = ',')]
     exclude: Option<Vec<String>>,
     /// Additional file patterns to exclude.
     #[arg(long, value_delimiter = ',')]
     extend_exclude: Vec<String>,
-    /// Apply exclusions to explicitly supplied files.
+    /// Apply exclusions to explicit files. Use --no-force-exclude to disable.
     #[arg(long, overrides_with = "no_force_exclude")]
     force_exclude: bool,
     #[arg(long, overrides_with = "force_exclude", hide = true)]
     no_force_exclude: bool,
-    /// Respect ignore files during discovery (enabled by default).
+    /// Respect ignore files during discovery. Use --no-respect-gitignore to disable.
     #[arg(long, overrides_with = "no_respect_gitignore")]
     respect_gitignore: bool,
     #[arg(long, overrides_with = "respect_gitignore", hide = true)]
@@ -91,28 +205,28 @@ pub struct CheckCommand {
     cli: CheckArguments,
     #[command(flatten)]
     files: FileSelection,
-    /// Apply fixes to resolve lint violations.
+    /// Apply safe fixes. Use --no-fix to disable.
     #[arg(long, overrides_with = "no_fix")]
     fix: bool,
     #[arg(long, overrides_with = "fix", hide = true)]
     no_fix: bool,
-    /// Apply fixes without reporting remaining violations.
+    /// Apply fixes without reporting remaining violations. Use --no-fix-only to disable.
     #[arg(long, overrides_with = "no_fix_only")]
     fix_only: bool,
     #[arg(long, overrides_with = "fix_only", hide = true)]
     no_fix_only: bool,
-    /// Include fixes that may not retain the original intent.
+    /// Include potentially unsafe fixes. Use --no-unsafe-fixes to disable.
     #[arg(long, overrides_with = "no_unsafe_fixes")]
     unsafe_fixes: bool,
     #[arg(long, overrides_with = "unsafe_fixes", hide = true)]
     no_unsafe_fixes: bool,
-    /// Enumerate fixed violations.
+    /// Enumerate fixed violations. Use --no-show-fixes to disable.
     #[arg(long, overrides_with = "no_show_fixes")]
     show_fixes: bool,
     #[arg(long, overrides_with = "show_fixes", hide = true)]
     no_show_fixes: bool,
     /// Output serialization format for violations.
-    #[arg(long, value_enum)]
+    #[arg(long, value_enum, env = "STUFF_OUTPUT_FORMAT")]
     output_format: Option<OutputFormat>,
     /// Select rules by code, prefix or ALL.
     #[arg(long, value_delimiter = ',', help_heading = "Rule selection")]
@@ -160,11 +274,21 @@ pub(crate) struct CheckArguments {
     /// Exit with status 1 when fixes were applied.
     #[arg(long)]
     pub(crate) exit_non_zero_on_fix: bool,
+    /// Write lint output to this file.
+    #[arg(short, long, env = "STUFF_OUTPUT_FILE")]
+    pub(crate) output_file: Option<PathBuf>,
+    /// Show counts and fix availability for each reported rule.
+    #[arg(long, conflicts_with = "diff")]
+    pub(crate) statistics: bool,
+    /// Add noqa directives to safe physical lines. Skip continuations and protected text.
+    #[arg(long, value_name="REASON", num_args=0..=1, require_equals=true, default_missing_value="",
+        conflicts_with_all=["show_files","show_settings","ignore_noqa","statistics","stdin_filename","fix","diff"])]
+    pub(crate) add_noqa: Option<String>,
     /// List matching files without checking them.
-    #[arg(long, conflicts_with_all=["show_settings","fix","diff","fix_only"])]
+    #[arg(long, conflicts_with_all=["show_settings","ignore_noqa","statistics","stdin_filename"])]
     pub(crate) show_files: bool,
     /// Show the settings for the first matching file.
-    #[arg(long,conflicts_with_all=["fix","diff","fix_only"])]
+    #[arg(long,conflicts_with_all=["ignore_noqa","statistics","stdin_filename"])]
     pub(crate) show_settings: bool,
 }
 
@@ -174,6 +298,9 @@ pub struct FormatCommand {
     cli: FormatArguments,
     #[command(flatten)]
     files: FileSelection,
+    /// Output format for diagnostics with --check.
+    #[arg(long, value_enum, env = "STUFF_OUTPUT_FORMAT")]
+    output_format: Option<OutputFormat>,
     /// Set the preferred line width [default: 88].
     #[arg(long)]
     line_length: Option<NonZeroU16>,
@@ -206,11 +333,21 @@ pub enum HelpFormat {
 pub(crate) struct ConfigArguments {
     pub(crate) isolated: bool,
     pub(crate) config_file: Option<PathBuf>,
-    pub(crate) quiet: bool,
+    pub(crate) log_level: LogLevel,
+    pub(crate) color: bool,
+    pub(crate) no_cache: bool,
     overrides: Configuration,
 }
 
 impl ConfigArguments {
+    pub(crate) fn report_discovery(&self, count: usize) {
+        if count == 0 && self.log_level >= LogLevel::Default {
+            eprintln!("warning: No Stata files found under the given path(s)");
+        } else if self.log_level == LogLevel::Verbose {
+            eprintln!("DEBUG Discovered {count} Stata files");
+        }
+    }
+
     fn from_cli_arguments(
         global: GlobalConfigArgs,
         files: FileSelection,
@@ -219,27 +356,26 @@ impl ConfigArguments {
         let cwd = std::env::current_dir()?;
         let mut config_file = None;
         let mut overrides = Configuration::default();
+        let log_level = global.log_level();
         for arg in global.config {
-            let path = PathBuf::from(&arg);
-            if path.is_file() || !arg.contains('=') {
-                ensure!(
-                    !global.isolated,
-                    "Cannot use a configuration file with --isolated"
-                );
-                ensure!(
-                    config_file.is_none(),
-                    "Cannot specify more than one configuration file"
-                );
-                config_file = Some(path);
-            } else {
-                let options: Options = toml::from_str(&arg).context("Invalid --config override")?;
-                ensure!(
-                    options.extend.is_none(),
-                    "Cannot override extend on the command line"
-                );
-                overrides = overrides.combine(Configuration::from_options(options, &cwd)?);
+            match arg {
+                SingleConfigArgument::FilePath(path) => {
+                    ensure!(
+                        !global.isolated,
+                        "Cannot use a configuration file with --isolated"
+                    );
+                    ensure!(
+                        config_file.is_none(),
+                        "Cannot specify more than one configuration file"
+                    );
+                    config_file = Some(path);
+                }
+                SingleConfigArgument::SettingsOverride(config) => {
+                    overrides = overrides.combine(*config);
+                }
             }
         }
+        flags.cache_dir = files.cache_dir;
         flags.exclude = files.exclude;
         flags.extend_exclude = files.extend_exclude;
         flags.force_exclude = resolve_bool_arg(files.force_exclude, files.no_force_exclude);
@@ -248,8 +384,10 @@ impl ConfigArguments {
         let overrides = Configuration::from_options(flags, &cwd)?.combine(overrides);
         Ok(Self {
             isolated: global.isolated,
+            no_cache: files.no_cache,
             config_file,
-            quiet: global.quiet,
+            log_level,
+            color: TerminalColor::resolve(global.color).should_colorize(&std::io::stdout()),
             overrides,
         })
     }
@@ -314,6 +452,7 @@ impl FormatCommand {
         global: GlobalConfigArgs,
     ) -> Result<(FormatArguments, ConfigArguments)> {
         let flags = Options {
+            output_format: self.output_format,
             line_length: self.line_length.map(Into::into),
             ..Options::default()
         };

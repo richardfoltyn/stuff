@@ -31,6 +31,7 @@ pub struct RuleSelection {
 #[derive(Clone, Debug, Default)]
 pub struct Configuration {
     pub extend: Option<PathBuf>,
+    cache_dir: Option<PathBuf>,
     exclude: Option<Vec<FilePattern>>,
     extend_exclude: Vec<FilePattern>,
     force_exclude: Option<bool>,
@@ -93,6 +94,9 @@ impl Configuration {
         };
         Ok(Self {
             extend: options.extend,
+            cache_dir: options
+                .cache_dir
+                .map(|dir| stuff_linter::fs::normalize_path(&project_root.join(dir))),
             exclude: options.exclude.map(patterns).transpose()?,
             extend_exclude: patterns(options.extend_exclude)?,
             force_exclude: options.force_exclude,
@@ -125,6 +129,7 @@ impl Configuration {
         base.rule_selections.extend(self.rule_selections);
         Self {
             extend: self.extend,
+            cache_dir: self.cache_dir.or(base.cache_dir),
             exclude: self.exclude.or(base.exclude),
             force_exclude: self.force_exclude.or(base.force_exclude),
             respect_gitignore: self.respect_gitignore.or(base.respect_gitignore),
@@ -179,6 +184,9 @@ impl Configuration {
             options = options.with_indent_style(style);
         }
         Ok(Settings {
+            cache_dir: self
+                .cache_dir
+                .unwrap_or_else(|| project_root.join(".stuff_cache")),
             fix: self.fix.unwrap_or_default(),
             fix_only: self.fix_only.unwrap_or_default(),
             unsafe_fixes: match self.unsafe_fixes {
@@ -262,7 +270,11 @@ fn selected<'a>(
             enabled = include > exclude;
         }
         if select.as_ref().is_some_and(Vec::is_empty) && extend.is_empty() {
-            carry = exclude;
+            carry = ignore
+                .iter()
+                .filter(best)
+                .map(RuleSelector::specificity)
+                .max();
         }
     }
     enabled

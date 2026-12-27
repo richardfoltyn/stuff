@@ -1,6 +1,6 @@
 use crate::registry::{Rule, RuleSet};
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Hash)]
 pub struct RuleTable {
     enabled: RuleSet,
     should_fix: RuleSet,

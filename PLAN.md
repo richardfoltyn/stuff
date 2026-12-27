@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 4B.1 is complete. Phase 4C is next.** Start with the [phase 4 handoff](#phase-4-handoff), [shared interfaces](#phase-3-interfaces), [formatter defaults](#canonical-formatting) and [open decisions](#decisions-for-the-next-design-discussion).
+**Phase 4C is complete. Phase 5 is next.** Start with the [phase 5 handoff](#phase-5-handoff), [CLI matrix](#phase-4c-cli-parity), [shared interfaces](#phase-3-interfaces) and [release criteria](#release-criteria).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -45,8 +45,8 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 4A. Linter (complete) | Implemented `C001`, `ABR001` and `ABR002` and integrated `ABR003` with the shared vocabulary. | Verified independent selection, suppression, safe and unsafe fixes, convergence and all ten SSC files. See [coverage](#phase-4a-vocabulary) and [verification](#phase-4a-verification). |
 | 4A.1. Linter review corrections (complete) | Protected names split by block comments and calls that can resolve to macro-generated programs. Honored star-comment suppressions with explanations. | Verified [default fixes and suppression boundaries](#phase-4a1-review-corrections) with Stata 18 and 19 and the SSC workflow. |
 | 4B. Formatter (complete) | Implemented the [agreed defaults](#canonical-formatting) with the shared parser and Ruff printer. | Verified [golden outputs, source preservation, idempotence and compatibility with safe fixes](#phase-4b-verification). |
-| 4B.1. Formatter review corrections | Preserve suppression scope in semicolon mode, indent annotated continuations and document the macro assumption. | Check lint results before and after formatting, exact skipped bytes, macro-generated strings in Stata 18 and 19 and second-pass stability. |
-| 4C. CLI and integration | Complete the agreed Ruff interface, configuration, output and cache behavior. | Record the CLI parity matrix, compare cold and warm runs and verify the combined workflow. |
+| 4B.1. Formatter review corrections (complete) | Preserve suppression scope in semicolon mode, indent annotated continuations and document the macro assumption. | Check lint results before and after formatting, exact skipped bytes, macro-generated strings in Stata 18 and 19 and second-pass stability. |
+| 4C. CLI and integration (complete) | Implemented the [agreed Ruff interface](#phase-4c-cli-parity), configuration, output, suppressions and cache. | Verified [CLI parity, cache behavior and the combined workflow](#phase-4c-verification). |
 | 5. Integration and release review | Run the final review on the phase 4C commit. | Check the release criteria below against the final tree. |
 
 ### Sequential work in phase 4
@@ -57,13 +57,45 @@ Work through 4A, 4A.1, 4B, 4B.1 and 4C in order on `main`, with one implementati
 
 Read the implementation contract, the current handoff and the row for the assigned phase first. Load the relevant sections and upstream files on demand. The integration owner replaces the handoff at each checkpoint. Aim for 200 words covering the phase, branch or revision, completed behavior, checks and outcomes, outstanding failures or decisions, material API deviations and the next task with its files. Keep raw logs, source dumps and conversation history out of the handoff. Follow the user's global instructions to delegate builds and end-of-task test runs to subagents. Return concise failures and relevant paths to the owner.
 
-### Phase 4 handoff
+### Phase 5 handoff
 
-Start phase 4C on `main` from the 4B.1 commit (parent `382c09d`) in a fresh context. Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. The [formatter defaults](#canonical-formatting) are settled. Keep marker conversion and abbreviation expansion in the four existing lint rules. See the [formatter review corrections](#phase-4b1-review-corrections), [Ruff comparison](#phase-4b-comparison-with-ruff-0177) and [linter limits](#phase-4a-vocabulary).
+Start phase 5 on `main` at the commit with subject prefix `Phase 4C:` (parent `7e099d2`). Review that tree against the [release criteria](#release-criteria). Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. Work from the [CLI matrix](#phase-4c-cli-parity), [verification](#phase-4c-verification) and [Ruff comparison](#phase-4c-comparison-with-ruff-0177). The four rules, [vocabulary](#phase-4a-vocabulary), [macro assumption](#canonical-formatting) and formatter defaults are unchanged.
 
-1. Compare installed Ruff 0.17.7 `help`, `check --help` and `format --help` with `crates/stuff/src/{args,lib,resolve}.rs`. Build the [parity matrix](#command-contract). Resolve release scope and record deferrals before implementing flags.
-2. Finish `stuff_workspace/src/{options,configuration,settings,resolver}.rs` and `stuff/src/{commands,printer,diagnostics}.rs`. Cover configuration precedence, output, selectors, suppressions, statistics and documentation commands. Test both files and stdin under `stuff/tests/cli/`.
-3. Inspect upstream `ruff/src/cache.rs`. Implement cache controls and invalidation. Verify cached and uncached results, cold and warm timings, changed settings and intervening edits. Rerun the ten-file combined workflow, update this handoff, commit 4C and stop before phase 5.
+1. Audit dispatch, output streams and cache invalidation in `crates/stuff/src/{args,lib,cache,diagnostics,printer}.rs` and `commands/`. Recheck layered settings and symlink restrictions in `stuff_workspace/src/{configuration,resolver,settings}.rs`.
+2. Review physical-line suppressions in `stuff_linter/src/{noqa,linter}.rs` and their interaction with formatting, including semicolon lines, existing explanations and protected text. Recheck failed writes and malformed input through the release binary.
+3. Reproduce the offline export, size, dependency and timing checks and the [combined workflow](crates/stuff/tests/cli/ssc.rs). Delegate builds, Clippy and final tests. Record review findings and remaining limitations before the phase 5 commit.
+
+### Phase 4C verification
+
+Rustfmt and its check, strict all-target workspace Clippy, the locked offline release build and all **110 tests** passed with none ignored. The stripped Linux x86-64 binary measured **4,409,184 bytes**, up 335,888 from 4B.1. The normal and build dependency tree still has 96 distinct external packages. The CLI uses the existing `ruff_cache` and `walkdir` packages directly and enables clap’s environment support. The linter now uses `ruff_source_file` directly for physical lines. A fresh export without Git metadata or references passed the same offline suite with Stata and Python unavailable. Its stripped release binary was byte-identical.
+
+Compared the release binary with installed Ruff 0.17.7 in **143 paired invocations**. Exit status, stdout and stderr routing, file changes and the tested summary patterns agreed. Compared transformed bytes with language-specific expectations. The help inventories contain the same eight global flags, 36 of 41 check flags and 19 of 23 format flags. The [matrix](#phase-4c-cli-parity) accounts for every omission.
+
+Another 50 invocations of a temporary installation with only Stuff on `PATH` covered invalid configuration, output destinations, read-only sources, bad UTF-8, malformed syntax, exclusions, response files, stdin, docs and cache controls. Invalid transformations left source bytes intact. Tests covered intervening writes, same-size edits with the old timestamp, permission changes, per-file settings, corrupt caches, deterministic parallel output and symlinks.
+
+All ten SSC SHA-256 digests matched (456,139 bytes). On temporary copies the release CLI reported **1,157 safe fixes** (ABR001 857, ABR002 2, ABR003 36 and C001 262). It applied all fixes and formatted **ten files**. Both second diffs were empty with and without caching. Two further writes left identical bytes. Six CRLF and four LF files retained their endings. The structural snapshots and shared preservation assertions passed. Cached and uncached reports, statistics and diffs agreed.
+
+A separate suppression pass on pristine copies added 1,073 directives, reported 28 skipped lines and made no changes on repetition. `--ignore-noqa` recovered all 1,157 findings. Another 120 cases covered CRLF, LF, CR, both delimiter modes and explanations containing codes. Stata SE 18 and 19 ran a targeted do-file before and after eight directives in both delimiter modes. Each run passed assertions for the median (3), weighted mean (11/3), semicolon-delimited mean (6) and regression coefficient (2). Stored regression command text also matched.
+
+**Release wall time in milliseconds.** Each cell shows the first process launch / median of the next 15. Use the [phase 3 procedure](#phase-3-baseline), interleaving the 16 command, corpus and cache combinations in shuffled order (seed 4) on separate temporary copies. Run each command with `--isolated .` and redirect both streams to `/dev/null`. Start enabled runs with empty Stuff caches. Restore pristine inputs before writes outside the timed interval. The converged tree is the result of safe fixes followed by formatting.
+
+| Command | Pristine, `-n` | Pristine, cache | Converged, `-n` | Converged, cache |
+| --- | ---: | ---: | ---: | ---: |
+| `stuff check` | 29.821 / 28.935 | 32.512 / 31.037 | 22.752 / 23.069 | 22.727 / 8.696 |
+| `stuff check --fix` | 50.114 / 47.625 | 47.847 / 47.438 | 24.836 / 23.153 | 27.583 / 8.948 |
+| `stuff format --check` | 105.168 / 101.882 | 103.150 / 103.923 | 35.582 / 35.868 | 33.509 / 8.735 |
+| `stuff format` | 57.887 / 57.069 | 59.510 / 58.513 | 34.969 / 37.180 | 37.855 / 8.498 |
+
+On pristine inputs report and format-check returned 1 and both write commands returned 0. Findings and pending edits require processing on every run. On converged inputs all commands returned 0 and verbose runs confirmed ten hits each. The pristine uncached `format --check` median rose from 59.931 ms in 4B to 101.882 ms. It now constructs and renders full change diagnostics. Machine load varied between phases, so use the interleaved results for cache comparisons.
+
+### Phase 4C comparison with Ruff 0.17.7
+
+- `ruff/src/{args,lib,resolve}.rs` map to the same paths in `stuff`. Keep `GlobalConfigArgs`, `partition`, `resolve`, `run` and `run_command`. Share file flags and cache controls between commands. Decode inline overrides as typed configuration during argument parsing. Dedicated flags take priority over inline overrides, then explicit or discovered TOML. As in Ruff, the first repeated scalar override wins. The current directory anchors explicitly supplied paths. Discovered paths use their defining configuration directory. The hidden filename wins ties.
+- `ruff_workspace/src/{options,configuration,settings,resolver}.rs` retain the existing Stuff boundaries. `Options::metadata` comes from the same declarations as deserialization. `commands/{config,linter,rule}.rs` expose text and JSON for the supported settings and the two families from `stuff_linter/src/registry.rs`. Rule JSON omits upstream source, category and release history. Stata rules have no documentation URLs.
+- `ruff/src/{printer,diagnostics,commands/format}.rs` map to a shared local emitter and the same CLI paths. Use `ruff_command_line::TerminalColor` and Unicode locations. For `format --check`, trim common Unicode prefixes and suffixes to produce one safe replacement edit per changed file. Text layout, excerpts, colors and debug logs are simpler than Ruff’s `ruff_db` rendering. Statistics use text or JSON. As in Ruff, JSON Lines statistics with findings return 2. File diffs stay on stdout with `-o`. Stdin writes keep transformed source on stdout and lint summaries on stderr.
+- `ruff/src/commands/add_noqa.rs` and `ruff_linter/src/{linter,noqa}.rs` map to the same modules. `add_suppressions_to_path` returns the transformed buffer, count and skipped rows. The CLI owns writes. Combine codes per physical line, keep explanations, use ` -- ` before a new reason and preserve existing comments. A code applies to every matching finding on that line, even across semicolon boundaries. Skip continuations, spanning tokens, metadata, protected code and trailing formatter directives. Reparse and compare executable tokens, delimiters and remaining diagnostics before `write_if_unchanged`. Reject stdin and malformed input. The comparison and rename remain separate operations.
+- `ruff/src/cache.rs` maps to `stuff/src/cache.rs`. `PackageCacheMap` groups by project root. `Cache` uses versioned JSON with Ruff’s `CacheKeyHasher`, synchronized updates and sibling-file replacement. No package or notebook model is needed. Keys cover resolved rules, formatting options, mode, paths, permissions, timestamp and source bytes. Effective per-file rules include target restrictions. Reuse only clean lint results and formatted files. Stdin and suppression writes bypass the cache. Reading bytes on hits catches timestamp-preserving edits. Unreadable or corrupt caches fall back to processing. Concurrent writers can lose hits. `clean` removes real `.stuff_cache` directories below the working directory without following symlinks. As in Ruff, custom names require separate cleanup.
+- CLI regressions live under `crates/stuff/tests/cli/`, including `cache.rs` for subprocess checks across invocations. Adaptations retain [Ruff’s MIT notice](LICENSE-RUFF).
 
 ### Phase 4B.1 review corrections
 
@@ -216,7 +248,7 @@ Compared with Ruff 0.17.7, `main.rs` and `lib.rs` retain argument expansion, dis
 
 ## Decisions for the next design discussion
 
-- **4C release scope.** Agree on which Ruff flags and output formats must ship. Record explicit deferrals in the CLI parity matrix. Decide how to handle Stata-specific automatic suppressions in both delimiter modes.
+- **4C release scope.** See the [agreed CLI matrix](#phase-4c-cli-parity). Revisit deferrals only when a concrete use case warrants the cost.
 - **Future lint work.** The [additional candidates](#additional-candidates) remain proposals. Defer expansion beyond the [reviewed vocabulary](#phase-4a-vocabulary) to a separate decision. The formatter owns line wrapping. There is no line-length diagnostic.
 
 ## Line length
@@ -326,6 +358,22 @@ Success is 0. Invalid invocations, configuration errors and formatter parse fail
 - **Output.** Start with full, concise, JSON and JSON Lines. Preserve Ruff's field names, 1-based Unicode locations, exclusive end positions and fix applicability. Support `--output-file` for lint, color, verbosity and quiet modes. Test the positive and negative forms of boolean flags.
 - **Parity tracking.** Compare `help`, `check --help` and `format --help` against the pinned binary. Classify each option as implemented, pending or language-specific. Track range formatting, watch mode, additional output formats and cache flags explicitly. Introduce version and preview switches when there is behavior for them to control. Reject unsupported options instead of accepting inert flags.
 
+### Phase 4C CLI parity
+
+Compared the installed Ruff 0.17.7 and Stuff at `7e099d2` using `help`, `check --help` and `format --help`. The implemented set includes the negative forms of all paired switches. Unsupported options return 2.
+
+| Area | Present at 4B.1 | Phase 4C result |
+| --- | --- | --- |
+| Global | `help`, `-h`, `version`, `-V`, `-q`, `--isolated`, repeatable `--config` | Added `-v/--verbose`, `-s/--silent`, `--color`. Verified precedence. |
+| Both commands | Paths, `@` files, `-`, `--stdin-filename`, `--exclude`, `--extend-exclude`, `--force-exclude`, `--respect-gitignore`, `--diff` | Added `-n/--no-cache`, `--cache-dir` and `clean`. Skip stdin caching. |
+| Lint | `--fix`, `--unsafe-fixes`, `--fix-only`, `--show-fixes`, `-e/--exit-zero`, `--exit-non-zero-on-fix`, `--show-files`, `--show-settings` | Added `--statistics` and `-o/--output-file`. Verified conflicts and streams. |
+| Selection | `--select`, `--extend-select`, `--ignore`, `--fixable`, `--extend-fixable`, `--unfixable`, `--per-file-ignores`, `--extend-per-file-ignores` | Verified reset, specificity, inheritance and per-file matching. |
+| Suppression | Physical-line `noqa`, `--ignore-noqa` | Added guarded `--add-noqa[=REASON]` in both delimiter modes. Defer `--add-ignore` to keep one syntax. |
+| Formatting and output | `--check`, `--line-length`, `--exit-non-zero-on-format`. Lint `--output-format` supports full, concise, JSON and JSON Lines. | Added the same formats to `format --check` and support for `STUFF_OUTPUT_FORMAT`, `STUFF_OUTPUT_FILE`, `STUFF_CACHE_DIR` and `STUFF_NO_CACHE`. |
+| Documentation | Text and JSON version | Added `rule CODE`, `rule --all`, `linter` and `config [KEY]` in text and JSON. |
+| Deferred | None | Defer `-w/--watch`, `--range`, JUnit, grouped, GitHub, GitLab, Pylint, RDJSON, Azure and SARIF. No preview switch until unstable behavior exists. |
+| Outside scope | None | Omit Python `--target-version` and `--extension`, notebooks, `server` and `analyze`. |
+
 ## Cargo workspace
 
 Follow Ruff's crate boundaries and module names. Substitute `stuff` for `ruff` and `stata` for `python` in project-owned code. Add each crate when it has a consumer. The CLI owns filesystem effects. The parser, linter and formatter operate on source in memory.
@@ -342,8 +390,9 @@ Follow Ruff's crate boundaries and module names. Substitute `stuff` for `ruff` a
 | `stuff_stata_formatter` | [ruff_python_formatter][formatter] — `context.rs`, `comments/`, `statement/`, `expression/`, `verbatim.rs` and node-specific format rules. |
 | `stuff_stata_semantic` | `ruff_python_semantic` — file-wide program names, per-program option bindings and static name resolution. |
 
-Reuse four published Ruff crates at `=0.0.24`, the versions in [Ruff 0.17.7][cargo]. Commit the lockfile and upgrade them together.
+Reuse six published Ruff crates at `=0.0.24`, the versions in [Ruff 0.17.7][cargo]. Commit the lockfile and upgrade them together.
 
+- `ruff_command_line` provides response file expansion and terminal color selection. `ruff_cache` provides typed cache keys and hashing. Keep the directory name and persisted results local to Stuff.
 - `ruff_text_size` and `ruff_source_file` provide byte ranges and line indexing.
 - `ruff_diagnostics` provides `Edit`, `Fix` and applicability. Define the small diagnostic record and output adapters locally. Ruff's full diagnostic type lives in `ruff_db`.
 - `ruff_formatter` provides `FormatRule`, the document representation and printer. Its derive macros pull in `ruff_python_trivia` at build time. Check the dependency tree and release binary size in the first prototype. [Formatter manifest][engine] · [Macro manifest][macros]

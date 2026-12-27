@@ -5,7 +5,7 @@ pub enum Noqa {
     Disabled,
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum FixMode {
     Generate,
     Apply,

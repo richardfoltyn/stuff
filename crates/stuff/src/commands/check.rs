@@ -1,5 +1,6 @@
 use crate::{
     args::ConfigArguments,
+    cache::PackageCacheMap,
     diagnostics::{Diagnostics, lint_path},
 };
 use anyhow::Result;
@@ -16,13 +17,16 @@ pub(crate) fn check(
     mode: FixMode,
 ) -> Result<Vec<Diagnostics>> {
     let (mut files, resolver) = project_files_in_path(paths, root, config)?;
+    config.report_discovery(files.len());
     files.retain(|file| !file.excluded_for(&resolver, |settings| &settings.linter.exclude));
+    let caches = PackageCacheMap::init(&files, &resolver, config);
     let unsafe_fixes = root.project.settings.unsafe_fixes;
     let results: Vec<_> = files
         .par_iter()
         .map(|file| {
             lint_path(
                 file,
+                caches.get(resolver.resolve(file.path())),
                 &file.linter_settings(&resolver),
                 noqa,
                 mode,
@@ -30,5 +34,6 @@ pub(crate) fn check(
             )
         })
         .collect();
+    caches.persist();
     results.into_iter().collect()
 }

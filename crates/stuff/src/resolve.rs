@@ -30,5 +30,14 @@ pub(crate) fn resolve(
     } else {
         Project::resolve(Configuration::default(), &cwd, args)?
     };
+    if args.log_level == stuff_linter::logging::LogLevel::Verbose {
+        if let Some(path) = project.config_path() {
+            eprintln!("DEBUG Using configuration file {}", path.display());
+        } else if args.isolated {
+            eprintln!("DEBUG Isolated mode, ignoring configuration files");
+        } else {
+            eprintln!("DEBUG Using default configuration");
+        }
+    }
     Ok(RootProject { strategy, project })
 }

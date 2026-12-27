@@ -3,7 +3,7 @@ use globset::{Glob, GlobMatcher};
 use ruff_diagnostics::Applicability;
 use std::path::Path;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum UnsafeFixes {
     Enabled,
     #[default]
@@ -81,4 +81,11 @@ pub enum OutputFormat {
     Full,
     Json,
     JsonLines,
+}
+
+impl OutputFormat {
+    #[must_use]
+    pub const fn is_human_readable(self) -> bool {
+        matches!(self, Self::Full | Self::Concise)
+    }
 }

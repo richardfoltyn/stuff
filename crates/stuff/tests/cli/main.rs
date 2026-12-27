@@ -1,12 +1,25 @@
 use std::process::Command;
 
+mod cache;
 mod format;
 mod lint;
 mod ssc;
 mod version;
 
 fn command() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_stuff"))
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_stuff"));
+    for key in [
+        "STUFF_CACHE_DIR",
+        "STUFF_NO_CACHE",
+        "STUFF_OUTPUT_FORMAT",
+        "STUFF_OUTPUT_FILE",
+        "FORCE_COLOR",
+        "CLICOLOR_FORCE",
+        "NO_COLOR",
+    ] {
+        cmd.env_remove(key);
+    }
+    cmd
 }
 
 #[test]
@@ -66,5 +79,77 @@ impl CliTest {
 impl Drop for CliTest {
     fn drop(&mut self) {
         std::fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+#[test]
+fn rule_and_settings_metadata() {
+    let test = CliTest::new();
+    let json = |args: &[&str]| {
+        serde_json::from_slice::<serde_json::Value>(&test.run(args, b"", 0).stdout).unwrap()
+    };
+    let families = json(&["linter", "--output-format=json"]);
+    let rules = json(&["rule", "--all", "--output-format=json"]);
+    assert_eq!(rules.as_array().unwrap().len(), 4);
+    for rule in rules.as_array().unwrap() {
+        let code = rule["code"].as_str().unwrap();
+        assert_eq!(&json(&["rule", code, "--output-format=json"]), rule);
+        assert!(
+            families
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|family| family["name"] == rule["linter"]
+                    && code.starts_with(family["prefix"].as_str().unwrap()))
+        );
+        let output = test.run(&["rule", code], b"", 0);
+        assert!(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .contains(rule["name"].as_str().unwrap())
+        );
+    }
+    test.run(&["rule"], b"", 2);
+    test.run(&["rule", "--all", "C001"], b"", 2);
+    test.run(&["rule", "ABR"], b"", 2);
+    let options = json(&["config", "--output-format=json"]);
+    assert_eq!(options["line-length"]["default"], "88");
+    assert_eq!(
+        options["format.indent-style"],
+        json(&["config", "format", "--output-format=json"])["indent-style"]
+    );
+    for (name, field) in options.as_object().unwrap() {
+        assert_eq!(field, &json(&["config", name, "--output-format=json"]));
+        let example = field["example"].as_str().unwrap();
+        let value = if let Some((group, _)) = name.split_once('.') {
+            format!("{group}.{example}")
+        } else {
+            example.to_owned()
+        };
+        let result = toml::from_str::<stuff_workspace::options::Options>(&value);
+        assert!(result.is_ok(), "{name}: {result:?}");
+    }
+    test.run(&["config", "format.unknown"], b"", 2);
+    test.run(&["version", "--config", "bad=true"], b"", 2);
+}
+
+#[test]
+fn unsupported_and_conflicting_flags() {
+    let test = CliTest::new();
+    for args in [
+        &["check", "--watch"][..],
+        &["check", "--preview"],
+        &["format", "--range=1-2"],
+        &["check", "--add-ignore"],
+        &["format", "--output-format=sarif"],
+        &["check", "--statistics", "--diff"],
+        &["check", "--show-files", "--ignore-noqa"],
+        &["check", "--show-settings", "--stdin-filename=x.do"],
+        &["check", "--add-noqa", "--fix"],
+        &["check", "--add-noqa", "-"],
+        &["-q", "-s", "check"],
+        &["format", "--color=maybe"],
+    ] {
+        test.run(args, b"", 2);
     }
 }

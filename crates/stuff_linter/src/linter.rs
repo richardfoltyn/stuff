@@ -18,6 +18,9 @@ use stuff_stata_ast::Mod;
 use stuff_stata_index::Indexer;
 use stuff_stata_parser::{ParseOptions, Parsed, parse_unchecked};
 
+use ruff_source_file::LineIndex;
+use stuff_stata_ast::token::TokenKind;
+
 const MAX_ITERATIONS: usize = 100;
 pub type FixTable = BTreeMap<Rule, usize>;
 
@@ -94,6 +97,81 @@ fn lint_parsed(
         diagnostics,
         has_valid_syntax: parsed.has_valid_syntax(),
     }
+}
+
+pub struct SuppressionResult {
+    pub transformed: String,
+    pub count: usize,
+    pub skipped: Vec<usize>,
+}
+
+/// Return validated physical-line directives for the selected findings.
+/// The caller owns the intervening-edit check and file replacement.
+///
+/// # Errors
+/// Returns an error if the input is invalid, an edit changes executable
+/// tokens or the remaining diagnostics differ from the skipped lines.
+pub fn add_suppressions_to_path(
+    path: &Path,
+    source: &str,
+    settings: &LinterSettings,
+    reason: &str,
+) -> Result<SuppressionResult> {
+    ensure!(
+        !reason.contains(['\n', '\r']),
+        "Invalid multiline suppression reason"
+    );
+    let parsed = parse_unchecked(source, ParseOptions::default());
+    ensure!(
+        parsed.has_valid_syntax(),
+        "Cannot add directives to invalid syntax"
+    );
+    let findings = lint_parsed(path, settings, Noqa::Enabled, source, &parsed).diagnostics;
+    let index = LineIndex::from_source_text(source);
+    let (transformed, added, skipped) =
+        crate::noqa::add_suppression(source, parsed.tokens(), &findings, reason, &index);
+    if !added.is_empty() {
+        let after = parse_unchecked(&transformed, ParseOptions::default());
+        let next = LineIndex::from_source_text(&transformed);
+        ensure!(
+            after.has_valid_syntax()
+                && index.line_count() == next.line_count()
+                && executable(&parsed, source).eq(executable(&after, &transformed)),
+            "A suppression would change Stata syntax"
+        );
+        let remaining =
+            lint_parsed(path, settings, Noqa::Enabled, &transformed, &after).diagnostics;
+        let expected = findings
+            .iter()
+            .map(|d| (index.line_column(d.start(), source), d.rule))
+            .filter(|(at, _)| !added.contains(&at.line));
+        let actual = remaining
+            .iter()
+            .map(|d| (next.line_column(d.start(), &transformed), d.rule));
+        ensure!(
+            expected.eq(actual),
+            "A suppression would change unrelated diagnostics"
+        );
+    }
+    Ok(SuppressionResult {
+        transformed,
+        count: added.len(),
+        skipped,
+    })
+}
+
+fn executable<'a>(
+    parsed: &'a Parsed<Mod>,
+    source: &'a str,
+) -> impl Iterator<Item = (TokenKind, &'a str)> {
+    parsed
+        .tokens()
+        .iter()
+        .filter_map(|token| match token.kind() {
+            TokenKind::Whitespace | TokenKind::Comment => None,
+            TokenKind::StarComment => Some((TokenKind::StarComment, "*")),
+            kind => Some((kind, &source[token.range()])),
+        })
 }
 
 /// Recheck every changed buffer before returning it to the caller.
