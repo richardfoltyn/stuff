@@ -1,0 +1,313 @@
+# Stuff
+
+Build one Rust binary for linting and formatting Stata source. Use `stuff` as the command name and the installed Ruff 0.17.7 as the compatibility baseline. Both commands consume the same lossless parse. Each can run offline against a project without Stata or Python installed.
+
+The first release targets `.do` and `.ado`. Treat inline data and embedded Mata and Python as protected source. Standalone Mata needs its own grammar. Keep the scope to the two commands and their configuration, rule documentation and cache management.
+
+## Implementation contract
+
+**Mirror Ruff down to source files and Rust APIs wherever Stata permits.** Treat [Ruff 0.17.7 at `68ee7e86`][baseline] as the implementation reference for every feature. Start each feature by reading its upstream entry point, implementation and tests. The [workspace and API mappings](#cargo-workspace) give examples. Apply the same rule to the entire supported implementation.
+
+- Preserve workspace organization, crate dependencies, module paths, file boundaries, re-exports, visibility, names, data ownership, traits, signatures, error types and call order wherever applicable. Match the location and organization of tests and fixtures too.
+- In project-owned code, map `ruff` to `stuff`, `python` to `stata`, and language-specific type names such as `PyFormatOptions` to `StataFormatOptions`. Keep language-neutral names such as `Parsed<T>`, `Rule` and `LinterSettings`. Keep upstream names for reused dependencies.
+- Adapt the smallest necessary part for Stata grammar, source types and the agreed scope. Omit Python package roots, notebooks, server and graph functionality. Prefer the upstream API for any remaining parameters. Add Stata-specific modules beside their closest counterparts. Keep empty scaffolding and speculative features out of the workspace.
+- At each phase boundary, compare the changed paths and signatures against the pinned source. Record material deviations with the upstream path or symbol, the Stuff equivalent and the technical reason. Preserve the relevant license notices when adapting upstream code. [Ruff license][ruff-license]
+
+### Local reference checkouts
+
+Use the existing clones under `~/repos/stuff/.references/` from every worktree. Treat these checkouts as read-only. This directory is Git-ignored and available only in the main working directory. Scope searches to the relevant subdirectory, for example `rg 'fn lint_fix' ~/repos/stuff/.references/ruff/crates/ruff_linter/src`. Cargo, tests and CI must work with a clean checkout of Stuff alone.
+
+| Directory | Revision | Start here |
+| --- | --- | --- |
+| `ruff` | `68ee7e86` | `crates/ruff/src/lib.rs`, then the corresponding crate and fixtures |
+| `sight` | `ba899317` | `src/lexer/`, `src/parser/`, `src/expression-parser/`, `src/command-database/` |
+| `rustata` | `fdb05e9f` | `crates/rustata-kernel/src/stata_parser/` and `src/runtime/source.rs` within the kernel crate |
+| `repkit` | `3eeeb1a8` | `src/ado/stata_linter_detect.py` |
+| `stata-linter` | `0f17f9b2` | `src/stata_linter_utils.py` and `test/test_detect.py` |
+
+## Phases and ownership
+
+**Phase 2 is active.** Phase 1 is complete and independently verified. Build the [shared Stata parser](#shared-parser) on the existing Cargo workspace, CLI and ten committed SSC fixtures. Start with the [phase 2 handoff](#phase-2-handoff).
+
+Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
+
+**Before each phase commit**, run `cargo fmt --all` and verify formatting with `cargo fmt --all --check`. Delegate `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` to a subagent. Resolve findings and rerun both checks before the final test run. Record the results in the handoff.
+
+**Every phase ends with a Git commit.** After verifying the phase against the table below, update the handoff in `PLAN.md`, stage only the phase's changes and review the staged diff. Include the handoff in the same commit. Use a descriptive subject such as `Phase 1: Set up the Cargo workspace and SSC fixtures`. Verify the commit with `git log -1 --oneline` and check `git status --short` for any missed phase files. Report the commit hash and verification results before handing off. If verification or the commit fails, resolve the failure before marking the phase complete.
+
+| Phase | Owner and scope | Evidence required to finish |
+| --- | --- | --- |
+| 1. Workspace and fixtures | Integration owner sets up the Cargo workspace, pins dependencies, imports the SSC fixtures and establishes Ruff's CLI entry points. | Build the binary, exercise help and version, verify all ten hashes offline and record the initial dependency tree and stripped size. |
+| 2. Shared Stata parser | One owner implements the AST, lexer, parser, trivia and indexes. Start with statement boundaries, then command structure and expressions. | Exercise syntax diagnostics through `stuff check` on an explicit file. Pass the parser and SSC structural assertions below, including explicit checks of opaque ranges. Review the shared API before parallel work. |
+| 3. End-to-end examples | Integration owner wires settings, discovery, stdin, diagnostic rendering, fix application and the printer through the real CLI. | Demonstrate `ABR003` and four-space block indentation on files and stdin. Exercise report, diff and write modes. A second pass produces no changes. Establish the shared interfaces and record baseline timings. |
+| 4. Rules and CLI coverage | Work concurrently on the independent areas below. | Each area passes its fixtures, reports its upstream deviations and identifies any remaining pending decisions. |
+| 5. Integration and release review | Integration owner reconciles changes and runs the combined review. | Check the release criteria below against the final tree. |
+
+### Parallel work in phase 4
+
+- **Lint owner** works in `stuff_linter` and `stuff_stata_stdlib`. Complete `C001` and the three abbreviation rules, including their settings, applicability and rule fixtures.
+- **Formatter owner** works in `stuff_stata_formatter` and its fixtures. Implement approved style decisions and preservation checks. Use the same parsed nodes as the linter.
+- **Integration owner** completes `stuff`, `stuff_workspace`, CLI parity cases, cache handling and output modes. Integrate changes to shared parser types centrally. If a consumer needs a new node or span, send a minimal failing example and the proposed API to the integration owner.
+
+Start concurrent edits from the same verified phase 3 revision in separate worktrees. Give each agent a fresh context with its phase, owned paths, relevant plan sections and matching upstream paths. Phase 2 can hand off after lexical boundaries and again after statement parsing. Phase 4 can hand off after each rule family. Split at a passing milestone whenever possible.
+
+The integration owner combines the parallel work, verifies the combined tree and creates the phase 4 completion commit with the updated handoff. Start phase 5 from that commit.
+
+### Resuming in a fresh context
+
+Read the implementation contract, the current handoff and the row for the assigned phase first. Load the relevant sections and upstream files on demand. The integration owner replaces the handoff at each checkpoint. Aim for 200 words covering the phase, branch or revision, completed behavior, checks and outcomes, outstanding failures or decisions, material API deviations and the next task with its files. Keep raw logs, source dumps and conversation history out of the handoff. Follow the user's global instructions to delegate builds and end-of-task test runs to subagents. Return concise failures and relevant paths to the owner.
+
+### Phase 2 handoff
+
+Start from the phase 1 commit on `main`. One owner implements the shared parser. Follow the [Rust API mapping](#rust-api-mapping) and use the pinned Ruff checkout in `.references/ruff/`.
+
+1. **Lexical boundaries.** Read Ruff's `crates/ruff_python_parser/src/lexer.rs` and `token_source.rs`. Create `stuff_stata_ast` and `stuff_stata_parser`. Verify exact source reconstruction and logical statement boundaries across delimiter changes, continuations, comments, quotes and macros.
+2. **Syntax and recovery.** Add structured statements, commands and expressions, shared trivia and indexes. Exercise recovery on malformed input. Verify the [structural assertions](#test-suite) for all ten SSC files and record the opaque ranges for each.
+3. **CLI and review.** Replace the `Command::Check` placeholder in `crates/stuff/src/lib.rs` with explicit-file syntax checking. Verify exit 0 for valid input and exit 1 with a located diagnostic for invalid syntax. Compare file paths and APIs with Ruff, record deviations, run the phase checks, update the handoff for phase 3 and commit.
+
+### Phase 1 baseline
+
+The phase 1 code passed the locked offline release build, Rustfmt, strict Clippy and all five tests in a fresh clone without `.references/`. All ten committed SSC files matched their hashes. Seven packages include notices, records and licenses. Git preserves six CRLF files.
+
+Linux x86-64 stripped size was 763,480 bytes. `cargo tree -e normal,build` showed 82 dependencies. Direct dependencies are anyhow, clap, serde, serde_json, wild and five Ruff crates pinned at 0.0.24. Both `ruff_formatter → ruff_macros` and `ruff_command_line → ty_static` pull in `ruff_python_trivia`. Cargo flagged unused formatter, diagnostics and source-file dependencies included for this baseline.
+
+Compared with Ruff 0.17.7, `main.rs` and `lib.rs` retain argument expansion, dispatch and exit codes. Help, text and JSON version, response files and invalid options passed. `version.rs` omits Git metadata for reproducibility. `args.rs` exposes positional files only for check and format. Both return 2 pending handlers. Global flags, watch, range, cache, additional formats and metadata commands await consumers. CLI tests use direct assertions to keep dependencies small.
+
+## Decisions for the next design discussion
+
+The parser and first CLI examples can proceed with the decisions already recorded. Resolve these before implementing the affected behavior in phase 4. Capture each formatting decision with an input and expected output in the formatter fixtures.
+
+| Decision | Open points |
+| --- | --- |
+| Continuations | Decide when to insert `///`, how to indent continuations, whether to keep the 10-character minimum continuation, and whether to switch delimiter modes for long commands, plots and `syntax` declarations. Decide whether to add an optional line-length lint check. |
+| Canonical formatting | Review the [proposed formatting defaults](#proposed-formatting-defaults). Decide whether to support formatting suppression markers. |
+| Lint scope | Keep the additional candidates below as proposals. Choose any to promote, their defaults and fix safety. Define how to identify entry scripts and legacy definitions only if their rules are selected. |
+| Abbreviation coverage | Set the first supported command and option inventory, version selection and the boundary for unsafe fixes involving observable command text. The examples below are the minimum regression cases. |
+| Release scope | Choose which remaining Ruff flags and output formats must ship in the first release. Record explicit deferrals in the parity matrix. |
+
+## Line length
+
+Default to **88 columns**, including indentation. Follow Ruff's top-level `line-length` setting and `stuff format --line-length` override. Treat the width as a wrapping target. Allow longer lines when a safe break is unavailable. Test the default at 87, 88 and 89 columns and with a custom width. [Ruff line length](https://docs.astral.sh/ruff/settings/#line-length) · [Black line length](https://black.readthedocs.io/en/stable/the_black_code_style/current_style.html#line-length)
+
+## Indentation
+
+Default to **four spaces per indentation level**. Normalize leading indentation in formatted Stata code to the configured style. Preserve existing indentation and line breaks inside `/* ... */` comments.
+
+Set `indent-style` under `[format]` to `"space"` (default) or `"tab"` (one tab per level). The top-level `indent-width` defaults to 4 and controls the number of spaces per level in space mode and the visual width of tabs for line wrapping and linting. [Ruff indentation settings](https://docs.astral.sh/ruff/settings/#indent-width)
+
+## Proposed formatting defaults
+
+The global Stata guidelines already suggest one space around binary operators and assignments, tight unary operators, tight weight assignments, no vertical alignment of assignments and a final newline. Preserve Stata-specific syntax such as varlist ranges (`x1-x5`) and factor interactions (`i.group##c.age`). The following choices still need agreement.
+
+| Area | Suggested default |
+| --- | --- |
+| Commas and parentheses | Use `regress y x, vce(cluster id) level(95)` and `inlist(x, 1, 2)`. Keep spaces that distinguish Stata constructs. |
+| Blank lines | Preserve single blank lines between statements, collapse longer runs to one and use one blank line between top-level programs. |
+| Inline comments | Use two spaces before `//` and one after it. Skip column alignment across lines. Preserve comment text, directives and metadata. |
+| File endings | Preserve LF or CRLF for consistently formatted input. End nonempty files with exactly one newline. |
+
+## Lint rule for star comments
+
+Enable `C001` by default. Report ordinary standalone `*` comments in `stuff check`. With `--fix`, convert `* Note` to `// Note`, preserving indentation and comment text. Insert a separating space when needed so the new marker cannot become `///`. Keep comment marker selection under lint control. Under `[lint]`, set `ignore = ["C001"]` to disable the rule or `unfixable = ["C001"]` to retain diagnostics only.
+
+Exempt `*!` metadata because Stata's `which` displays it. Offer fixes only for single-line comments in newline mode with unambiguous boundaries. Test continuations, spanning block comments and `#delimit ;` against accidental changes to executable statements. Use `apc_ie.ado` for metadata and semicolon cases. [Stata which](https://www.stata.com/manuals/rwhich.pdf) · [Stata comments][comments]
+
+## Lint rules from the Stata guidelines
+
+### Expand abbreviations
+
+Enable three independently selectable rules by default. `stuff check` reports the precise tokens. `stuff check --fix` applies verified expansions. Preserve variable names, option arguments, comments, strings and macro-generated names.
+
+| Rule | Scope |
+| --- | --- |
+| `ABR001` | Commands, prefixes and recognized subcommands |
+| `ABR002` | Option names at call sites |
+| `ABR003` | Weight types in weight specifications and `syntax` weight lists |
+
+`ABR003` expands `aw`, `fw`, `iw` and `pw` to `aweight`, `fweight`, `iweight` and `pweight`, including intermediate abbreviations such as `pwei`. Expand only the weight type token. Preserve the expression, list order and any trailing slash. The first declared weight determines the default. Never infer a specific type from generic `weight`. [Stata weights][language] · [Stata syntax][syntax]
+
+To keep abbreviated weights while expanding commands and options, set the following in `stuff.toml`. Use `unfixable` in place of `ignore` to keep reporting abbreviations without rewriting them.
+
+```toml
+[lint]
+ignore = ["ABR003"]
+```
+
+| Input | Expected result |
+| --- | --- |
+| `qui sum income, d` | `quietly summarize income, detail` |
+| `d income` | `describe income` |
+| `reg y x [pw=w], nocons l(90)` | `regress y x [pweight=w], noconstant level(90)` |
+| `syntax [aw fw iw pw]` | `syntax [aweight fweight iweight pweight]` |
+| `sum reg, d` | `summarize reg, detail` |
+| `syntax [, Detail noCONStant]` | Preserve the declaration. Its capitalization defines the caller's permitted abbreviations. |
+
+1. **Build a small, versioned vocabulary.** Use a development-only extractor over the installed Stata 18 and 19 help files. Read SMCL syntax diagrams and option tables, including `{cmdab:su:mmarize}`, `{opt d:etail}` and `{opt l:evel(#)}`. Scope each option to its command, subcommand and syntax variant. Store the canonical name, minimum accepted prefix, explicit exceptions and argument form. Commit reviewed facts and compile the lookup tables into the binary. Skip prose and examples. [Sight extractor][smcl] · [Stata language syntax][language]
+2. **Verify accepted spellings.** Query Stata's `unabcmd` on candidate command prefixes during vocabulary maintenance. Review wrapper commands separately. Stata 19 resolves `reg` to `regress` but returns `d` for `d`. Its `d.ado` forwards to `describe`. Reject guesses based on unique prefixes alone, including `rep` for `replace`. Use small controlled examples to verify option spellings. Keep these checks separate from offline CI. [Stata unabcmd][unabcmd]
+3. **Resolve in context.** Parse the prefix chain, then the command and subcommand, then the option list. Use the resolved command for option lookup even when `ABR001` is disabled. Pass the original spelling and source range to the linter. Prefer exact names, handle reviewed aliases explicitly and skip ambiguous matches, shadowed names and unresolved syntax. Respect the applicable Stata version. When the version is unknown, restrict fixes to spellings with consistent meanings across supported versions.
+4. **Support local programs incrementally.** For a known program with a single static `syntax` declaration, derive its option table from the required capitalized portion. For example, `Detail` permits `d`, `noCONStant` permits `nocons`, and lowercase `replace` requires the full spelling. Preserve the `no` prefix at the call site. Restrict rewrites when programs inspect raw arguments, dispatch dynamically or pass options through. [Stata syntax][syntax]
+5. **Validate fixes.** Replace only name spans and reparse, comparing canonical command and option identities, arguments and statement boundaries. Reject fixes that change the parsed operation. Account for observable command text. In Stata 19 the two regression spellings above yield the same coefficient but different `e(cmdline)` strings. Treat edits that can affect downstream use of that text as unsafe. Test shortest, intermediate, full and too-short spellings, collisions, unknown options and a second fix pass.
+
+### Additional candidates
+
+| Area | Proposed diagnostic |
+| --- | --- |
+| Macros | Check naming conventions for new definitions using a baseline or changed lines. Preserve legacy names. |
+| Programs | Check the matching `capture program drop`, header placement, option documentation and a `Returns:` section for returned results. Report missing setup or documentation without generating it. |
+| Entry scripts | For explicitly selected entry points, check startup settings, `set linesize 150` before logging, and consistent opening and closing of named text logs. |
+| Reproducibility | Flag order-sensitive `by` operations without an explicit within-group key and random operations without a fresh, distinct seed. Start with opt-in diagnostics on statically recognizable cases. |
+
+Keep spacing, line breaks, indentation and the final newline in the formatter. Discuss the global guidelines' wrapping and continuation policy when selecting the remaining formatting rules.
+
+## Command contract
+
+Match Ruff's spelling, defaults, conflicts, output streams and exit codes for the supported commands. Use the pinned [argument definitions][args] and [dispatch code][dispatch] as the specification.
+
+| Invocation | Observable behavior |
+| --- | --- |
+| `stuff check [FILES]...` | Report diagnostics. Exit 1 for outstanding violations, including syntax errors. |
+| `stuff check --fix` | Apply safe lint fixes, recheck and exit 1 if violations remain. `--unsafe-fixes` opts into unsafe edits. |
+| `stuff check --fix-only` | Apply fixes and suppress remaining findings. `--exit-non-zero-on-fix` signals changes. |
+| `stuff check --diff` | Print the proposed fixes without writing. Exit 1 only for a nonempty diff on a successful run. |
+| `stuff format [FILES]...` | Format in place. `--exit-non-zero-on-format` signals changes. |
+| `stuff format --check` or `--diff` | List files needing changes or show a unified diff. Exit 1 if any would change. |
+| `stuff check -` or `stuff format -` | Read stdin. Use `--stdin-filename` for path-dependent settings. In write mode send transformed source to stdout and summaries to stderr. |
+| `stuff rule CODE`, `stuff rule --all`, `stuff linter`, `stuff config [KEY]` | Describe rules, Stata rule families and settings from the same metadata used at runtime. |
+| `stuff clean`, `stuff version`, `stuff help` | Clear Stuff caches, print the version or explain a command. |
+
+Success is 0. Invalid invocations, configuration errors and formatter parse failures return 2. Keep lint fixes independent of formatting. A file can pass one command and fail the other.
+
+- **Discovery.** Default to `.`. Support files, recursive directories, `@argument-files`, ignore files, `--exclude`, `--extend-exclude`, `--force-exclude`, `--respect-gitignore` and its negative form. Explicit paths bypass exclusions unless forced. Deduplicate inputs before writing.
+- **Configuration.** Resolve the nearest `.stuff.toml` or `stuff.toml` per file, preferring the hidden name on ties. Use explicit `extend` for inheritance. Resolve discovered paths relative to their config directory and explicitly supplied config paths relative to the working directory. Support `--isolated`, `--config PATH`, repeatable `--config 'key = value'` and dedicated flags in Ruff's precedence order. Mirror its top-level, `[lint]` and `[format]` sections. [Ruff configuration][config]
+- **Lint controls.** Implement `--select`, `--ignore`, `--extend-select`, `--per-file-ignores`, `--extend-per-file-ignores`, `--fixable`, `--extend-fixable`, `--unfixable`, `--show-fixes`, `--statistics`, `--show-files`, `--show-settings` and `--exit-zero`. Match prefixes, `ALL` and selector specificity. Recognize suppressions such as `// noqa: CODE` only in actual Stata comments. Test `--ignore-noqa` and automatic suppressions against both delimiter modes.
+- **Output.** Start with full, concise, JSON and JSON Lines. Preserve Ruff's field names, 1-based Unicode locations, exclusive end positions and fix applicability. Support `--output-file` for lint, color, verbosity and quiet modes. Test the positive and negative forms of boolean flags.
+- **Parity tracking.** Compare `help`, `check --help` and `format --help` against the pinned binary. Classify each option as implemented, pending or language-specific. Track range formatting, watch mode, additional output formats and cache flags explicitly. Introduce version and preview switches when there is behavior for them to control. Reject unsupported options instead of accepting inert flags.
+
+## Cargo workspace
+
+Follow Ruff's crate boundaries and module names. Substitute `stuff` for `ruff` and `stata` for `python` in project-owned code. Add each crate when it has a consumer. The CLI owns filesystem effects. The parser, linter and formatter operate on source in memory.
+
+| Under `crates/` | Ruff counterpart and responsibility |
+| --- | --- |
+| `stuff` | [ruff][cli] — `main.rs`, `args.rs`, `lib.rs`, `resolve.rs`, `commands/{check,check_stdin,format,format_stdin}.rs`, `diagnostics.rs`, `printer.rs`, `cache.rs`. Use clap for arguments and dispatch. |
+| `stuff_workspace` | [ruff_workspace][workspace] — deserialize `options.rs`, merge in `configuration.rs`, resolve typed `settings.rs`, discover projects and files in `resolver.rs`. Replace `pyproject.rs` with `stuff_toml.rs`. |
+| `stuff_stata_ast` | `ruff_python_ast` — `token.rs`, `nodes.rs`, `visitor.rs`, `comparable.rs`. Keep ranges on every node. |
+| `stuff_stata_stdlib` | `ruff_python_stdlib` — versioned command and option lookup shared by the parser and linter. |
+| `stuff_stata_parser` | [ruff_python_parser][parser] — `lexer.rs`, `token_source.rs`, `parser/`, `error.rs`, checked and recovering parse APIs. |
+| `stuff_stata_trivia`, `stuff_stata_index` | `ruff_python_trivia`, `ruff_python_index` — shared comment, continuation and logical statement ranges derived from tokens. |
+| `stuff_linter` | [ruff_linter][linter] — `linter.rs`, `checkers/`, `rules/<family>/rules/`, `codes.rs`, `registry.rs`, `rule_selector.rs`, `settings/`, `noqa.rs`, `fix/`. |
+| `stuff_stata_formatter` | [ruff_python_formatter][formatter] — `context.rs`, `comments/`, `statement/`, `expression/`, `verbatim.rs` and node-specific format rules. |
+| `stuff_stata_semantic` | `ruff_python_semantic` — introduce per-program bindings and scopes with the first rule that needs them. |
+
+Reuse four published Ruff crates at `=0.0.24`, the versions in [Ruff 0.17.7][cargo]. Commit the lockfile and upgrade them together.
+
+- `ruff_text_size` and `ruff_source_file` provide byte ranges and line indexing.
+- `ruff_diagnostics` provides `Edit`, `Fix` and applicability. Define the small diagnostic record and output adapters locally. Ruff's full diagnostic type lives in `ruff_db`.
+- `ruff_formatter` provides `FormatRule`, the document representation and printer. Its derive macros pull in `ruff_python_trivia` at build time. Check the dependency tree and release binary size in the first prototype. [Formatter manifest][engine] · [Macro manifest][macros]
+
+Ruff's workspace crate depends directly on its Python AST, formatter, linter and graph code. Implement its configuration flow locally. Keep a single source of rule metadata. Start with a Rust table or enum and derive CLI lookup, help and selection from it.
+
+### Rust API mapping
+
+Use the same root Cargo layout as Ruff with `members = ["crates/*"]`, shared package metadata, dependencies and lints. Follow these call paths in the corresponding modules. For signatures, start with the definition at the pinned revision and apply the substitutions in the [implementation contract](#implementation-contract). Paths below are relative to `.references/ruff/crates/`.
+
+| Upstream files | API and flow to preserve |
+| --- | --- |
+| `ruff/src/{main,args,lib,resolve}.rs` | `Args`, `Command`, `CheckCommand`, `FormatCommand`, `GlobalConfigArgs`. Keep `run(Args) -> Result<ExitStatus>` and `run_command` separate. Each command calls `partition` and `resolve::resolve` before dispatching to file or stdin handlers. |
+| `ruff_workspace/src/{options,configuration,settings,resolver}.rs` | `Options` → `Configuration::from_options` → `combine` → `into_settings`. Preserve the responsibilities of `RootProject`, `Resolver`, `project_files_in_path` and `Settings`. |
+| `ruff_python_parser/src/{lib,lexer,token_source,parser/mod}.rs` | Keep `parse_module(&str) -> Result<Parsed<ModModule>, ParseError>`, `parse(&str, ParseOptions) -> Result<Parsed<Mod>, ParseError>` and `parse_unchecked(&str, ParseOptions) -> Parsed<Mod>`. Expose `syntax()`, `tokens()` and `errors()`. Collect trivia in `TokenSource`. |
+| `ruff_python_ast/src/{nodes,visitor}.rs`, `ruff_python_index/src/indexer.rs` | Reuse the `Ranged` contract, typed statement and expression nodes, `Visitor`, `walk_stmt`, `walk_expr` and `Indexer::from_tokens`. Add Stata node variants for programs, commands, prefixes, options, weights, directives and protected content. |
+| `ruff/src/diagnostics.rs`, `ruff_linter/src/{linter,fix/mod}.rs` | `lint_path` and `lint_stdin` call `lint_only` or `lint_fix`. Both go through `check_path`. Keep `LinterResult` and `FixerResult` with diagnostics, syntax validity, transformed source and per-rule fix counts. Apply edits through `fix_file`. |
+| `ruff_linter/src/{violation,codes,registry,rule_selector}.rs`, `checkers/`, `rules/` | Use `Violation`, `AlwaysFixableViolation`, `Rule`, `RuleSelector` and `LintContext`. Follow Ruff's checker dispatch, rule metadata, diagnostic and edit construction. Use a rule module such as `stuff_linter/src/rules/abbreviations/rules/abbreviated_weight.rs` for `ABR003`. |
+| `ruff/src/commands/{format,format_stdin}.rs`, `ruff_python_formatter/src/{lib,context,options}.rs` | Both CLI paths share `format_source`. Keep `format_module_source(&str, StataFormatOptions) -> Result<Printed, FormatModuleError>`. Derive trivia from tokens, call `format_module_ast` with parsed syntax and source, then print. Implement `FormatNodeRule::fmt_fields` in per-node modules with `StataFormatContext`. |
+
+Match the source layout for fixture tests. Use `stuff/tests/cli/{lint,format}.rs`, parser `resources/{valid,invalid}/`, formatter `resources/test/fixtures/`, and linter `resources/test/fixtures/<family>/` within their respective crates. Both parser and formatter use `tests/fixtures.rs`. Share the SSC corpus at the workspace root.
+
+## Findings from the Stata implementations
+
+| Source inspected | What to use |
+| --- | --- |
+| Sight, TypeScript, GPLv3 | Its [lexer][sight-lex] tracks statement position, prefixes, semicolons and embedded languages. Its [statement parser][sight-parse] recognizes `syntax` declarations and recovers at statement boundaries. Its [expression parser][sight-expr] consumes token slices and preserves unsupported subexpressions locally. Reimplement these ideas in Rust. |
+| Rustata, Rust, MIT or Apache 2.0 | [Command parsing][rustata-parse] separates prefixes, arguments, restrictions and options. [SourceCursor][rustata-cursor] tracks multiline quotes and resumes on the same line after a semicolon. Use these as references for edge cases. Its `logical_lines` strips comments and joins lines, and `parse_command_shape` skips embedded bodies. That loses the source mapping needed for edits. Linking the kernel also imports the execution engine. |
+| World Bank, Python, MIT | Both the [archived linter][old-lint] and [repkit][new-lint] strip comments using line-based regular expressions. A quoted URL in the SSC corpus exposes the problem. Use the [detectors][detectors] as candidate lint cases, especially implicit conditions and missing values. Evaluate each against parsed syntax and counterexamples before enabling it. |
+
+### Shared parser
+
+1. Retain the original bytes. Index UTF-8 by half-open byte ranges, including source gaps, comments and physical newlines. Preserve a BOM. Diagnose undecodable files without rewriting them. Convert offsets to display locations only at the CLI boundary.
+2. Follow Ruff's [token source][token-source]. The parser sees significant tokens while the parse result keeps every token and the original source ranges. Surface logical statement boundaries explicitly. Track newline and semicolon modes, abbreviated `#delimit`, `///`, line-start stars, nested block comments, compound quotes, escapes and nested macro references. A macro can generate punctuation at runtime. Preserve its spelling and adjacency. [Stata comments][comments] · [Delimiters][delimit] · [Macros][macro]
+3. Parse blocks, program definitions, control flow, macro definitions and prefix chains first. Distinguish an `if` command from an `if` qualifier. Recognize varlists, weights, `if`, `in`, `using` and options only where the grammar permits. Parse expressions from existing tokens in known expression positions. Preserve case, including `_n` versus `_N`.
+4. Distinguish three outcomes. A recognized construct gets a typed node. An unfamiliar command or dynamic fragment gets an opaque range bounded by known syntax. Broken structure gets a diagnostic and recovery at the next reliable boundary. Never guess where an ambiguous block ends. Protect `input` rows, inline and block Mata or Python, and opaque ranges from edits.
+5. Expose `parse_unchecked` returning syntax, tokens and errors for linting, and `parse` requiring valid structure for formatting. Load a source file once per pass. Build shared indexes from that parse. A changed buffer starts a fresh pass.
+
+### Lint and format
+
+- Follow Ruff's [checkers and fix loop][lint-loop]. Run enabled token, physical-line and logical-line checks. Run AST checks on valid structure. Apply per-file ignores and comment suppressions. Select eligible fixes deterministically, keep multi-edit fixes atomic, defer conflicts and reparse until stable. Abort on a cycle, iteration limit or new syntax error before writing. A diagnostic can ship without a fix.
+- Follow Ruff's [formatting entry points][format-entry]. `format_module_source` parses, collects trivia and calls `format_module_ast`. Attach comments once, lower nodes to printer documents and emit protected source slices verbatim. Check the result before replacing a file. In newline mode an ordinary printer line break can terminate a command, so the Stata layer must own every legal break opportunity. The style discussion will supply the actual formatting rules and expected outputs.
+- Process independent files in parallel and sort results deterministically. Write a file only after validation and a check for intervening edits. Cache by source identity, resolved settings, mode and tool version. Verify cold and warm runs agree. Follow Ruff's `--no-cache`, `--cache-dir` and `clean` interface.
+
+## Test suite
+
+The [SSC manifest](tests/fixtures/ssc/manifest.toml) pins 10 source files from seven packages, 12,371 lines and 456,139 bytes. It records authors, distribution dates, license records and SHA-256 digests of the original downloads. The archive URLs can change in place.
+
+Use the verified files committed under `tests/fixtures/ssc/<package>/`. Git's `-text` attribute preserves their original line endings. Each package includes attribution, notices and license text. Six packages specify GPL v3 and BYPERRON specifies MIT. Keep the originals out of formatting sweeps and binary releases. Check hashes before accepting an update. Run the suite offline, parsing the files as data. [GPLv3 §4][gpl] · [MIT terms][mit]
+
+| Source | First assertions against the pinned file |
+| --- | --- |
+| `apc_example.do`, `apc_ie.ado` | Find all four delimiter changes on lines 22, 44, 48 and 70 of the example. Parse the ado's multiline `syntax` declaration as one statement. |
+| `ipfraking-examples.do`, `wgtcollapse-example.do` | Join continued commands. Preserve all data rows following `input` on line 113 of the second file and resume parsing after `end`. |
+| `_fredweb.ado` | Keep the URL on line 38 inside its string. Distinguish the two inline Mata calls from blocks. |
+| `esttab.ado`, `estout.ado` | Preserve adjacent nested macros on lines 382 and 472 of `esttab`. Recognize both Mata blocks in `estout`. Check CRLF offsets. |
+| `oaxaca.ado`, `byperron.ado` | Protect embedded Mata starting on lines 1229 and 385 respectively. |
+| `reghdfe.ado` | Track the delimiter changes at 120 and 190, retain intervening comments and preserve the nested quoting at 393. |
+
+Use Ruff's fixture layout and snapshot approach. Keep whole-file tests compact by recording structural expectations and diagnostics. Use small handwritten fixtures for exact output and failure cases.
+
+- **Parser.** Validate ordered token ranges, node containment, exact source reconstruction and recovery after malformed input. Track opaque spans per file. Fail on new unexplained opacity so treating an entire file as opaque cannot pass. Add targeted cases for Unicode, mixed endings, malformed quotes, dynamic prefixes and embedded Python. [Parser fixtures][parse-tests]
+- **Global macro references.** Preserve the author's choice of `$NAME` or `${NAME}` in both `check --fix` and `format`. Accept both spellings without a style diagnostic. Include top-level `foreach item in $ITEMS {` and `forvalues i = 1/$LIMIT {` in regression fixtures. In Stata 19 do-files, adding braces around either macro name caused `r(198)` because Stata interpreted the opening brace as the start of the loop body.
+- **Formatter.** Assert exact golden output, unchanged normalized syntax, command boundaries, comment attachment, macro adjacency and byte-identical protected regions. Format twice and require identical results. Require positive cases that change source for every rule. [Formatter fixtures][format-tests]
+- **Linter.** Each rule gets positive, negative, suppressed and, where applicable, fix fixtures. Snapshot codes, ranges and edits. Require convergence, test overlapping fixes and verify the default formatter and safe fixes reach a stable result together.
+- **CLI.** Run the binary on temporary copies. Compare stdout, stderr, statuses and written bytes against paired Ruff and Stuff scenarios. Cover nested configuration, exclusions, stdin, malformed files, diffs, JSON, parallel ordering and cache invalidation. [CLI fixtures][cli-tests]
+
+## Release criteria
+
+- Compare the workspace tree and Rust APIs against the pinned counterpart for each shipped feature. Explain remaining structural differences in the implementation handoff.
+- Verify the supported CLI options, configuration and exit statuses through the installed binary. Include failed writes, invalid input and excluded files. Check that failed transformations preserve the original bytes and that stdin and diff modes leave files untouched.
+- Run all ten SSC files through parsing, linting, safe fixes and formatting on temporary copies. Verify the structural assertions, diagnostic expectations, convergence and preservation checks above. Run the combined workflow twice and require an empty second diff.
+- Verify the locked workspace build and offline suite with dependencies already fetched, the reference directory absent and Stata unavailable. Compare stripped size, dependency tree and cold and warm timings for the same corpus with the phase baselines.
+
+[baseline]: https://github.com/astral-sh/ruff/tree/68ee7e86ace3143d849d0b76b1e62da668a8dc91
+[ruff-license]: https://github.com/astral-sh/ruff/blob/0.17.7/LICENSE
+[smcl]: https://github.com/jbearak/sight/blob/ba899317f322016339402d3e9382ab333330ffba/src/command-database/smcl-extractor.ts
+[language]: https://www.stata.com/manuals/u11.pdf
+[unabcmd]: https://www.stata.com/manuals/punabcmd.pdf
+[syntax]: https://www.stata.com/manuals/psyntax.pdf
+[args]: https://github.com/astral-sh/ruff/blob/0.17.7/crates/ruff/src/args.rs
+[dispatch]: https://github.com/astral-sh/ruff/blob/0.17.7/crates/ruff/src/lib.rs
+[config]: https://docs.astral.sh/ruff/configuration/#config-file-discovery
+[cli]: https://github.com/astral-sh/ruff/tree/0.17.7/crates/ruff/src
+[workspace]: https://github.com/astral-sh/ruff/tree/0.17.7/crates/ruff_workspace/src
+[parser]: https://github.com/astral-sh/ruff/blob/0.17.7/crates/ruff_python_parser/src/lib.rs
+[linter]: https://github.com/astral-sh/ruff/tree/0.17.7/crates/ruff_linter/src
+[formatter]: https://github.com/astral-sh/ruff/tree/0.17.7/crates/ruff_python_formatter/src
+[cargo]: https://github.com/astral-sh/ruff/blob/0.17.7/Cargo.toml
+[engine]: https://github.com/astral-sh/ruff/blob/0.17.7/crates/ruff_formatter/Cargo.toml
+[macros]: https://github.com/astral-sh/ruff/blob/0.17.7/crates/ruff_macros/Cargo.toml
+[sight-lex]: https://github.com/jbearak/sight/blob/ba899317f322016339402d3e9382ab333330ffba/src/lexer/index.ts
+[sight-parse]: https://github.com/jbearak/sight/blob/ba899317f322016339402d3e9382ab333330ffba/src/parser/index.ts
+[sight-expr]: https://github.com/jbearak/sight/blob/ba899317f322016339402d3e9382ab333330ffba/src/expression-parser/index.ts
+[rustata-parse]: https://github.com/AIEconomist/rustata/blob/fdb05e9f24df9d99a5ac96a5ff32fd64a948b8a8/crates/rustata-kernel/src/stata_parser/parser.rs
+[rustata-cursor]: https://github.com/AIEconomist/rustata/blob/fdb05e9f24df9d99a5ac96a5ff32fd64a948b8a8/crates/rustata-kernel/src/runtime/source.rs
+[old-lint]: https://github.com/worldbank/stata-linter/blob/0f17f9b28348185e0c4a70c8ee9dfbb6328d3631/src/stata_linter_utils.py
+[new-lint]: https://github.com/worldbank/repkit/blob/3eeeb1a85fd52bcd9ada74839e3f727ab888d349/src/ado/stata_linter_utils.py
+[detectors]: https://github.com/worldbank/repkit/blob/3eeeb1a85fd52bcd9ada74839e3f727ab888d349/src/ado/stata_linter_detect.py
+[token-source]: https://github.com/astral-sh/ruff/blob/0.17.7/crates/ruff_python_parser/src/token_source.rs
+[comments]: https://www.stata.com/manuals/pcomments.pdf
+[delimit]: https://www.stata.com/manuals/pdelimit.pdf
+[macro]: https://www.stata.com/manuals/pmacro.pdf
+[lint-loop]: https://github.com/astral-sh/ruff/blob/0.17.7/crates/ruff_linter/src/linter.rs#L525
+[format-entry]: https://github.com/astral-sh/ruff/blob/0.17.7/crates/ruff_python_formatter/src/lib.rs#L143
+[gpl]: https://spdx.org/licenses/GPL-3.0-only.html
+[mit]: https://opensource.org/license/mit
+[parse-tests]: https://github.com/astral-sh/ruff/blob/0.17.7/crates/ruff_python_parser/tests/fixtures.rs
+[format-tests]: https://github.com/astral-sh/ruff/blob/0.17.7/crates/ruff_python_formatter/tests/fixtures.rs
+[cli-tests]: https://github.com/astral-sh/ruff/tree/0.17.7/crates/ruff/tests/cli

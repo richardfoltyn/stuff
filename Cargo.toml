@@ -1,0 +1,43 @@
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+
+[workspace.dependencies]
+ruff_command_line = "=0.0.24"
+ruff_diagnostics = "=0.0.24"
+ruff_formatter = "=0.0.24"
+ruff_source_file = "=0.0.24"
+ruff_text_size = "=0.0.24"
+
+anyhow = { version = "1.0.80", default-features = false, features = ["std"] }
+clap = { version = "4.5.3", default-features = false, features = [
+    "color",
+    "derive",
+    "error-context",
+    "help",
+    "std",
+    "suggestions",
+    "usage",
+] }
+serde = { version = "1.0.197", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1.0.113", default-features = false, features = ["std"] }
+sha2 = "0.10.9"
+toml = { version = "1.0.0", default-features = false, features = ["parse", "serde", "std"] }
+wild = { version = "2", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -2 }
+
+[profile.release]
+lto = "fat"
+codegen-units = 16
+strip = true

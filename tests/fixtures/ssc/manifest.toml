@@ -1,0 +1,93 @@
+# Each path is relative to the SSC archive root. Hash the original bytes,
+# including line endings. License labels follow the linked package records.
+base_url = "http://fmwww.bc.edu/repec/bocode/"
+
+[[package]]
+name = "apc"
+authors = ["Sam Schulhofer-Wohl", "Yang Yang"]
+record = "https://ideas.repec.org/c/boc/bocode/s456754.html"
+distribution_date = 2006-08-04
+license = "GPL v3"
+
+[[package.file]]
+path = "a/apc_example.do"
+sha256 = "6fa9e8f08786d3ee78ad89e6fed94b037d673ab24b8d9a389f7ca449bf46da83"
+
+[[package.file]]
+path = "a/apc_ie.ado"
+sha256 = "24206e5037defc4d08f664de9936b5ba186a12434c21307b9b9c4c641b46aea4"
+
+[[package]]
+name = "ipfraking"
+authors = ["Stanislav Kolenikov"]
+record = "https://ideas.repec.org/c/boc/bocode/s458430.html"
+distribution_date = 2018-05-12
+license = "GPL v3"
+
+[[package.file]]
+path = "i/ipfraking-examples.do"
+sha256 = "df1f63e2110471b912638bab2ce11f7964b74cc04dcb37ce4610e8cdb044f9fb"
+
+[[package.file]]
+path = "w/wgtcollapse-example.do"
+sha256 = "f7331b4d937e6451c24ebccfe838d204770350aeb59a67a965ee51ffb3cb8c53"
+
+[[package]]
+name = "freduse"
+authors = ["John Coglianese", "Jacob Williams"]
+original_author = "David M. Drukker"
+record = "https://ideas.repec.org/c/boc/bocode/s456707.html"
+distribution_date = 2024-09-26
+license = "GPL v3"
+
+[[package.file]]
+path = "_/_fredweb.ado"
+sha256 = "9812b0e61e4257830e9ac1a6bc538ef20c9833f1107c89857737a9b58a35d0c8"
+
+[[package]]
+name = "estout"
+authors = ["Ben Jann"]
+record = "https://ideas.repec.org/c/boc/bocode/s439301.html"
+distribution_date = 2026-10-24
+license = "GPL v3"
+
+[[package.file]]
+path = "e/esttab.ado"
+sha256 = "4e5136fba0f0112fcd49027d4852e2acbc2b551d61322aaf36859d5e10013c2c"
+
+[[package.file]]
+path = "e/estout.ado"
+sha256 = "ba0bb0b2c4e3d5f331a77d8ff2eda87730b48906c9868921bbd90c9718c40282"
+
+[[package]]
+name = "oaxaca"
+authors = ["Ben Jann"]
+record = "https://ideas.repec.org/c/boc/bocode/s456936.html"
+distribution_date = 2023-04-24
+license = "GPL v3"
+
+[[package.file]]
+path = "o/oaxaca.ado"
+sha256 = "7f29e74d226930a17753d910978961667577f242dd2dc15673d18f32008aab07"
+
+[[package]]
+name = "byperron"
+authors = ["Ozan Eruygur"]
+record = "https://ideas.repec.org/c/boc/bocode/s459808.html"
+distribution_date = 2026-07-22
+license = "MIT"
+
+[[package.file]]
+path = "b/byperron.ado"
+sha256 = "743cec505f34d60d04b2f54eda3eef3c7e7f866af92edb4b61377723fd9d1511"
+
+[[package]]
+name = "reghdfe"
+authors = ["Sergio Correia", "Noah Constantine"]
+record = "https://ideas.repec.org/c/boc/bocode/s457874.html"
+distribution_date = 2026-01-11
+license = "GPL v3"
+
+[[package.file]]
+path = "r/reghdfe.ado"
+sha256 = "f9462bb7364055b138b223a495d4b0fd4b3c5e3bedc1fc886b75bf1546f9d66a"
