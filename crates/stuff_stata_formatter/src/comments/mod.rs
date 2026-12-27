@@ -67,20 +67,32 @@ impl<'a> Comments<'a> {
                     off = None;
                 }
                 ("skip", false, None) => {
-                    if let Some(stmt) = previous.filter(|stmt| stmt.end() >= line) {
-                        let start = line_start(source, stmt.start());
-                        // A preceding semicolon-delimited statement on the same line
-                        // remains eligible for formatting.
-                        let start = if source[TextRange::new(start, stmt.start())]
-                            .trim()
-                            .is_empty()
-                        {
-                            start
-                        } else {
-                            stmt.start()
-                        };
-                        suppressed.push(TextRange::new(start, token.end()));
+                    let Some(stmt) = previous else {
+                        continue;
+                    };
+                    // The index stops at the last code token. A terminating
+                    // semicolon can carry the directive on a later line.
+                    let end = tokens
+                        .in_range(TextRange::new(stmt.end(), token.start()))
+                        .iter()
+                        .find(|t| !t.kind().is_trivia())
+                        .filter(|t| t.kind() == TokenKind::Semicolon)
+                        .map_or(stmt.end(), Ranged::end);
+                    if end < line {
+                        continue;
                     }
+                    let start = line_start(source, stmt.start());
+                    // A preceding semicolon-delimited statement on the same line
+                    // remains eligible for formatting.
+                    let start = if source[TextRange::new(start, stmt.start())]
+                        .trim()
+                        .is_empty()
+                    {
+                        start
+                    } else {
+                        stmt.start()
+                    };
+                    suppressed.push(TextRange::new(start, token.end()));
                 }
                 _ => {}
             }

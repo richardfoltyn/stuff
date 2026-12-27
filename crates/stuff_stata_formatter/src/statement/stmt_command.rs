@@ -132,36 +132,52 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
 fn varlist(range: TextRange, f: &mut StataFormatter) -> FormatResult<()> {
     // Whitespace separates names. Keep ranges, wildcards, factor operators,
     // grouped lists and time-series notation intact.
-    let mut tokens = f.context().significant(range).peekable();
-    if tokens
-        .clone()
-        .any(|t| !matches!(t.kind(), K::Name | K::Number | K::Operator | K::Other))
-        || f.context()
-            .comments
-            .in_gap(range)
-            .iter()
-            .any(|&r| f.context().source()[r].trim_end() != "///")
-    {
+    let tokens = f.context().tokens().in_range(range);
+    if tokens.iter().any(|t| {
+        !matches!(
+            t.kind(),
+            K::Name
+                | K::Number
+                | K::Operator
+                | K::Other
+                | K::Whitespace
+                | K::NonLogicalNewline
+                | K::Continuation
+        )
+    }) {
         return piece(range, Separator::Space, f);
     }
-    between(
-        TextRange::new(f.context().cursor, range.start()),
-        Separator::Space,
-        f,
-    )?;
-    f.context_mut().cursor = range.start();
-    let mut fill = f.fill();
-    while let Some(first) = tokens.next() {
-        let mut term = first.range();
-        while let Some(token) = tokens.next_if(|t| t.start() == term.end()) {
-            term = term.cover(token.range());
+
+    // Let the gap formatter keep annotated breaks and indent the following
+    // term. Bare continuations can reflow within each run of terms.
+    let source = f.context().source();
+    for run in
+        tokens.split(|t| t.kind() == K::Continuation && source[t.range()].trim_end() != "///")
+    {
+        let mut terms = run.iter().filter(|t| !t.kind().is_trivia()).peekable();
+        let Some(start) = terms.peek().map(Ranged::start) else {
+            continue;
+        };
+        between(
+            TextRange::new(f.context().cursor, start),
+            Separator::Space,
+            f,
+        )?;
+        f.context_mut().cursor = start;
+        let mut fill = f.fill();
+        while let Some(first) = terms.next() {
+            let mut term = first.range();
+            while let Some(token) = terms.next_if(|t| t.start() == term.end()) {
+                term = term.cover(token.range());
+            }
+            fill.entry(
+                &Separator::Soft,
+                &format_with(|f| piece(term, Separator::Tight, f)),
+            );
         }
-        fill.entry(
-            &Separator::Soft,
-            &format_with(|f| piece(term, Separator::Tight, f)),
-        );
+        fill.finish()?;
     }
-    fill.finish()
+    Ok(())
 }
 
 fn syntax(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> FormatResult<()> {

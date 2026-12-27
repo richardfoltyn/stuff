@@ -125,6 +125,37 @@ fn hierarchical_and_fixed_settings() {
 }
 
 #[test]
+fn semicolon_noqa_keeps_its_physical_scope() {
+    let test = CliTest::new();
+    let check = ["check", "--select", "ABR001", "-"];
+    let fix = ["check", "--select", "ABR001", "--fix", "-"];
+    for (statement, status) in [
+        ("reg y x, nocons // noqa: ABR001\n l(90);", 0),
+        ("gen x=1; reg y x, nocons // noqa: ABR001\n l(90);", 0),
+        ("qui reg price mpg weight // noqa: ABR001\n, level(90);", 0),
+        ("reg y x, nocons\n    ; // noqa: ABR001", 1),
+    ] {
+        let input = format!("#d ;\n{statement}\nlocal z=3;\n#d cr\n");
+        test.run(&check, input.as_bytes(), status);
+        for width in ["88", "12"] {
+            let format = ["format", "--line-length", width, "-"];
+            let formatted = test.run(&format, input.as_bytes(), 0).stdout;
+            assert!(formatted.ends_with(b"\nlocal z = 3;\n#d cr\n"));
+            test.run(&check, &formatted, status);
+            test.run(
+                &["format", "--check", "--line-length", width, "-"],
+                &formatted,
+                0,
+            );
+            let fixed = test.run(&fix, &formatted, 0).stdout;
+            assert_eq!(fixed == formatted, status == 0, "{statement}");
+            let second = test.run(&format, &fixed, 0).stdout;
+            assert_eq!(test.run(&fix, &second, 0).stdout, second);
+        }
+    }
+}
+
+#[test]
 fn line_length_and_combined_workflow() {
     let test = CliTest::new();
     test.write("stuff.toml", "line-length=30\nindent-width=2\n");

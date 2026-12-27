@@ -10,3 +10,14 @@ regress outcome treatment baseline income education experience,
     ;
 generate x = 1 + 2;
 #delim cr
+if 1 {
+    regress price /// category
+        mpg weight
+    regress price mpg /// dimensions
+        weight length /// controls
+        i.foreign##c.turn x1-x5
+    regress price /// grouped predictors
+  i.foreign##(c.mpg c.turn)
+    regress price /// dynamic predictors
+  `controls'
+}

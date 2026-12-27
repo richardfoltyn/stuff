@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 4B is complete. Phase 4C is next.** Start with the [phase 4 handoff](#phase-4-handoff), [shared interfaces](#phase-3-interfaces), [formatter defaults](#canonical-formatting) and [open decisions](#decisions-for-the-next-design-discussion).
+**Phase 4B.1 is complete. Phase 4C is next.** Start with the [phase 4 handoff](#phase-4-handoff), [shared interfaces](#phase-3-interfaces), [formatter defaults](#canonical-formatting) and [open decisions](#decisions-for-the-next-design-discussion).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -45,12 +45,13 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 4A. Linter (complete) | Implemented `C001`, `ABR001` and `ABR002` and integrated `ABR003` with the shared vocabulary. | Verified independent selection, suppression, safe and unsafe fixes, convergence and all ten SSC files. See [coverage](#phase-4a-vocabulary) and [verification](#phase-4a-verification). |
 | 4A.1. Linter review corrections (complete) | Protected names split by block comments and calls that can resolve to macro-generated programs. Honored star-comment suppressions with explanations. | Verified [default fixes and suppression boundaries](#phase-4a1-review-corrections) with Stata 18 and 19 and the SSC workflow. |
 | 4B. Formatter (complete) | Implemented the [agreed defaults](#canonical-formatting) with the shared parser and Ruff printer. | Verified [golden outputs, source preservation, idempotence and compatibility with safe fixes](#phase-4b-verification). |
+| 4B.1. Formatter review corrections | Preserve suppression scope in semicolon mode, indent annotated continuations and document the macro assumption. | Check lint results before and after formatting, exact skipped bytes, macro-generated strings in Stata 18 and 19 and second-pass stability. |
 | 4C. CLI and integration | Complete the agreed Ruff interface, configuration, output and cache behavior. | Record the CLI parity matrix, compare cold and warm runs and verify the combined workflow. |
 | 5. Integration and release review | Run the final review on the phase 4C commit. | Check the release criteria below against the final tree. |
 
 ### Sequential work in phase 4
 
-Work through 4A, 4A.1, 4B and 4C in order on `main`, with one implementation agent at a time unless the user requests delegation. Start each in a fresh context from the preceding verified commit. Delegate builds, Clippy and end-of-task test runs as required by the global instructions. At each handoff, update the active phase and the next task in this plan, include the updated plan in the phase commit and stop for review.
+Work through 4A, 4A.1, 4B, 4B.1 and 4C in order on `main`, with one implementation agent at a time unless the user requests delegation. Start each in a fresh context from the preceding verified commit. Delegate builds, Clippy and end-of-task test runs as required by the global instructions. At each handoff, update the active phase and the next task in this plan, include the updated plan in the phase commit and stop for review.
 
 ### Resuming in a fresh context
 
@@ -58,11 +59,17 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Phase 4 handoff
 
-Start phase 4C on `main` from the reviewed 4B commit (parent `3f07ca1`) in a fresh context. Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. The [formatter defaults](#canonical-formatting) are settled. Keep marker conversion and abbreviation expansion in the four existing lint rules. See the [4B verification](#phase-4b-verification), [Ruff comparison](#phase-4b-comparison-with-ruff-0177) and [linter limits](#phase-4a-vocabulary).
+Start phase 4C on `main` from the 4B.1 commit (parent `382c09d`) in a fresh context. Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. The [formatter defaults](#canonical-formatting) are settled. Keep marker conversion and abbreviation expansion in the four existing lint rules. See the [formatter review corrections](#phase-4b1-review-corrections), [Ruff comparison](#phase-4b-comparison-with-ruff-0177) and [linter limits](#phase-4a-vocabulary).
 
 1. Compare installed Ruff 0.17.7 `help`, `check --help` and `format --help` with `crates/stuff/src/{args,lib,resolve}.rs`. Build the [parity matrix](#command-contract). Resolve release scope and record deferrals before implementing flags.
 2. Finish `stuff_workspace/src/{options,configuration,settings,resolver}.rs` and `stuff/src/{commands,printer,diagnostics}.rs`. Cover configuration precedence, output, selectors, suppressions, statistics and documentation commands. Test both files and stdin under `stuff/tests/cli/`.
 3. Inspect upstream `ruff/src/cache.rs`. Implement cache controls and invalidation. Verify cached and uncached results, cold and warm timings, changed settings and intervening edits. Rerun the ten-file combined workflow, update this handoff, commit 4C and stop before phase 5.
+
+### Phase 4B.1 review corrections
+
+The formatter protects the physical scope of `// noqa` across semicolon-delimited statements, including commands that share a line. A trailing `// fmt: skip` on a separate terminator line protects the whole logical statement. Simple variable lists reflow between annotated continuations and indent the next term by one additional level. The [macro policy](#canonical-formatting) is documented in `stuff format --help` and covered by the macro fixtures.
+
+Rustfmt, strict Clippy, the locked offline release build and all 94 tests passed. The stripped binary measured 4,073,296 bytes. Independent checks covered 160 suppression cases and 144 annotated continuation cases. Thirteen do-files at widths 18 and 88 under Stata 18 and 19 preserved return codes and observed results in all 52 comparisons, including quote-generating macros marked for suppression. All ten SSC hashes matched. The combined workflow applied 1,157 safe fixes and formatted ten files. Both second diffs were empty and repeat writes were byte-identical.
 
 ### Phase 4B verification
 
@@ -225,6 +232,14 @@ Set `indent-style` under `[format]` to `"space"` (default) or `"tab"` (one tab p
 ## Canonical formatting
 
 Phase 4B settled the following defaults. Only line length, indentation width and indentation style are configurable. The [input fixtures](crates/stuff_stata_formatter/resources/test/fixtures/stuff/) and [golden outputs](crates/stuff_stata_formatter/tests/snapshots/) illustrate the rules.
+
+**Macro-generated quotes.** Stuff formats the source before macro expansion. It assumes that macros do not supply opening and closing quotes around other source tokens. When they do, spacing or wrapping can change the stored string. Append `// fmt: skip` to the logical statement, or enclose several statements in `// fmt: off` and `// fmt: on`. This applies even when the macros have different names or spaces separate them from the expression.
+
+```stata
+local left = char(34)
+local right = char(34)
+generate text = `left' + a+b + `right'  // fmt: skip
+```
 
 - **Expressions.** Use one space around binary operators, including `^`, and around assignment `=`. Keep unary operators tight. Remove alignment padding. Write `local delta = -x[_n - 1] + A[1, 2]`, `inlist(x, 1, 2)` and `if (x > 0) {`. Preserve parentheses and operator spelling. Keep weight assignments tight, as in `[pw=w + 1]`.
 - **Commands.** Use no space before a comma and one after it. Use one space between options and tight parentheses, as in `reg y i.group##c.age L.x x1-x5 [pw=w], vce(cluster id) level(95)`. Preserve factor, time-series and range syntax. Retain strings, compound quotes, macro spelling, nesting, joins and both global macro forms. A macro joined to an operator takes precedence over spacing. Leave unparsed arguments and opaque fragments intact. Only lint expands abbreviations or changes comment markers.

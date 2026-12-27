@@ -76,21 +76,6 @@ fn logical_line<'a>(
     let context = f.context();
     let tokens = context.tokens();
     let after = tokens.partition_point(|t| t.start() < range.end());
-    // Lint suppressions are physical-line scoped. Moving a command or its
-    // options across a line could turn a suppressed fix back on.
-    let noqa = tokens[after..]
-        .iter()
-        .take_while(|t| !matches!(t.kind(), TokenKind::Newline | TokenKind::NonLogicalNewline))
-        .any(|t| {
-            t.kind() == TokenKind::Comment
-                && crate::comments::is_noqa(&context.source()[t.range()][2..])
-        });
-    if context.comments.suppressed(range.start())
-        || noqa
-        || context.last_read.is_some_and(|last| range.start() < last)
-    {
-        return piece(range, Separator::Keep, f);
-    }
     let semicolon = (context.delimiter == Delimiter::Semicolon)
         .then(|| {
             tokens[after..]
@@ -104,6 +89,27 @@ fn logical_line<'a>(
                 .filter(|t| t.kind() == TokenKind::Semicolon)
         })
         .flatten();
+    // A noqa applies to its physical line. A statement may span a noqa,
+    // share its line with another command, or end on a separate `; // noqa`
+    // line. Reflowing any of these can add or remove a suppression.
+    let start = tokens.partition_point(|t| t.start() < range.start());
+    let end = semicolon.map_or(range.end(), Ranged::end);
+    let noqa = tokens[start..]
+        .iter()
+        .take_while(|t| {
+            t.start() < end
+                || !matches!(t.kind(), TokenKind::Newline | TokenKind::NonLogicalNewline)
+        })
+        .any(|t| {
+            t.kind() == TokenKind::Comment
+                && crate::comments::is_noqa(&context.source()[t.range()][2..])
+        });
+    if context.comments.suppressed(range.start())
+        || noqa
+        || context.last_read.is_some_and(|last| range.start() < last)
+    {
+        return piece(range, Separator::Keep, f);
+    }
     let line = format_with(|f: &mut StataFormatter<'a, '_, '_>| {
         let start = f.elements().len();
         fields.fmt(f)?;

@@ -51,6 +51,10 @@ pub enum Command {
     /// Run the Stuff linter on the given files or directories.
     Check(Box<CheckCommand>),
     /// Run the Stuff formatter on the given files or directories.
+    ///
+    /// Stuff formats expressions before Stata expands macros. If macros supply
+    /// quotes around part of a statement, spacing changes can alter the string.
+    /// Append `// fmt: skip` to that statement to preserve its exact text.
     Format(FormatCommand),
     /// Display Stuff's version
     Version {

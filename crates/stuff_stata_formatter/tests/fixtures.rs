@@ -207,6 +207,35 @@ fn endings_and_suppressed_bytes() {
 }
 
 #[test]
+fn skip_on_terminator_protects_the_whole_statement() {
+    let short = "#d ;\ngen x=1\n    ; // fmt: skip\n#d cr\n";
+    let long = "#d ;\nregress price mpg weight headroom trunk length turn displacement, level(95)    vce(robust)\n    ; // fmt: skip\n#d cr\n";
+    let adjacent = "#d ;\ngen a=1;  gen x=1\n    ; // fmt: skip\ngen y=2;\n#d cr\n";
+    let expected = "#d ;\ngen a = 1;  gen x=1\n    ; // fmt: skip\ngen y = 2;\n#d cr\n";
+    for width in [20, 88] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        assert_format(short, short, &options);
+        assert_format(long, long, &options);
+        assert_format(adjacent, expected, &options);
+    }
+
+    let nested =
+        "#d ;\r\nif 1 {;\r\n  gen x=1+2\r\n  ;  // fmt: skip\r\ngen y=2;\r\n};\r\n#d cr\r\n";
+    let options = StataFormatOptions::default();
+    assert_format(
+        nested,
+        &nested.replace("gen y=2;", "    gen y = 2;"),
+        &options,
+    );
+    assert_format(
+        "#d ;\ngen x=1;\n// fmt: skip\ngen y=2;\n#d cr\n",
+        "#d ;\ngen x = 1;\n// fmt: skip\ngen y = 2;\n#d cr\n",
+        &options,
+    );
+}
+
+#[test]
 fn command_text_and_local_calls() {
     let options = StataFormatOptions::default();
     for input in [
