@@ -1,4 +1,4 @@
-181106 bytes, 4406 statements, 375 comments, 181 continuations, 377 opaque ranges
+181106 bytes, 4406 statements, 375 comments, 181 continuations, 354 opaque ranges
 Mata 87181..87211 inline
 Mata 107494..107525 inline
 Mata 109753..109811 inline
@@ -43,7 +43,6 @@ Mata 180038..181102 block
 23251..23289 RerrangeEqs
 23310..23328 QuotedRowNames
 23373..23419 MakeQuotedFullnames
-23950..23965 `B'[`i',`j']==1
 24454..24498 ExpandEqVarlist
 24512..24545 DropOrKeep
 24656..24679 QuotedRowNames
@@ -54,7 +53,6 @@ Mata 180038..181102 block
 25371..25428 MakeQuotedFullnames
 26038..26070 GetVarnamesFromOrder
 26516..26633 ReorderEqsInIndicate
-27332..27353 [`r',`j']>=.
 28677..28722 NumberMlabels
 29538..29617 EqReplaceCons
 30577..30611 PrepareRefcat
@@ -132,8 +130,6 @@ Mata 180038..181102 block
 58306..58350 WriteStrLines
 58588..58648 CompileVarl,
 58724..58823 VarInList
-59097..59120 [`r',1]==1
-59263..59311 [rownumb(`D',`"`eqr':`var'"'),1]==1
 59981..60173 StableSubinstr
 60250..60372 StableSubinstr
 60798..60846 Abbrev
@@ -143,18 +139,11 @@ Mata 180038..181102 block
 61672..61751 StableSubinstr
 62215..62299 StableSubinstr
 63741..63789 Abbrev
-65415..65460 `B'[`rr',`m'*`droppedpos']==1
-65495..65509 `first'[1,`m']
-65829..65873 [`rr',`m']>=.y
-66210..66229 `_`vi'_l'[`rr',`m']
 66370..66504 vFormat
-66614..66633 `_`vi'_u'[`rr',`m']
 66774..66908 vFormat
-67086..67132 [`rr',`m']>=.y
 67289..67378 CellStars
 67489..67555 MakeSign
 67669..67832 MakeSign
-68172..68189 `_`vi''[`rr',`m']
 68219..68349 vFormat
 68926..68991 Stars
 70463..70528 Stars
@@ -182,15 +171,12 @@ Mata 180038..181102 block
 78707..78754 Abbrev
 78871..78988 WriteBegin
 79209..79268 Abbrev
-80975..80989 `St'[`rr',`m']
 81535..81635 vFormat
-82389..82403 `St'[`rr',`m']
 82512..82617 vFormat
 83438..83483 Stars
 84304..84373 WriteEnd
 84428..84507 StableSubinstr
 84965..85049 InsertAtVariables
-85263..85274 `D'[1,1]!=0
 89519..89531 `theoptions'
 89618..89641 c_local
 89654..89669 c_local
@@ -249,11 +235,8 @@ Mata 180038..181102 block
 109462..109474 mat_capp
 109520..109521 *
 109846..109858 mat_capp
-110157..110188 `bc'[`i',1]==0
 110611..110631 QuotedRowNames
 112007..112043 `Stata11'
-118265..118288 [`s',`ni']<.y
-119300..119319 `bbs'[`s',`ni']==.y
 120942..120969 c_local
 124486..124538 _estout_mat_capp
 125046..125069 SEQMerge
@@ -264,10 +247,8 @@ Mata 180038..181102 block
 126475..126503 CopyColFromTo
 126879..126909 CopyColFromTo
 127308..127326 ComputeCoefs_t
-127979..128001 `dfmi'[1,`i']<=`dfmax'
 128465..128486 ComputeCoefs_ci
 128541..128562 ComputeCoefs_ci
-129227..129249 `dfmi'[1,`i']<=`dfmax'
 129851..129883 CopyColFromTo
 129939..129971 CopyColFromTo
 130030..130065 CopyColFromTo
@@ -280,7 +261,6 @@ Mata 180038..181102 block
 134196..134211 c_local
 134852..134921 c_local
 135268..135304 c_local
-135597..135614 `Bsub'[`r',`c']<.
 135719..135740 c_local
 135974..136001 c_local
 136321..136340 c_local
@@ -331,7 +311,6 @@ Mata 180038..181102 block
 157631..157663 c_local
 157889..157921 c_local
 157967..157983 c_local
-158635..158651 `Bttt'[`i',1]<.z
 159258..159290 c_local
 159328..159349 c_local
 159844..159877 c_local
@@ -341,7 +320,6 @@ Mata 180038..181102 block
 160093..160130 c_local
 160439..160470 c_local
 160476..160515 c_local
-160840..160860 `B'[`row',
 161096..161129 c_local
 161221..161253 c_local
 161259..161295 c_local
@@ -351,7 +329,6 @@ Mata 180038..181102 block
 163208..163241 c_local
 163247..163282 c_local
 163439..163454 c_local
-163934..163948 `bt'[`r',1]<.z
 164140..164161 c_local
 164220..164246 ParseEqVarlistRelax
 164252..164270 QuotedRowNames

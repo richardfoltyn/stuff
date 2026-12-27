@@ -1,4 +1,8 @@
-use crate::{Mode, ParseError, lexer::Lexer};
+use crate::{
+    Mode, ParseError,
+    lexer::Lexer,
+    parser::{condition_end, embedded_language, simple_prefix},
+};
 use ruff_text_size::{Ranged, TextSize};
 use stuff_stata_ast::{
     Delimiter, ProtectedKind,
@@ -47,21 +51,35 @@ impl<'src> TokenSource<'src> {
             }
             if !kind.is_trivia() {
                 tokens.push(token);
-                if kind == TokenKind::Colon && tokens.len() >= 2 {
-                    let name = tokens[tokens.len() - 2];
-                    let language = match &self.source[name.range()] {
-                        "mata" => ProtectedKind::Mata,
-                        "python" => ProtectedKind::Python,
-                        _ => continue,
-                    };
-                    if let Some(body) = self.lexer.inline_protected(language) {
-                        embedded = Some(language);
-                        self.tokens.push(body);
-                        tokens.push(body);
-                    }
+                if kind == TokenKind::Colon
+                    && let Some(language) = self.inline_language(tokens)
+                    && let Some(body) = self.lexer.inline_protected(language)
+                {
+                    embedded = Some(language);
+                    self.tokens.push(body);
+                    tokens.push(body);
                 }
             }
         }
+    }
+
+    fn inline_language(&self, tokens: &[Token]) -> Option<ProtectedKind> {
+        let [before @ .., name, _colon] = tokens else {
+            return None;
+        };
+        let language = embedded_language(&self.source[name.range()])?;
+        // The name in `by m:`, `frame m:` or `local m:` is not a command.
+        let mut prior = before.rsplit(|t| t.kind() == TokenKind::Colon).next()?;
+        let text = |t: &Token| &self.source[t.range()];
+        while let Some((first, rest)) = prior.split_first() {
+            match text(first) {
+                "if" => prior = &rest[condition_end(self.source, rest)..],
+                "else" => prior = rest,
+                word if simple_prefix(word) => prior = rest,
+                _ => return None,
+            }
+        }
+        Some(language)
     }
 
     pub(crate) fn protected(&mut self, kind: ProtectedKind) -> (Token, bool) {

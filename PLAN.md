@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 2 is complete.** Phase 3 is next. Start with the [phase 3 handoff](#phase-3-handoff) and the [phase 2 baseline](#phase-2-baseline).
+**Phase 2.1 is complete.** Phase 3 is next. Start with the [phase 3 handoff](#phase-3-handoff) and the [parser corrections](#phase-21-parser-corrections).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -39,6 +39,7 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | --- | --- | --- |
 | 1. Workspace and fixtures | Integration owner sets up the Cargo workspace, pins dependencies, imports the SSC fixtures and establishes Ruff's CLI entry points. | Build the binary, exercise help and version, verify all ten hashes offline and record the initial dependency tree and stripped size. |
 | 2. Shared Stata parser | One owner implements the AST, lexer, parser, trivia and indexes. Start with statement boundaries, then command structure and expressions. | Exercise syntax diagnostics through `stuff check` on an explicit file. Pass the parser and SSC structural assertions below, including explicit checks of opaque ranges. Review the shared API before parallel work. |
+| 2.1. Parser corrections | Fix the six cases identified in the phase 2 review before using the parser for automatic edits. | Verify subscript and weight boundaries, continued star comments, short delimiter directives, frame blocks, single-line conditions and abbreviated commands. Cover them with regression tests and rerun the SSC suite. |
 | 3. End-to-end examples | Integration owner wires settings, discovery, stdin, diagnostic rendering, fix application and the printer through the real CLI. | Demonstrate `ABR003` and four-space block indentation on files and stdin. Exercise report, diff and write modes. A second pass produces no changes. Establish the shared interfaces and record baseline timings. |
 | 4. Rules and CLI coverage | Work concurrently on the independent areas below. | Each area passes its fixtures, reports its upstream deviations and identifies any remaining pending decisions. |
 | 5. Integration and release review | Integration owner reconciles changes and runs the combined review. | Check the release criteria below against the final tree. |
@@ -59,13 +60,21 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Phase 3 handoff
 
-Start from the phase 2 commit on `main`. Read the [Rust API mapping](#rust-api-mapping) and corresponding Ruff files before each component. Extend `stuff/src/lib.rs` and `commands/check.rs` with settings, discovery and stdin. Route files and stdin through the same in-memory lint and format entry points. Use `parse_unchecked` for diagnostics, `parse_module` for formatting and `Indexer::from_tokens` for trivia and statement boundaries.
+Start from the phase 2.1 commit on `main`. Read the [Rust API mapping](#rust-api-mapping) and corresponding Ruff files before each component. Extend `stuff/src/lib.rs` and `commands/check.rs` with settings, discovery and stdin. Route files and stdin through the same in-memory lint and format entry points. Use `parse_unchecked` for diagnostics, `parse_module` for formatting and `Indexer::from_tokens` for trivia and statement boundaries.
 
-Implement `ABR003` against `Weight.names` in calls and declarations. Use `ruff_diagnostics` edits and reparse after each fix pass. Print four-space blocks with `ruff_formatter`. Preserve `StmtProtected`, `StmtCommand.opaque`, `ExprOpaque`, comments and macro spellings. Verify report, diff and write modes, second-pass stability, and record corpus timings. The [open decisions](#decisions-for-the-next-design-discussion) remain for phase 4.
+Implement `ABR003` against `Weight.names` in calls and declarations. Check that `su x [aw=w]` expands the weight type while `generate y = x[pw] + 1` preserves the subscript. Use `ruff_diagnostics` edits and reparse after each fix pass. Print four-space blocks with `ruff_formatter`. Preserve `StmtProtected`, `StmtCommand.opaque`, `ExprOpaque`, comments and macro spellings. Verify report, diff and write modes, second-pass stability, and record corpus timings. The [open decisions](#decisions-for-the-next-design-discussion) remain for phase 4.
+
+### Phase 2.1 parser corrections
+
+The parser distinguishes observation subscripts from weight clauses and accepts subscripts in single-line `if` conditions. `ExprSubscript` follows Ruff's `value` and `slice` layout with an optional `column` for Stata matrix indexing. Frame blocks use the existing prefix block representation. The lexer preserves a continued star comment as one token, so `C001` can skip the entire comment if its source range spans multiple physical lines.
+
+The parser accepts `#d`, `#de`, `su`, `g`, `ge`, `inp`, `inpu` and `m:` in their respective contexts. The SSC snapshots now contain 827 opaque ranges, down from 866. The parser recognized 35 matrix expressions, three `su` statements in `oaxaca.ado` and one `_b[_cons]` expression in `reghdfe.ado`.
+
+Rustfmt, strict Clippy, the locked offline release build and all 28 tests passed, including eight new regression tests. The release CLI accepted all ten SSC files. Its acceptance and rejection decisions agreed with Stata 19 on 30 targeted do-files. The stripped Linux x86-64 binary measured 874,080 bytes. The two unused dependency warnings from phase 2 remain until phase 3.
 
 ### Phase 2 baseline
 
-The locked offline release build, Rustfmt, strict Clippy and all 20 tests passed. `stuff check` returned 0 for all ten SSC files and 1 for malformed syntax and invalid UTF-8 with Unicode locations. The stripped Linux x86-64 binary measured 865,888 bytes with 82 external packages in the normal and build dependency tree. The fixtures verified all hashes, exact reconstruction of 456,139 bytes, containment, recovery and the [structural assertions](#test-suite). The [snapshots](crates/stuff_stata_parser/tests/snapshots/) pin 8,348 statements, 1,066 comments, 464 continuations, 70 inline Mata calls, four Mata blocks, one input block and 866 opaque ranges. Most opacity comes from package-specific commands and dynamic fragments. The command grammar is a subset. Macro expansion and embedded language validation are outside the grammar.
+At `c078014`, the locked offline release build, Rustfmt, strict Clippy and all 20 tests passed. `stuff check` returned 0 for all ten SSC files and 1 for malformed syntax and invalid UTF-8 with Unicode locations. The stripped Linux x86-64 binary measured 865,888 bytes with 82 external packages in the normal and build dependency tree. The fixtures verified all hashes, exact reconstruction of 456,139 bytes, containment, recovery and the [structural assertions](#test-suite). The [snapshots](crates/stuff_stata_parser/tests/snapshots/) recorded 8,348 statements, 1,066 comments, 464 continuations, 70 inline Mata calls, four Mata blocks, one input block and 866 opaque ranges. Most opacity comes from package-specific commands and dynamic fragments. The command grammar is a subset. Macro expansion and embedded language validation are outside the grammar.
 
 Compared with Ruff 0.17.7:
 

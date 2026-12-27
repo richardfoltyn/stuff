@@ -1,6 +1,9 @@
 use crate::{ParseErrorType, ParseOptions, parse_module, parse_unchecked};
 use ruff_text_size::Ranged;
-use stuff_stata_ast::{Expr, Operator, ProtectedKind, Stmt, token::TokenKind};
+use stuff_stata_ast::{
+    BlockKind, Delimiter, Expr, Operator, ProtectedKind, Stmt, token::TokenKind,
+};
+use stuff_stata_index::Indexer;
 
 #[test]
 fn command_structure() {
@@ -155,4 +158,230 @@ fn recovery_at_semicolon() {
     assert_eq!(parsed.errors()[0].error, ParseErrorType::ExpectedExpression);
     let stuff_stata_ast::Mod::Module(module) = parsed.syntax();
     assert_eq!(&source[module.body.last().unwrap().range()], "count");
+}
+
+#[test]
+fn subscripts_and_weights() {
+    for name in ["aw", "fw", "iw", "pw", "weight", "pweight"] {
+        let source = format!("generate y = x[{name}] + 1");
+        let parsed = parse_module(&source).unwrap();
+        let Stmt::Command(command) = &parsed.suite()[0] else {
+            panic!()
+        };
+        assert!(command.weights.is_empty() && command.opaque.is_empty());
+        let Some(Expr::BinOp(sum)) = &command.assignment else {
+            panic!()
+        };
+        assert_eq!(&source[sum.range], format!("x[{name}] + 1"));
+        let Expr::Subscript(indexed) = &*sum.left else {
+            panic!()
+        };
+        assert_eq!(&source[indexed.value.range()], "x");
+        assert_eq!(&source[indexed.slice.range()], name);
+    }
+
+    let source = "su x if x[pw] > 0 [aw=w[1]]";
+    let parsed = parse_module(source).unwrap();
+    let Stmt::Command(command) = &parsed.suite()[0] else {
+        panic!()
+    };
+    assert_eq!(
+        &source[command.qualifier.as_ref().unwrap().range()],
+        "x[pw] > 0"
+    );
+    assert_eq!(command.weights.len(), 1);
+    assert_eq!(&source[command.weights[0].names[0]], "aw");
+    assert_eq!(
+        &source[command.weights[0].expression.as_ref().unwrap().range()],
+        "w[1]"
+    );
+    for invalid in ["g y = x[pw] +", "ge y =", "su y [aw=]"] {
+        assert_eq!(
+            parse_module(invalid).unwrap_err().error,
+            ParseErrorType::ExpectedExpression
+        );
+    }
+}
+
+#[test]
+fn subscript_in_single_line_if() {
+    let source = "if (x[1] == 1) display 1234\nif x[_n - 1] g flag = 1";
+    let parsed = parse_module(source).unwrap();
+    for (stmt, condition, body) in [
+        (&parsed.suite()[0], "(x[1] == 1)", "display 1234"),
+        (&parsed.suite()[1], "x[_n - 1]", "g flag = 1"),
+    ] {
+        let Stmt::If(node) = stmt else { panic!() };
+        assert_eq!(&source[node.condition.as_ref().unwrap().range()], condition);
+        assert_eq!(&source[node.body.range()], body);
+    }
+    assert!(parse_module("if (x[1] == 1)").is_err());
+}
+
+#[test]
+fn matrix_subscript_preserves_both_indices() {
+    let source = "if A[rownumb(A, \"x\"), 2] == 1 local result 1";
+    let parsed = parse_module(source).unwrap();
+    let Stmt::If(node) = &parsed.suite()[0] else {
+        panic!()
+    };
+    let Some(Expr::BinOp(condition)) = &node.condition else {
+        panic!()
+    };
+    let Expr::Subscript(indexed) = &*condition.left else {
+        panic!()
+    };
+    assert_eq!(&source[indexed.slice.range()], "rownumb(A, \"x\")");
+    assert_eq!(&source[indexed.column.as_ref().unwrap().range()], "2");
+    assert_eq!(&source[node.body.range()], "local result 1");
+}
+
+#[test]
+fn star_comments_cover_whole_logical_lines() {
+    for comment in [
+        "* disabled /// with a note\r\ngenerate y =",
+        "* disabled ///\n///\ngenerate y =",
+        "* before /*\n/* nested */\ngenerate x =\n*/ after",
+        "* before /* hidden */ ///\nend",
+    ] {
+        let source = format!("{comment}\ncount");
+        let parsed = parse_module(&source).unwrap();
+        let index = Indexer::from_tokens(parsed.tokens(), &source);
+        assert_eq!(parsed.tokens()[0].kind(), TokenKind::StarComment);
+        assert_eq!(index.comment_ranges().len(), 1);
+        assert_eq!(&source[index.comment_ranges()[0]], comment);
+        assert_eq!(parsed.suite().len(), 1);
+        assert_eq!(&source[parsed.suite()[0].range()], "count");
+    }
+    for comment in [
+        "* attached///",
+        "* // /// /*",
+        "* \" /// /*\"",
+        "* `\"a \" /// /*\"'",
+    ] {
+        let source = format!("{comment}\ngenerate y =");
+        let error = parse_module(&source).unwrap_err();
+        assert_eq!(error.error, ParseErrorType::ExpectedExpression);
+    }
+    let error = parse_module("* unclosed /*\ncount").unwrap_err();
+    assert_eq!(error.error, ParseErrorType::UnterminatedComment);
+}
+
+#[test]
+fn short_delimiter_directives() {
+    let source = "#d ;\nlocal x =\n1; count;\n#de cr\ncount\ncount";
+    let parsed = parse_module(source).unwrap();
+    let [
+        Stmt::Directive(start),
+        Stmt::Macro(value),
+        Stmt::Command(_),
+        Stmt::Directive(end),
+        Stmt::Command(_),
+        Stmt::Command(_),
+    ] = parsed.suite().as_slice()
+    else {
+        panic!()
+    };
+    assert_eq!(start.delimiter, Delimiter::Semicolon);
+    assert_eq!(end.delimiter, Delimiter::Cr);
+    assert_eq!(&source[value.range], "local x =\n1");
+    assert_eq!(
+        parse_module("#d x").unwrap_err().error,
+        ParseErrorType::InvalidDelimiter
+    );
+}
+
+#[test]
+fn frame_blocks_and_colon_prefixes() {
+    let source = "frame create data\nframe data {\n    frame `name' {\n        count\n    }\n}\nframe data: count";
+    let parsed = parse_module(source).unwrap();
+    let [
+        Stmt::Command(create),
+        Stmt::Block(outer),
+        Stmt::Command(single),
+    ] = parsed.suite().as_slice()
+    else {
+        panic!()
+    };
+    assert_eq!(create.prefixes.as_slice(), &[]);
+    assert_eq!(outer.kind, BlockKind::Prefix);
+    assert_eq!(&source[outer.prefixes[0].arguments.unwrap()], "data");
+    let Stmt::Block(inner) = &outer.body[0] else {
+        panic!()
+    };
+    assert_eq!(&source[inner.prefixes[0].arguments.unwrap()], "`name'");
+    assert_eq!(&source[inner.body[0].range()], "count");
+    assert_eq!(&source[single.prefixes[0].range], "frame data:");
+    assert_eq!(
+        parse_module("frame data {\ncount").unwrap_err().error,
+        ParseErrorType::ExpectedClosingBrace
+    );
+}
+
+#[test]
+fn abbreviated_protected_commands() {
+    for (header, expected) in [
+        ("inp x", ProtectedKind::Input),
+        ("inpu x", ProtectedKind::Input),
+        ("m:", ProtectedKind::Mata),
+        ("m: /* comment */", ProtectedKind::Mata),
+        ("quietly m", ProtectedKind::Mata),
+    ] {
+        let source = format!("{header}\ngenerate x =\nend\ncount");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::Protected(block), Stmt::Command(_)] = parsed.suite().as_slice() else {
+            panic!()
+        };
+        assert_eq!(block.kind, expected);
+        assert_eq!(&source[block.body], "generate x =\n");
+        assert_eq!(&source[block.end.unwrap()], "end");
+    }
+    let source =
+        "m: /* comment */ x = y'\nif 1 cap m: f()\nma list\nmat list A\nlocal m: word 1 of a b";
+    let parsed = parse_module(source).unwrap();
+    let [
+        Stmt::Protected(inline),
+        Stmt::If(branch),
+        Stmt::Command(_),
+        Stmt::Command(_),
+        Stmt::Macro(_),
+    ] = parsed.suite().as_slice()
+    else {
+        panic!()
+    };
+    assert_eq!(&source[inline.body], " /* comment */ x = y'");
+    assert!(matches!(*branch.body, Stmt::Protected(_)));
+    let index = Indexer::from_tokens(parsed.tokens(), source);
+    assert_eq!(index.protected_ranges().len(), 2);
+    assert_eq!(index.protected_ranges()[0], inline.body);
+}
+
+#[test]
+fn m_as_prefix_argument_is_not_mata() {
+    for prefix in ["by m", "by group m", "frame m", "quietly frame m"] {
+        let source = format!("{prefix}: su x [aw=w]");
+        let parsed = parse_module(&source).unwrap();
+        let Stmt::Command(command) = &parsed.suite()[0] else {
+            panic!()
+        };
+        assert_eq!(&source[command.name], "su");
+        assert_eq!(&source[command.weights[0].range], "[aw=w]");
+        assert!(
+            !parsed
+                .tokens()
+                .iter()
+                .any(|token| token.kind() == TokenKind::Protected)
+        );
+    }
+    for prefix in [
+        "if 1 frame m",
+        "if 1 bysort m",
+        "else if (x[1]) quietly frame m",
+    ] {
+        let source = format!("{prefix}: g x =");
+        assert_eq!(
+            parse_module(&source).unwrap_err().error,
+            ParseErrorType::ExpectedExpression
+        );
+    }
 }

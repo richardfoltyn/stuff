@@ -1,4 +1,4 @@
-use super::{Parser, span};
+use super::{Parser, command::name_end, condition_end, span};
 use crate::ParseErrorType;
 use ruff_text_size::{Ranged, TextRange};
 use stuff_stata_ast::{
@@ -9,6 +9,21 @@ use stuff_stata_ast::{
 
 pub(super) fn abbreviation(word: &str, full: &str, minimum: usize) -> bool {
     word.len() >= minimum && full.starts_with(word)
+}
+
+pub(crate) fn embedded_language(word: &str) -> Option<ProtectedKind> {
+    match word {
+        "m" | "mata" => Some(ProtectedKind::Mata),
+        "python" => Some(ProtectedKind::Python),
+        _ => None,
+    }
+}
+
+pub(crate) fn simple_prefix(word: &str) -> bool {
+    abbreviation(word, "capture", 3)
+        || abbreviation(word, "quietly", 3)
+        || abbreviation(word, "noisily", 3)
+        || word == "nobreak"
 }
 
 impl Parser<'_> {
@@ -39,16 +54,12 @@ impl Parser<'_> {
             && rest
                 .get(1)
                 .is_none_or(|t| !matches!(self.text(*t), "drop" | "list" | "dir" | "query"));
-        let protected = match word {
-            "input" => Some(ProtectedKind::Input),
-            "mata" | "python" if rest.len() == 1 || rest[1].kind() == K::Colon => {
-                Some(if word == "mata" {
-                    ProtectedKind::Mata
-                } else {
-                    ProtectedKind::Python
-                })
-            }
-            _ => None,
+        let protected = if abbreviation(word, "input", 3) {
+            Some(ProtectedKind::Input)
+        } else if rest.len() == 1 || rest.get(1).is_some_and(|t| t.kind() == K::Colon) {
+            embedded_language(word)
+        } else {
+            None
         };
         if let Some(kind) = protected {
             return self.parse_protected(&tokens, rest, kind);
@@ -86,7 +97,7 @@ impl Parser<'_> {
                 let split = if kind == BlockKind::Else {
                     0
                 } else {
-                    self.condition_end(arguments)
+                    condition_end(self.source, arguments)
                 };
                 if split < arguments.len() {
                     let condition = self.parse_expression(&arguments[..split]);
@@ -187,17 +198,13 @@ impl Parser<'_> {
                 expression,
             });
         }
-        if matches!(word, "mata" | "python")
+        if let Some(kind) = embedded_language(word)
             && rest.get(1).is_some_and(|t| t.kind() == K::Colon)
             && rest.len() > 2
         {
             return Stmt::Protected(StmtProtected {
                 range,
-                kind: if word == "mata" {
-                    ProtectedKind::Mata
-                } else {
-                    ProtectedKind::Python
-                },
+                kind,
                 header: span(&tokens[..tokens.len() - rest.len() + 2]),
                 body: span(&rest[2..]),
                 end: None,
@@ -249,13 +256,17 @@ impl Parser<'_> {
         let mut prefixes = Vec::new();
         while let Some(&first) = tokens.first() {
             let word = self.text(first);
-            let simple = abbreviation(word, "capture", 3)
-                || abbreviation(word, "quietly", 3)
-                || abbreviation(word, "noisily", 3)
-                || word == "nobreak"
+            let simple = simple_prefix(word)
                 || word == "break" && tokens.get(1).is_some_and(|t| t.kind() == K::Lbrace);
             let mut end = if simple {
                 1
+            } else if word == "frame"
+                && tokens.len() >= 3
+                && tokens.last().is_some_and(|t| t.kind() == K::Lbrace)
+                && name_end(&tokens[1..]) == tokens.len() - 2
+            {
+                // Leave the opening brace for the prefix block parser.
+                tokens.len() - 1
             } else if matches!(
                 word,
                 "by" | "bysort"

@@ -1,4 +1,4 @@
-66385 bytes, 1075 statements, 123 comments, 64 continuations, 117 opaque ranges
+66385 bytes, 1075 statements, 123 comments, 64 continuations, 114 opaque ranges
 Mata 25198..25222 inline
 Mata 26586..26619 inline
 Mata 27090..27114 inline
@@ -62,9 +62,6 @@ Mata 41380..66383 block
 18829..18867 Marksubpop
 19333..19352 est
 19552..19571 est
-20616..20681 su
-20799..20859 su
-21141..21184 su
 21524..21557 `qui'
 21811..21982 `qui'
 22035..22172 `qui'

@@ -43,6 +43,7 @@ pub enum Expr {
     UnaryOp(ExprUnaryOp),
     BinOp(ExprBinOp),
     Call(ExprCall),
+    Subscript(ExprSubscript),
     Group(ExprGroup),
     Opaque(ExprOpaque),
 }
@@ -55,6 +56,7 @@ impl Ranged for Expr {
             Self::UnaryOp(node) => node.range,
             Self::BinOp(node) => node.range,
             Self::Call(node) => node.range,
+            Self::Subscript(node) => node.range,
             Self::Group(node) => node.range,
             Self::Opaque(node) => node.range,
         }
@@ -275,6 +277,19 @@ pub struct ExprCall {
     pub arguments: Vec<Expr>,
 }
 impl Ranged for ExprCall {
+    fn range(&self) -> TextRange {
+        self.range
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExprSubscript {
+    pub range: TextRange,
+    pub value: Box<Expr>,
+    /// Observation index or matrix row.
+    pub slice: Box<Expr>,
+    pub column: Option<Box<Expr>>,
+}
+impl Ranged for ExprSubscript {
     fn range(&self) -> TextRange {
         self.range
     }

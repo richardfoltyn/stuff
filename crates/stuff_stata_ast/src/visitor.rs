@@ -94,6 +94,13 @@ pub fn walk_expr<'a, V: Visitor<'a> + ?Sized>(visitor: &mut V, expr: &'a Expr) {
                 visitor.visit_expr(arg);
             }
         }
+        Expr::Subscript(node) => {
+            visitor.visit_expr(&node.value);
+            visitor.visit_expr(&node.slice);
+            if let Some(column) = &node.column {
+                visitor.visit_expr(column);
+            }
+        }
         Expr::Group(node) => visitor.visit_expr(&node.expression),
         Expr::Name(_) | Expr::Macro(_) | Expr::Literal(_) | Expr::Opaque(_) => {}
     }

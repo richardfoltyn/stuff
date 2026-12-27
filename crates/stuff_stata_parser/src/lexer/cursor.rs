@@ -43,4 +43,19 @@ impl<'src> Cursor<'src> {
     pub(super) fn newline(&mut self) -> bool {
         self.eat("\r\n") || self.eat("\r") || self.eat("\n")
     }
+
+    /// Consume the body after the opening marker, including its matching close.
+    pub(super) fn block_comment_body(&mut self) -> bool {
+        let mut depth = 1;
+        while depth > 0 {
+            if self.eat("/*") {
+                depth += 1;
+            } else if self.eat("*/") {
+                depth -= 1;
+            } else if self.bump().is_none() {
+                return false;
+            }
+        }
+        true
+    }
 }

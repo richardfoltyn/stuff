@@ -25,6 +25,11 @@ impl PartialEq for ComparableExpr<'_> {
                         .map(Self)
                         .eq(b.arguments.iter().map(Self))
             }
+            (Expr::Subscript(a), Expr::Subscript(b)) => {
+                Self(&a.value) == Self(&b.value)
+                    && Self(&a.slice) == Self(&b.slice)
+                    && a.column.as_deref().map(Self) == b.column.as_deref().map(Self)
+            }
             (Expr::Opaque(a), Expr::Opaque(b)) => std::ptr::eq(a, b),
             _ => false,
         }

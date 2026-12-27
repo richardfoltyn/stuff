@@ -49,6 +49,14 @@ impl<'src> Lexer<'src> {
         let start = self.cursor.offset();
         let mut cursor = self.cursor.clone();
         cursor.eat_while(is_space);
+        // A comment alone after the colon still opens a block. Look ahead
+        // without consuming the header's trivia unless there is inline code.
+        while cursor.eat("/*") {
+            if !cursor.block_comment_body() {
+                return None;
+            }
+            cursor.eat_while(is_space);
+        }
         if cursor.rest().is_empty()
             || cursor.rest().starts_with(['\r', '\n'])
             || cursor.rest().starts_with("//")
@@ -56,6 +64,7 @@ impl<'src> Lexer<'src> {
         {
             return None;
         }
+        self.cursor = cursor;
         let mut quoted = None;
         while let Some(c) = self.cursor.first() {
             if quoted.is_none() && kind == ProtectedKind::Mata && is_space(c) {
@@ -230,16 +239,8 @@ impl<'src> Lexer<'src> {
     }
 
     fn block_comment(&mut self, start: TextSize) {
-        let mut depth = 1;
-        while depth > 0 {
-            if self.cursor.eat("/*") {
-                depth += 1;
-            } else if self.cursor.eat("*/") {
-                depth -= 1;
-            } else if self.cursor.bump().is_none() {
-                self.error(ParseErrorType::UnterminatedComment, start);
-                break;
-            }
+        if !self.cursor.block_comment_body() {
+            self.error(ParseErrorType::UnterminatedComment, start);
         }
     }
     fn braced_global(&mut self, start: TextSize) {
@@ -287,7 +288,7 @@ impl<'src> Lexer<'src> {
         let keyword = cursor.rest();
         cursor.eat_while(is_name);
         let keyword = &keyword[..keyword.len() - cursor.rest().len()];
-        if keyword.len() < 3 || !"delimit".starts_with(keyword) {
+        if keyword.is_empty() || !"delimit".starts_with(keyword) {
             return false;
         }
         cursor.eat_while(is_space);
@@ -307,19 +308,43 @@ impl<'src> Lexer<'src> {
     }
 
     fn star_comment(&mut self) {
-        if self.delimiter == Delimiter::Cr {
-            self.cursor.eat_while(|c| !is_newline(c));
-            return;
-        }
+        // A star consumes a logical line. Keep continued text in the same
+        // trivia token so downstream rules cannot edit it as executable code.
+        let newline_ends = self.delimiter == Delimiter::Cr;
+        let mut slash_allowed = false;
         let mut quoted = false;
+        let mut compound_depth = 0;
         while let Some(c) = self.cursor.first() {
-            if c == ';' && !quoted {
+            if newline_ends && is_newline(c) {
                 break;
             }
-            if c == '"' {
+            let start = self.cursor.offset();
+            if !quoted && self.cursor.eat("`\"") {
+                compound_depth += 1;
+            } else if compound_depth > 0 && self.cursor.eat("\"'") {
+                compound_depth -= 1;
+            } else if compound_depth == 0 && c == '"' {
                 quoted = !quoted;
+                self.cursor.bump();
+            } else if quoted || compound_depth > 0 {
+                self.cursor.bump();
+            } else if !newline_ends && c == ';' {
+                break;
+            } else if self.cursor.eat("/*") {
+                self.block_comment(start);
+            } else if slash_allowed && self.cursor.eat("//") {
+                let continued = self.cursor.eat("/");
+                self.cursor.eat_while(|ch| !is_newline(ch));
+                if newline_ends && !continued {
+                    break;
+                }
+                self.cursor.newline();
+                slash_allowed = true;
+                continue;
+            } else {
+                self.cursor.bump();
             }
-            self.cursor.bump();
+            slash_allowed = c.is_whitespace();
         }
     }
 

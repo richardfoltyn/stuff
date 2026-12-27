@@ -1,6 +1,8 @@
 use crate::{ParseError, ParseErrorType, Parsed, token_source::TokenSource};
+pub(crate) use expression::condition_end;
 pub use options::ParseOptions;
 use ruff_text_size::{Ranged, TextLen, TextRange, TextSize};
+pub(crate) use statement::{embedded_language, simple_prefix};
 use stuff_stata_ast::{
     Delimiter, Mod, ModModule, Suite,
     token::{Token, TokenKind},

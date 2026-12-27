@@ -30,7 +30,7 @@ fn group_end(tokens: &[Token], start: usize) -> usize {
     tokens.len()
 }
 
-fn name_end(tokens: &[Token]) -> usize {
+pub(super) fn name_end(tokens: &[Token]) -> usize {
     let mut end = 1;
     while end < tokens.len()
         && tokens[end - 1].end() == tokens[end].start()
@@ -46,7 +46,7 @@ fn name_end(tokens: &[Token]) -> usize {
 
 fn has_varlist(name: &str) -> bool {
     abbreviation(name, "regress", 3)
-        || abbreviation(name, "summarize", 3)
+        || abbreviation(name, "summarize", 2)
         || abbreviation(name, "describe", 3)
         || [
             "d",
@@ -81,7 +81,7 @@ fn has_varlist(name: &str) -> bool {
         .contains(&name)
 }
 fn has_assignment(name: &str) -> bool {
-    abbreviation(name, "generate", 3)
+    abbreviation(name, "generate", 1)
         || abbreviation(name, "scalar", 3)
         || matches!(name, "replace" | "egen")
 }
@@ -246,11 +246,14 @@ impl Parser<'_> {
             let mut next = pos + 1;
             if matches!(token.kind(), K::Lpar | K::Lsqb) {
                 next = group_end(args, pos);
+                // A variable named pw can also occur in an observation subscript, x[pw].
+                // Only a weight declaration can omit the equals sign.
                 if token.kind() == K::Lsqb
                     && args
                         .get(pos + 1)
                         .is_some_and(|t| weight_name(self.text(*t)))
-                    && (syntax || varlist)
+                    && (syntax
+                        || varlist && args.get(pos + 2).is_some_and(|t| t.kind() == K::Equal))
                 {
                     self.parse_clause(command, clause, &args[start..pos], varlist);
                     self.parse_weight(command, &args[pos..next], syntax);
@@ -358,15 +361,12 @@ impl Parser<'_> {
                     .filter(|t| weight_name(self.text(**t)))
                     .map(Ranged::range),
             );
-        } else if inner.get(1).is_some_and(|token| token.kind() == K::Equal) {
+        } else {
             names.push(inner[0].range());
             expression = self.parse_expression(&inner[2..]);
             if expression.is_none() {
                 self.error(ParseErrorType::ExpectedExpression, inner[1].range());
             }
-        } else {
-            command.opaque.push(span(tokens));
-            return;
         }
         command.weights.push(Weight {
             range: span(tokens),

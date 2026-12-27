@@ -1,4 +1,4 @@
-31860 bytes, 536 statements, 192 comments, 2 continuations, 102 opaque ranges
+31860 bytes, 536 statements, 192 comments, 2 continuations, 101 opaque ranges
 Mata 2611..2656 inline
 Mata 2759..2783 inline
 Mata 2786..2812 inline
@@ -129,7 +129,6 @@ Mata 31713..31771 inline
 24839..24887 _assert
 24959..24984 fvrevar
 25065..25101 _predict
-25162..25171 _b[_cons]
 25951..25961 timer
 26153..26179 r(t`start')
 26241..26248 r(t`i')

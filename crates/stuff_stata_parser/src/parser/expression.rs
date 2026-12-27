@@ -3,7 +3,7 @@ use crate::ParseErrorType;
 use ruff_text_size::Ranged;
 use stuff_stata_ast::{
     Expr, ExprBinOp, ExprCall, ExprGroup, ExprLiteral, ExprMacro, ExprName, ExprOpaque,
-    ExprUnaryOp, Operator,
+    ExprSubscript, ExprUnaryOp, Operator,
     token::{Token, TokenKind as K},
 };
 
@@ -67,6 +67,24 @@ impl ExpressionParser<'_> {
             range,
             value: self.source[range].to_owned(),
         })
+    }
+
+    fn parse_subscript_expression(&mut self, value: Expr, depth: usize) -> Option<Expr> {
+        let slice = self.parse_binary_expression_or_higher(1, depth)?;
+        let column = if self.eat(K::Comma) {
+            Some(Box::new(self.parse_binary_expression_or_higher(1, depth)?))
+        } else {
+            None
+        };
+        if !self.eat(K::Rsqb) {
+            return None;
+        }
+        Some(Expr::Subscript(ExprSubscript {
+            range: value.range().cover(self.tokens[self.position - 1].range()),
+            value: Box::new(value),
+            slice: Box::new(slice),
+            column,
+        }))
     }
 
     fn parse_binary_expression_or_higher(&mut self, minimum: u8, depth: usize) -> Option<Expr> {
@@ -136,6 +154,9 @@ impl ExpressionParser<'_> {
                 arguments,
             });
         }
+        if matches!(left, Expr::Name(_) | Expr::Macro(_)) && self.eat(K::Lsqb) {
+            left = self.parse_subscript_expression(left, depth + 1)?;
+        }
         while let Some(next) = self.current() {
             let Some((op, precedence)) = binary_operator(&self.source[next.range()]) else {
                 break;
@@ -184,16 +205,16 @@ impl Parser<'_> {
             range: span(tokens),
         }))
     }
+}
 
-    pub(super) fn condition_end(&self, tokens: &[Token]) -> usize {
-        let mut parser = ExpressionParser {
-            source: self.source,
-            tokens,
-            position: 0,
-        };
-        if parser.parse_binary_expression_or_higher(1, 0).is_none() {
-            return tokens.len();
-        }
-        parser.position
+pub(crate) fn condition_end(source: &str, tokens: &[Token]) -> usize {
+    let mut parser = ExpressionParser {
+        source,
+        tokens,
+        position: 0,
+    };
+    if parser.parse_binary_expression_or_higher(1, 0).is_none() {
+        return tokens.len();
     }
+    parser.position
 }
