@@ -282,6 +282,32 @@ fn line_length_and_combined_workflow() {
 }
 
 #[test]
+fn format_check_reports_deletion_only_edits() {
+    let test = CliTest::new();
+    let source = "    display 1\n";
+    test.write("deletion.do", source);
+    for output in ["json", "json-lines"] {
+        let report = test.run(&["format", "--check", "--output-format", output], b"", 1);
+        assert_eq!(report.stderr, b"");
+        let value: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
+        let row = if output == "json" { &value[0] } else { &value };
+        assert_eq!(row["code"], "unformatted");
+        assert_eq!(
+            row["fix"]["edits"],
+            serde_json::json!([{
+                "location": {"row": 1, "column": 1},
+                "end_location": {"row": 1, "column": 5},
+                "content": ""
+            }])
+        );
+        assert_eq!(
+            fs::read(test.0.join("deletion.do")).unwrap(),
+            source.as_bytes()
+        );
+    }
+}
+
+#[test]
 fn format_check_diagnostics() {
     let test = CliTest::new();
     let source = "local π=1\r\n";

@@ -48,7 +48,7 @@ fn clean(path: &Path) -> bool {
     path.file_name().is_some() && path.components().all(|c| matches!(c, Component::Normal(_)))
 }
 
-fn cli(dir: &Path) -> Command {
+pub(super) fn cli(dir: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_stuff"));
     command.current_dir(dir);
     for (name, _) in std::env::vars_os() {

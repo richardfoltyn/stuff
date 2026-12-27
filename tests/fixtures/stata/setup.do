@@ -13,6 +13,12 @@ if c(MP) {
     set processors 1
 }
 
+// Keep the installation's exclusions for the library inventory before
+// redirecting writable directories into this session's scratch space.
+foreach dir in site plus personal oldplace {
+    local original_`dir' = c(sysdir_`dir')
+}
+
 global S_ADO "BASE"
 sysdir set PLUS "`c(pwd)'/scratch/"
 sysdir set PERSONAL "`c(pwd)'/scratch/"

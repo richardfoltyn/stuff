@@ -185,9 +185,14 @@ fn write_changed(emitter: &mut Emitter, path: &Path, result: &FormatResult) -> R
             formatted,
         } => {
             let (old, new) = modified_range(unformatted, formatted);
-            fix = emitter
-                .machine_readable()
-                .then(|| Fix::safe_edit(Edit::range_replacement(formatted[new].to_owned(), old)));
+            fix = emitter.machine_readable().then(|| {
+                let edit = if new.is_empty() {
+                    Edit::range_deletion(old)
+                } else {
+                    Edit::range_replacement(formatted[new].to_owned(), old)
+                };
+                Fix::safe_edit(edit)
+            });
             (
                 unformatted.as_str(),
                 old,

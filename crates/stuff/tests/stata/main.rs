@@ -16,6 +16,7 @@ use std::{
 };
 
 mod cases;
+mod installed;
 mod observe;
 mod stage;
 
@@ -296,6 +297,12 @@ fn complete(dir: &Path, marker: &str) -> Result<()> {
 }
 
 #[test]
+#[ignore = "requires a licensed Stata installation with vendor source files"]
+fn installed_sources() -> Result<()> {
+    installed::run(&mut Runner::new()?)
+}
+
+#[test]
 #[ignore = "requires licensed Stata and staged runtime assets"]
 fn packages() -> Result<()> {
     let mut runner = Runner::new()?;
@@ -315,7 +322,7 @@ fn packages() -> Result<()> {
     for (id, case) in &cases {
         let skipped = runner.case(id, case, &manifest).with_context(|| {
             format!(
-                "{id} {} on Stata {}. Logs in {}. Reproduce with STUFF_STATA={} STUFF_STATA_CASE={id} cargo test -p stuff --test stata --locked --offline -- --ignored --nocapture",
+                "{id} {} on Stata {}. Logs in {}. Reproduce with STUFF_STATA={} STUFF_STATA_CASE={id} cargo test -p stuff --test stata --locked --offline -- --ignored --exact packages --nocapture",
                 case.version,
                 runner.build.as_deref().unwrap_or("unknown").trim(),
                 runner.work.display(),

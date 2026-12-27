@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 6B is complete with documented coverage limits. Phase 6C is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [Phase 6 plan](#phase-6-expanded-testing), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
+**Phase 6C is complete. Phase 6C.1 is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [Phase 6 plan](#phase-6-expanded-testing), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -54,7 +54,8 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 6A. Offline corpus (complete) | Pinned the [expanded corpus](#6a-offline-corpus) and extended parser, formatter and CLI coverage. | Verified the original ten-file baseline, 126 source files, two project holdouts and a clean offline export. |
 | 6A.1. Parser corrections (complete) | Investigated the eight [Phase 6A refusals](#6a-offline-corpus) in Stata 18 and 19. | [Four more files now pass](#6a1-parser-corrections). Retained five diagnostics in four files where execution fails or depends on macro contents. |
 | 6B. Package execution in Stata (complete) | Ran [20 synthetic scenarios](#6b-package-execution-in-stata) on each of Stata SE 18 and 19. | Verified changed commands in 17 of 19 primary distributions, 142 matched comparisons and [explicit coverage limits](#6b-verification). |
-| 6C. Installed source sweep | Format copies of [vendor-supplied sources](#6c-installed-source-sweep). | Account for every supported file, verify stability and preserve all installed originals. |
+| 6C. Installed source sweep (complete) | Ran the [installed source sweep](#6c-installed-source-sweep) on Stata SE 18 and 19. | Verified all 7,966 paths, stable results on 7,608 accepted files and unchanged refused copies and originals. |
+| 6C.1. Installed source review | Investigate the [remaining refusals](#6c1-installed-source-review) by cause. | Reproduce each family, correct confirmed parser defects and verify both installed libraries and the SSC suite. |
 | 6D. Generated tests | Add [property tests and fuzzing](#6d-generated-tests-and-verification). | Record seeds, minimized failures, fuzz budgets and results from clean offline and licensed environments. |
 
 ### Sequential work in phase 4
@@ -67,9 +68,9 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Current handoff
 
-Phase 6B on `main` follows `c9458b4`. The [licensed suite](#6b-package-execution-in-stata) ran all 20 cases in both Stata SE 18 and 19. Each build matched 51 package comparisons and 20 formatted callers. All seven DiD cases passed. The [coverage limits](#6b-verification) matter. `asdoc`, `outreg2` and `fcollapse` have caller comparisons only. `fsort` exercises transformed `ftools` code. The legacy `csdid_plot` helper stays out of transformed trees. Keep the pinned SSC files read-only. No production changes were needed.
+Phase 6C on `main` follows `1fe294a`. The [installed source sweep](#6c-installed-source-sweep) runs independently of the [package suite](#6b-package-execution-in-stata). The two licensed tests are opt-in. All 169 ordinary tests passed offline. The sweep checked 3,872 files on Stata SE 18.5 and 4,094 on 19.5. The same 176 and 182 files as in 6A.1 produced syntax diagnostics. All other files passed structural, protected-byte and second-pass checks. No installed file changed. A deletion-only edit exposed a debug assertion in machine-readable formatter diagnostics. The CLI now constructs a deletion for that case.
 
-Next implement the [installed source sweep](#6c-installed-source-sweep) as a separate ignored test in [the Stata test target](crates/stuff/tests/stata/). Reuse batch initialization and build identification. The sweep must run without SSC preparation. Inventory supported sources, format temporary copies and compare results to the [6A.1 measurements](#6a1-parser-corrections) by installation. Never execute the installed programs as a corpus or commit vendor source, logs or diffs. Review changed refusals before proceeding to 6D. Release preparation remains deferred.
+Next start [Phase 6C.1](#6c1-installed-source-review). Use the [metadata baseline](crates/stuff/tests/stata/installed/refusals.tsv) and private reports to group failures across installations. Begin with unterminated strings, the most frequent first diagnostic. Keep Stata source and logs local and use original minimal examples in regressions. Preserve the [6B limits](#6b-verification) when reporting package coverage. Release preparation remains deferred.
 
 ### Phase 5.2 corrections
 
@@ -626,8 +627,8 @@ On the installed base ado trees, rejected files fell from 213 to 176 of 3,872 in
 
 ```bash
 python3 scripts/prepare_ssc.py
-STUFF_STATA=/opt/stata/18/stata-se cargo test --locked --offline -p stuff --test stata -- --ignored --nocapture --test-threads=1
-STUFF_STATA=/opt/stata/19/stata-se cargo test --locked --offline -p stuff --test stata -- --ignored --nocapture --test-threads=1
+STUFF_STATA=/opt/stata/18/stata-se cargo test --locked --offline -p stuff --test stata -- --ignored --exact packages --nocapture --test-threads=1
+STUFF_STATA=/opt/stata/19/stata-se cargo test --locked --offline -p stuff --test stata -- --ignored --exact packages --nocapture --test-threads=1
 ```
 
 Set `STUFF_STATA_CASE=estout` for the pilot or supply a comma-separated list such as `STUFF_STATA_CASE=csdid,csdid_legacy,csdid2`. Each identifier selects a [TOML case and matching do-file](tests/fixtures/stata/cases/). The runner reports its private working directory. Read `summary.txt` for totals. Inspect the variant's `run.log`, `paths.txt`, `resolved.sha256` and `observations.txt` when diagnosing a discrepancy. On success the runner removes the temporary package trees and retains the evidence.
@@ -670,15 +671,50 @@ The SSC fixtures, local runtime assets, both installed base trees and the user's
 
 ### 6C. Installed source sweep
 
-Query [`c(sysdir_stata)` and `c(sysdir_base)`][stata-creturn] for each installation. Inventory every vendor-supplied `.ado` and `.do` recursively, including files outside `ado/base`. Exclude user and site packages and avoid following directory aliases. Count unsupported formats such as standalone Mata separately. The [Phase 6A.1 scan](#6a1-parser-corrections) saw 3,872 base files in 18 and 4,094 in 19, with 176 and 182 syntax rejections respectively. Recompute the inventory for each build.
+Run the ignored `installed_sources` integration test separately for each licensed batch executable. It uses no SSC files or downloads. Omit `--release` to exercise debug assertions as well.
 
-Run the real CLI on temporary copies with configuration and caches disabled. Never run these programs or write to the installation. For each success verify preserved structure and protected bytes, identical second output and a clean `format --check`. Check refused copies and installed originals against their input hashes. Record relative path, source hash, build, outcome and diagnostic category. Review known refusals by file and cause. Fail on missing coverage, crashes, changed protected bytes, instability or new unexplained refusals. Keep vendor source, diffs and logs local.
+```bash
+STUFF_STATA=/opt/stata/18/stata-se cargo test --release --locked --offline -p stuff --test stata -- --ignored --exact installed_sources --nocapture
+STUFF_STATA=/opt/stata/19/stata-se cargo test --release --locked --offline -p stuff --test stata -- --ignored --exact installed_sources --nocapture
+```
+
+**Discovery.** [The inventory](crates/stuff/tests/stata/installed/inventory.rs) queries [`c(sysdir_stata)` and `c(sysdir_base)`][stata-creturn] in a private batch session. It walks BASE once under `base/` and the rest of the installation under `stata/`, skipping site and user trees and directory aliases. Both local installations contain only `.ado` files in the supported set. Offline fixtures also cover `.do` files outside BASE, an external BASE, spaces, symlinks and user exclusions.
+
+**Verification.** [The runner](crates/stuff/tests/stata/installed.rs) fingerprints the inputs before invoking the CLI. It passes explicit copies in batches of 64 with `--isolated --no-cache`. No source under test is executed. As in Ruff's `ruff_python_formatter/tests/fixtures.rs`, check structure and second-pass stability. Stuff also [compares](crates/stuff/tests/stata/installed/validation.rs) nesting, expressions, macro adjacency, variable lists and protected bytes, and checks the actual CLI write against the library result. Require identical bytes on the second write and a clean `format --check` accounting for every accepted path. Attempt refused writes individually and check all installed originals again after the sweep.
+
+**Reports.** The private directory printed by the runner contains `installed.jsonl` with the build, relative path, input SHA-256, outcome, first diagnostic and any failure for each file. `installed-summary.json` contains totals and batch failures. A failed batch still fails the test after individual retries. Successful sweeps remove the copies. Keep all vendor source, logs and diffs local.
+
+| Installation | Supported | Reformatted | Already formatted | Refused | Release sweep |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stata SE 18.5 | 3,872 | 3,693 | 3 | 176 | 6.75 s |
+| Stata SE 19.5 | 4,094 | 3,909 | 3 | 182 | 8.01 s |
+
+The counts include files common to both releases. Together the installations contain 4,419 distinct supported file contents. Unsupported `.mata`, `.matah` and `.class` counts were 414, 20 and 342 in 18 and 422, 24 and 357 in 19. Rustfmt, strict all-target Clippy and the locked offline release build passed. The stripped size stayed at 4,568,928 bytes. All 169 offline tests passed in the workspace and a clean export. The `estout` pilot and negative controls passed on both installations after the shared setup change.
+
+**Deletion-only diagnostics.** A debug sweep in a clean export exposed three failures in Stata 18. When removing leading spaces or an extra final newline was the only change, [`write_changed`](crates/stuff/src/commands/format.rs) passed an empty string to `Edit::range_replacement`. That violated a debug assertion. The fix uses `Edit::range_deletion` for an empty replacement, matching Ruff's `ruff/src/commands/format.rs`. The [CLI regression](crates/stuff/tests/cli/format.rs) verifies the exact deletion range, empty content and untouched input for JSON and JSON Lines. After the fix, debug sweeps without the SSC fixtures or local assets passed in 43.11 seconds on 18 and 45.74 seconds on 19. The per-file reports matched the release runs byte for byte.
+
+### 6C.1. Installed source review
+
+The [refusal baseline](crates/stuff/tests/stata/installed/refusals.tsv) contains only relative paths, hashes and first diagnostic categories. There are 216 distinct path and hash pairs across 183 paths. Accept a refusal only if all three fields match. A previous refusal that now formats successfully must pass all checks for accepted files. Review any new or changed refusal individually before revising the baseline. Never refresh it from a failing run without reviewing the cause.
+
+| First diagnostic | Stata 18 | Stata 19 |
+| --- | ---: | ---: |
+| Unterminated string | 96 | 100 |
+| Unexpected closing brace | 25 | 27 |
+| Expected a command | 25 | 25 |
+| Unterminated macro reference | 11 | 11 |
+| Expected a closing brace | 7 | 7 |
+| Unbalanced parentheses or brackets | 7 | 7 |
+| Expected end | 3 | 3 |
+| Expected an expression | 2 | 2 |
+
+Group the shared cases before investigating individual symptoms. Use small reviewed Stata 18 and 19 probes with completion markers, independently verified outputs and malformed controls. Check the actual execution path where possible. Add regressions and repeat both sweeps and the SSC checks for each corrected family. Retain justified refusals and record the evidence.
 
 ### 6D. Generated tests and verification
 
 Add bounded, seeded property tests with shrinking for macros, delimiters, continuations, comments, protected blocks and malformed input. Mirror [Ruff's fuzz targets][ruff-fuzz] in a separate `fuzz/` workspace for parser recovery, fix validity, formatter validity and idempotence. Add the combined workflow in both orders. Promote minimized failures to offline regression fixtures. Never send fuzz inputs to Stata.
 
-Run `cargo test --workspace --locked --offline` without Stata, Python, local assets or references. Repeat the [package suite](#6b-package-execution-in-stata) on licensed runners and add a separate ignored `installed_sources` test in 6C. An explicit run must fail on an unusable license, missing required assets or zero cases. Report package and library results separately by build. Account for all targets, including unchanged files, refusals and unexecuted cases. Require a successful original and formatted comparison for every package before claiming full transformation coverage. If all loaded sources are already formatted, exercise a reviewed layout variation in a temporary copy and verify it against the original. Record holdout results, property seeds and fuzz budgets in the handoff.
+Run `cargo test --workspace --locked --offline` without Stata, Python, local assets or references. Repeat the [package suite](#6b-package-execution-in-stata) and [installed source sweep](#6c-installed-source-sweep) separately on licensed runners. An explicit run must fail on an unusable license, missing required assets or zero cases. Report package and library results separately by build. Account for all targets, including unchanged files, refusals and unexecuted cases. Require a successful original and formatted comparison for every package before claiming full transformation coverage. If all loaded sources are already formatted, exercise a reviewed layout variation in a temporary copy and verify it against the original. Record holdout results, property seeds and fuzz budgets in the handoff.
 
 ## Release criteria
 
