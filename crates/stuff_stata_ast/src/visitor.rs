@@ -28,15 +28,7 @@ pub trait Visitor<'a> {
 }
 
 pub fn walk_stmt<'a, V: Visitor<'a> + ?Sized>(visitor: &mut V, stmt: &'a Stmt) {
-    let prefixes = match stmt {
-        Stmt::Program(node) => &node.prefixes,
-        Stmt::Block(node) => &node.prefixes,
-        Stmt::If(node) => &node.prefixes,
-        Stmt::Macro(node) => &node.prefixes,
-        Stmt::Command(node) => &node.prefixes,
-        Stmt::Protected(_) | Stmt::Directive(_) => return,
-    };
-    for prefix in prefixes {
+    for prefix in stmt.prefixes() {
         visitor.visit_prefix(prefix);
     }
     match stmt {

@@ -49,7 +49,18 @@ fn lint_stdin() {
     let test = CliTest::new();
     let input = "su π [aw=w]\ngenerate y = x[pw] + 1\n".as_bytes();
     let expected = "su π [aweight=w]\ngenerate y = x[pw] + 1\n".as_bytes();
-    let report = test.run(&["check", "--output-format", "json", "-"], input, 1);
+    let report = test.run(
+        &[
+            "check",
+            "--select",
+            "ABR003",
+            "--output-format",
+            "json",
+            "-",
+        ],
+        input,
+        1,
+    );
     let diagnostics: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
     let d = &diagnostics[0];
     assert_eq!(d["code"], "ABR003");
@@ -57,24 +68,30 @@ fn lint_stdin() {
     assert_eq!(d["end_location"]["column"], 9);
     assert_eq!(d["fix"]["applicability"], "safe");
     assert_eq!(d["fix"]["edits"][0]["content"], "aweight");
-    let diff = test.run(&["check", "--diff", "-"], input, 1);
+    let diff = test.run(&["check", "--select", "ABR003", "--diff", "-"], input, 1);
     assert_eq!(
         diff.stdout,
         "@@ -1,2 +1,2 @@\n-su π [aw=w]\n+su π [aweight=w]\n generate y = x[pw] + 1\n\n".as_bytes()
     );
     assert_eq!(diff.stderr, b"Would fix 1 error.\n");
-    let fixed = test.run(&["check", "--fix", "-"], input, 0);
+    let fixed = test.run(&["check", "--select", "ABR003", "--fix", "-"], input, 0);
     assert_eq!(fixed.stdout, expected);
     assert_eq!(fixed.stderr, b"Found 1 error (1 fixed, 0 remaining).\n");
-    let stable = test.run(&["check", "--diff", "-"], expected, 0);
+    let stable = test.run(&["check", "--select", "ABR003", "--diff", "-"], expected, 0);
     assert!(stable.stdout.is_empty() && stable.stderr.is_empty());
     let invalid = b"su x [aw=w]\nif 1 {\n";
     assert_eq!(
-        test.run(&["check", "--fix", "-"], invalid, 1).stdout,
+        test.run(&["check", "--select", "ABR003", "--fix", "-"], invalid, 1)
+            .stdout,
         invalid
     );
     assert_eq!(
-        test.run(&["check", "--fix", "-"], b"di \xff", 1).stdout,
+        test.run(
+            &["check", "--select", "ABR003", "--fix", "-"],
+            b"di \xff",
+            1
+        )
+        .stdout,
         b"di \xff"
     );
 }
@@ -82,7 +99,7 @@ fn lint_stdin() {
 #[test]
 fn selectors_fixes_and_noqa() {
     let test = CliTest::new();
-    let input = b"su x [aw=w] // noqa: ABR003\nsu x [fw=w]\n";
+    let input = b"summarize x [aw=w] // noqa: ABR003\nsummarize x [fw=w]\n";
     test.write("stuff.toml", "[lint]\nunfixable=['ABR003']\n");
     assert_eq!(test.run(&["check", "--fix", "-"], input, 1).stdout, input);
     assert_eq!(
@@ -103,7 +120,7 @@ fn selectors_fixes_and_noqa() {
     );
     assert_eq!(
         fixed.stdout,
-        b"su x [aw=w] // noqa: ABR003\nsu x [fweight=w]\n"
+        b"summarize x [aw=w] // noqa: ABR003\nsummarize x [fweight=w]\n"
     );
     let fixed = test.run(
         &["check", "--isolated", "--fix", "--ignore-noqa", "-"],
@@ -112,7 +129,7 @@ fn selectors_fixes_and_noqa() {
     );
     assert_eq!(
         fixed.stdout,
-        b"su x [aweight=w] // noqa: ABR003\nsu x [fweight=w]\n"
+        b"summarize x [aweight=w] // noqa: ABR003\nsummarize x [fweight=w]\n"
     );
     for (select, ignore, status) in [
         ("ALL", "ABR", 0),
@@ -169,7 +186,7 @@ fn noqa_with_reason() {
         ("noqaABR003", false),
         ("noqa--invalid", false),
     ] {
-        let input = format!("su x [aw=w] // {marker}\n");
+        let input = format!("summarize x [aw=w] // {marker}\n");
         let output = test.run(&["check", "--fix", "-"], input.as_bytes(), 0);
         assert_eq!(output.stdout == input.as_bytes(), suppressed, "{marker}");
     }
@@ -178,7 +195,7 @@ fn noqa_with_reason() {
 #[test]
 fn discovery_and_config() {
     let test = CliTest::new();
-    let input = b"su x [aw=w]\n";
+    let input = b"summarize x [aw=w]\n";
     for file in [
         "a.do",
         "b.ado",
@@ -280,7 +297,7 @@ fn settings_origins_and_precedence() {
         "line-length=100\n[lint]\nper-file-ignores={'data/*.do'=['ABR']}\n",
     );
     test.write("project/data/.stuff.toml", "extend='../stuff.toml'");
-    test.write("project/data/file.do", "su x [pw=w]\n");
+    test.write("project/data/file.do", "summarize x [pw=w]\n");
     let settings = test.run(
         &["check", "--show-settings", "project/data/file.do"],
         b"",
@@ -318,7 +335,7 @@ fn settings_origins_and_precedence() {
 #[test]
 fn normalize_paths_before_matching_patterns() {
     let test = CliTest::new();
-    let input = "if 1 {\nsu x [aw=w]\n}\n";
+    let input = "if 1 {\nsummarize x [aw=w]\n}\n";
     test.write("generated/a.do", input);
     for pattern in ["./generated", "generated/", "./other/../generated"] {
         test.run(&["check", "--fix", "--exclude", pattern, "."], b"", 0);
@@ -359,7 +376,7 @@ fn normalize_paths_before_matching_patterns() {
 fn honor_both_names_of_explicit_symlinks() {
     use std::os::unix::fs::symlink;
     let test = CliTest::new();
-    let input = "if 1 {\nsu x [aw=w]\n}\n";
+    let input = "if 1 {\nsummarize x [aw=w]\n}\n";
     test.write("data/real.do", input);
     test.write("alias/stuff.toml", "indent-width=2\n");
     let real = test.0.join("data/real.do");
@@ -413,7 +430,7 @@ fn honor_both_names_of_explicit_symlinks() {
     assert!(link.is_symlink());
     assert_eq!(
         fs::read_to_string(&real).unwrap(),
-        "if 1 {\n  su x [aweight=w]\n}\n"
+        "if 1 {\n  summarize x [aweight=w]\n}\n"
     );
 }
 
@@ -422,7 +439,7 @@ fn honor_both_names_of_explicit_symlinks() {
 fn symlink_directory_respects_nested_patterns() {
     use std::os::unix::fs::symlink;
     let test = CliTest::new();
-    test.write("data/real.do", "su x [aw=w]\n");
+    test.write("data/real.do", "summarize x [aw=w]\n");
     symlink(test.0.join("data"), test.0.join("alias")).unwrap();
     test.run(&["check", "--exclude", "./alias/*.do", "alias"], b"", 0);
     test.run(&["check", "--exclude", "./data/*.do", "alias"], b"", 0);
@@ -432,7 +449,7 @@ fn symlink_directory_respects_nested_patterns() {
 #[test]
 fn failed_write_preserves_bytes() {
     let test = CliTest::new();
-    let input = "if 1 {\nsu x [pw=w]\n}\n";
+    let input = "if 1 {\nsummarize x [pw=w]\n}\n";
     test.write("file.do", input);
     let path = test.0.join("file.do");
     let permissions = fs::metadata(&path).unwrap().permissions();
@@ -443,4 +460,118 @@ fn failed_write_preserves_bytes() {
     test.run(&["format"], b"", 2);
     fs::set_permissions(&path, permissions).unwrap();
     assert_eq!(fs::read_to_string(path).unwrap(), input);
+}
+
+#[test]
+fn phase_four_rules_are_independent() {
+    let test = CliTest::new();
+    let input = "*Note\nqui sum x [aw=w], d\n";
+    let all = "// Note\nquietly summarize x [aweight=w], detail\n";
+    let run = |args: &[&str], text: &str, status| test.run(args, text.as_bytes(), status).stdout;
+    assert_eq!(run(&["check", "--fix", "-"], input, 0), all.as_bytes());
+    assert_eq!(run(&["check", "--diff", "-"], all, 0), b"");
+    for (code, fixed, remaining) in [
+        (
+            "C001",
+            "// Note\nqui sum x [aw=w], d\n",
+            "*Note\nquietly summarize x [aweight=w], detail\n",
+        ),
+        (
+            "ABR001",
+            "*Note\nquietly summarize x [aw=w], d\n",
+            "// Note\nqui sum x [aweight=w], detail\n",
+        ),
+        (
+            "ABR002",
+            "*Note\nqui sum x [aw=w], detail\n",
+            "// Note\nquietly summarize x [aweight=w], d\n",
+        ),
+        (
+            "ABR003",
+            "*Note\nqui sum x [aweight=w], d\n",
+            "// Note\nquietly summarize x [aw=w], detail\n",
+        ),
+    ] {
+        for (flag, status) in [("--select", 0), ("--fixable", 1)] {
+            assert_eq!(
+                run(&["check", "--fix", flag, code, "-"], input, status),
+                fixed.as_bytes()
+            );
+        }
+        for (flag, status) in [("--ignore", 0), ("--unfixable", 1)] {
+            assert_eq!(
+                run(&["check", "--fix", flag, code, "-"], input, status),
+                remaining.as_bytes()
+            );
+        }
+        let suppressed = format!("*Note // noqa: {code}\nqui sum x [aw=w], d // noqa: {code}\n");
+        assert_eq!(
+            run(&["check", "--fix", "--select", code, "-"], &suppressed, 0),
+            suppressed.as_bytes()
+        );
+        assert_ne!(
+            run(
+                &["check", "--fix", "--select", code, "--ignore-noqa", "-"],
+                &suppressed,
+                0
+            ),
+            suppressed.as_bytes()
+        );
+        let pattern = format!("*.do:{code}");
+        assert_eq!(
+            run(
+                &[
+                    "check",
+                    "--fix",
+                    "--stdin-filename",
+                    "test.do",
+                    "--per-file-ignores",
+                    &pattern,
+                    "-"
+                ],
+                input,
+                0
+            ),
+            remaining.as_bytes()
+        );
+    }
+}
+
+#[test]
+fn command_text_applicability() {
+    let test = CliTest::new();
+    let input = b"qui reg y x [pw=w], nocons l(90)\ndisplay e(cmdline)\n";
+    let report = test.run(&["check", "--output-format", "json", "-"], input, 1);
+    let diagnostics: Vec<serde_json::Value> = serde_json::from_slice(&report.stdout).unwrap();
+    let snapshot: Vec<_> = diagnostics
+        .iter()
+        .map(|d| {
+            assert_eq!(d["fix"]["applicability"], "unsafe");
+            let edit = &d["fix"]["edits"][0];
+            assert_eq!(edit["location"], d["location"]);
+            assert_eq!(edit["end_location"], d["end_location"]);
+            (
+                d["code"].as_str().unwrap(),
+                d["location"]["column"].as_u64().unwrap(),
+                d["end_location"]["column"].as_u64().unwrap(),
+                edit["content"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        snapshot,
+        [
+            ("ABR001", 1, 4, "quietly"),
+            ("ABR001", 5, 8, "regress"),
+            ("ABR003", 14, 16, "pweight"),
+            ("ABR002", 21, 27, "noconstant"),
+            ("ABR002", 28, 29, "level"),
+        ]
+    );
+    assert_eq!(test.run(&["check", "--fix", "-"], input, 1).stdout, input);
+    assert_eq!(
+        test.run(&["check", "--fix", "--unsafe-fixes", "-"], input, 0)
+            .stdout,
+        b"quietly regress y x [pweight=w], noconstant level(90)\ndisplay e(cmdline)\n"
+    );
 }

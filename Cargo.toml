@@ -12,6 +12,8 @@ stuff_linter = { path = "crates/stuff_linter" }
 stuff_workspace = { path = "crates/stuff_workspace" }
 stuff_stata_formatter = { path = "crates/stuff_stata_formatter" }
 stuff_stata_ast = { path = "crates/stuff_stata_ast" }
+stuff_stata_stdlib = { path = "crates/stuff_stata_stdlib" }
+stuff_stata_semantic = { path = "crates/stuff_stata_semantic" }
 stuff_stata_index = { path = "crates/stuff_stata_index" }
 stuff_stata_parser = { path = "crates/stuff_stata_parser" }
 stuff_stata_trivia = { path = "crates/stuff_stata_trivia" }

@@ -1,8 +1,8 @@
 use super::CliTest;
 use ruff_text_size::{Ranged, TextRange};
-use std::{fs, path::Path};
+use std::{borrow::Cow, fs, path::Path};
 use stuff_stata_ast::{
-    Expr, Stmt, Weight,
+    Expr, OptionArgument, Prefix, Stmt, Weight,
     token::TokenKind,
     visitor::{self, Visitor},
 };
@@ -11,13 +11,27 @@ use stuff_stata_parser::parse_module;
 #[derive(Default)]
 struct Spans {
     protected: Vec<TextRange>,
-    names: Vec<TextRange>,
+    names: std::collections::HashSet<TextRange>,
 }
 
 impl<'a> Visitor<'a> for Spans {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         match stmt {
-            Stmt::Command(command) => self.protected.extend(&command.opaque),
+            Stmt::Command(command) => {
+                self.protected.extend(&command.opaque);
+                self.names.insert(command.name);
+                self.names.extend(command.subcommand);
+            }
+            Stmt::Program(program) => {
+                self.names.insert(program.keyword);
+                self.names.extend(program.define);
+            }
+            Stmt::Macro(definition) => {
+                self.names.insert(definition.keyword);
+            }
+            Stmt::Block(block) => {
+                self.names.insert(block.keyword);
+            }
             Stmt::Protected(node) => self.protected.push(node.range),
             _ => {}
         }
@@ -29,6 +43,12 @@ impl<'a> Visitor<'a> for Spans {
         }
         visitor::walk_expr(self, expr);
     }
+    fn visit_prefix(&mut self, prefix: &'a Prefix) {
+        self.names.insert(prefix.name);
+    }
+    fn visit_option(&mut self, option: &'a OptionArgument) {
+        self.names.insert(option.name);
+    }
     fn visit_weight(&mut self, weight: &'a Weight) {
         self.names.extend(&weight.names);
         if let Some(expr) = &weight.expression {
@@ -39,16 +59,45 @@ impl<'a> Visitor<'a> for Spans {
 
 #[derive(Debug, PartialEq, Eq)]
 struct Structure<'a> {
-    tokens: Vec<(TokenKind, &'a str)>,
+    tokens: Vec<(TokenKind, Cow<'a, str>)>,
     protected: Vec<&'a str>,
 }
 
-// Ignore only line-leading indentation. Resolve names only in parsed weight positions.
+// Independently pin every spelling change seen in the ten-file corpus.
+fn expanded(text: &str) -> &str {
+    match text {
+        "mat" => "matrix",
+        "di" | "dis" => "display",
+        "loc" => "local",
+        "capt" | "cap" => "capture",
+        "forv" | "forval" => "forvalues",
+        "prog" => "program",
+        "qui" => "quietly",
+        "gen" => "generate",
+        "eret" => "ereturn",
+        "tab" => "tabulate",
+        "noi" => "noisily",
+        "su" | "sum" => "summarize",
+        "est" => "estimates",
+        "sto" => "store",
+        "la" | "lab" => "label",
+        "ret" => "return",
+        "var" => "variable",
+        "def" => "define",
+        "val" => "values",
+        "ren" => "rename",
+        "mean" => "meanonly",
+        "sep" => "separator",
+        _ => Weight::canonical_name(text).unwrap_or(text),
+    }
+}
+
 fn structure(source: &str) -> Structure<'_> {
     let parsed = parse_module(source).unwrap();
     let mut spans = Spans::default();
     spans.visit_body(parsed.suite());
     let mut tokens = Vec::new();
+    let mut newline_mode = true;
     for token in parsed.tokens() {
         let start = token.start().to_usize();
         if token.kind() == TokenKind::Whitespace
@@ -57,10 +106,27 @@ fn structure(source: &str) -> Structure<'_> {
             continue;
         }
         let mut text = &source[token.range()];
-        if spans.names.contains(&token.range()) {
-            text = Weight::canonical_name(text).unwrap_or(text);
+        if token.kind() == TokenKind::Directive {
+            newline_mode = text.ends_with("cr");
         }
-        tokens.push((token.kind(), text));
+        if token.kind() == TokenKind::StarComment
+            && newline_mode
+            && !text.starts_with("*!")
+            && !text.contains(['\n', '\r'])
+        {
+            let body = &text[1..];
+            let space = if body.is_empty() || body.starts_with(char::is_whitespace) {
+                ""
+            } else {
+                " "
+            };
+            tokens.push((TokenKind::Comment, Cow::Owned(format!("//{space}{body}"))));
+            continue;
+        }
+        if spans.names.contains(&token.range()) {
+            text = expanded(text);
+        }
+        tokens.push((token.kind(), Cow::Borrowed(text)));
     }
     Structure {
         tokens,
@@ -102,9 +168,21 @@ fn combined_workflow() {
     assert!(
         diagnostics
             .iter()
-            .all(|d| d["code"] == "ABR003" && d["fix"]["applicability"] == "safe")
+            .all(|d| d["fix"]["applicability"] == "safe")
     );
-    assert_eq!(diagnostics.len(), 36);
+    for (code, count) in [
+        ("ABR001", 857),
+        ("ABR002", 2),
+        ("ABR003", 36),
+        ("C001", 262),
+    ] {
+        assert_eq!(
+            diagnostics.iter().filter(|d| d["code"] == code).count(),
+            count,
+            "{code}"
+        );
+    }
+    assert_eq!(diagnostics.len(), 1157);
     test.run(&["check", "--fix"], b"", 0);
     for (path, source) in &originals {
         let fixed = fs::read_to_string(path).unwrap();
@@ -126,10 +204,17 @@ fn combined_workflow() {
             path.display()
         );
     }
+    let saved: Vec<_> = originals
+        .iter()
+        .map(|(path, _)| fs::read(path).unwrap())
+        .collect();
     for cmd in ["check", "format"] {
         let second = test.run(&[cmd, "--diff"], b"", 0);
         assert_eq!(second.stdout, b"");
     }
     test.run(&["check", "--fix", "--exit-non-zero-on-fix"], b"", 0);
     test.run(&["format", "--exit-non-zero-on-format"], b"", 0);
+    for ((path, _), contents) in originals.iter().zip(saved) {
+        assert_eq!(fs::read(path).unwrap(), contents);
+    }
 }

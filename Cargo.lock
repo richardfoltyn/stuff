@@ -819,6 +819,7 @@ dependencies = [
  "stuff_stata_ast",
  "stuff_stata_index",
  "stuff_stata_parser",
+ "stuff_stata_semantic",
 ]
 
 [[package]]
@@ -826,6 +827,7 @@ name = "stuff_stata_ast"
 version = "0.1.0"
 dependencies = [
  "ruff_text_size",
+ "stuff_stata_stdlib",
 ]
 
 [[package]]
@@ -856,7 +858,21 @@ dependencies = [
  "ruff_text_size",
  "stuff_stata_ast",
  "stuff_stata_index",
+ "stuff_stata_stdlib",
 ]
+
+[[package]]
+name = "stuff_stata_semantic"
+version = "0.1.0"
+dependencies = [
+ "ruff_text_size",
+ "stuff_stata_ast",
+ "stuff_stata_stdlib",
+]
+
+[[package]]
+name = "stuff_stata_stdlib"
+version = "0.1.0"
 
 [[package]]
 name = "stuff_stata_trivia"

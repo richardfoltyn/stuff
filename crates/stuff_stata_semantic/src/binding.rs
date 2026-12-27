@@ -1,0 +1,121 @@
+use ruff_text_size::Ranged;
+use stuff_stata_ast::{Stmt, StmtProgram, token::Tokens};
+use stuff_stata_stdlib::builtins;
+
+pub(super) struct OptionBinding {
+    name: String,
+    minimum: usize,
+    argument: bool,
+}
+
+// Permit only simple named locals. Numeric arguments, extended functions
+// and nested lookups can expose the original spelling through local 0.
+fn reads_raw_arguments(text: &str) -> bool {
+    text.contains('$')
+        || text.match_indices('`').any(|(i, _)| {
+            let Some((name, _)) = text[i + 1..].split_once('\'') else {
+                return true;
+            };
+            !name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+}
+
+/// Only model a single, unconditional syntax declaration. In particular,
+/// options passed through '*' and programs inspecting positional arguments
+/// can observe the original spelling, even after syntax has parsed them.
+pub(super) fn bindings(
+    program: &StmtProgram,
+    source: &str,
+    tokens: &Tokens,
+) -> Option<Vec<OptionBinding>> {
+    let mut body = program.body.as_slice();
+    if let [Stmt::Command(first), rest @ ..] = body
+        && &source[first.name] == "version"
+    {
+        body = rest;
+    }
+    let [Stmt::Command(syntax), rest @ ..] = body else {
+        return None;
+    };
+    if &source[syntax.name] != "syntax"
+        || !syntax.prefixes.is_empty()
+        || !syntax.opaque.is_empty()
+        || syntax.options.is_empty()
+        || tokens
+            .in_range(syntax.range)
+            .iter()
+            .any(|t| t.kind().is_macro())
+    {
+        return None;
+    }
+    // Keep this deliberately narrow. Even a second syntax nested in a
+    // conditional or a gettoken on local 0 changes the contract.
+    for stmt in rest {
+        let Stmt::Command(cmd) = stmt else {
+            return None;
+        };
+        if builtins::command(&source[cmd.name]) != Some("display")
+            || !cmd.prefixes.is_empty()
+            || tokens
+                .in_range(cmd.range)
+                .iter()
+                .any(|t| !t.kind().is_comment() && reads_raw_arguments(&source[t.range()]))
+        {
+            return None;
+        }
+    }
+
+    syntax
+        .options
+        .iter()
+        .map(|option| {
+            let spelling = &source[option.name];
+            if !spelling.is_ascii() {
+                return None;
+            }
+            let base = spelling
+                .strip_prefix("no")
+                .filter(|base| base.starts_with(|c: char| c.is_ascii_uppercase()))
+                .unwrap_or(spelling);
+            let required = base.bytes().take_while(u8::is_ascii_uppercase).count();
+            if base[required..].bytes().any(|c| c.is_ascii_uppercase()) {
+                return None;
+            }
+            if let Some(argument) = option.argument {
+                // Reject optional arguments and dynamic specifications.
+                let spec = source[argument].strip_prefix('(')?.strip_suffix(')')?;
+                if !matches!(
+                    spec.split_whitespace().next()?,
+                    "integer" | "real" | "string" | "name" | "varname" | "varlist" | "numlist"
+                ) {
+                    return None;
+                }
+            }
+            Some(OptionBinding {
+                name: spelling.to_ascii_lowercase(),
+                minimum: if required == 0 {
+                    spelling.len()
+                } else {
+                    spelling.len() - base.len() + required
+                },
+                argument: option.argument.is_some(),
+            })
+        })
+        .collect()
+}
+
+pub(super) fn resolve_option<'a>(
+    bindings: &'a [OptionBinding],
+    name: &str,
+    argument: bool,
+) -> Option<&'a str> {
+    let mut matches = bindings
+        .iter()
+        .filter(|binding| binding.minimum <= name.len() && binding.name.starts_with(name));
+    let selected = matches.next()?;
+    if matches.next().is_some() || selected.argument != argument {
+        return None;
+    }
+    Some(&selected.name)
+}

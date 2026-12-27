@@ -6,6 +6,7 @@ rust-version = { workspace = true }
 license = { workspace = true }
 
 [dependencies]
+stuff_stata_stdlib = { workspace = true }
 stuff_stata_ast = { workspace = true }
 ruff_text_size = { workspace = true }
 

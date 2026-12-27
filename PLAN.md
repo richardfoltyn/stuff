@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 3.1 is complete.** Start with the [phase 4 handoff](#phase-4-handoff), [shared interfaces](#phase-3-interfaces), [review corrections](#phase-31-corrections) and [open decisions](#decisions-for-the-next-design-discussion).
+**Phase 4A is complete. Phase 4B is next.** Start with the [phase 4 handoff](#phase-4-handoff), [shared interfaces](#phase-3-interfaces), [review corrections](#phase-31-corrections) and [open decisions](#decisions-for-the-next-design-discussion).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -38,22 +38,18 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | Phase | Owner and scope | Evidence required to finish |
 | --- | --- | --- |
 | 1. Workspace and fixtures | Integration owner sets up the Cargo workspace, pins dependencies, imports the SSC fixtures and establishes Ruff's CLI entry points. | Build the binary, exercise help and version, verify all ten hashes offline and record the initial dependency tree and stripped size. |
-| 2. Shared Stata parser | One owner implements the AST, lexer, parser, trivia and indexes. Start with statement boundaries, then command structure and expressions. | Exercise syntax diagnostics through `stuff check` on an explicit file. Pass the parser and SSC structural assertions below, including explicit checks of opaque ranges. Review the shared API before parallel work. |
+| 2. Shared Stata parser | One owner implements the AST, lexer, parser, trivia and indexes. Start with statement boundaries, then command structure and expressions. | Exercise syntax diagnostics through `stuff check` on an explicit file. Pass the parser and SSC structural assertions below, including explicit checks of opaque ranges. Review the shared API before implementing consumers. |
 | 2.1. Parser corrections | Fix the six cases identified in the phase 2 review before using the parser for automatic edits. | Verify subscript and weight boundaries, continued star comments, short delimiter directives, frame blocks, single-line conditions and abbreviated commands. Cover them with regression tests and rerun the SSC suite. |
 | 3. End-to-end examples (complete) | Integration owner wired settings, discovery, stdin, diagnostic rendering, fixes and the printer through the CLI. | Verified `ABR003` and four-space block indentation on files and stdin, report, diff and write modes, and second-pass stability. See the [baseline](#phase-3-baseline). |
 | 3.1. Review corrections | Protect observable command text and Stata metadata, honor file exclusions and suppressions, and match Ruff's stdin exit behavior. | Reproduce the six review findings, verify the fixes against Stata 19 and Ruff 0.17.7 and rerun the SSC workflow on temporary copies. |
-| 4. Rules and CLI coverage | Work concurrently on the independent areas below. | Each area passes its fixtures, reports its upstream deviations and identifies any remaining pending decisions. |
-| 5. Integration and release review | Integration owner reconciles changes and runs the combined review. | Check the release criteria below against the final tree. |
+| 4A. Linter (complete) | Implemented `C001`, `ABR001` and `ABR002` and integrated `ABR003` with the shared vocabulary. | Verified independent selection, suppression, safe and unsafe fixes, convergence and all ten SSC files. See [coverage](#phase-4a-vocabulary) and [verification](#phase-4a-verification). |
+| 4B. Formatter | Implement the agreed formatting rules using the shared parser. | Verify golden outputs, source preservation, idempotence and compatibility with the phase 4A fixes. |
+| 4C. CLI and integration | Complete the agreed Ruff interface, configuration, output and cache behavior. | Record the CLI parity matrix, compare cold and warm runs and verify the combined workflow. |
+| 5. Integration and release review | Run the final review on the phase 4C commit. | Check the release criteria below against the final tree. |
 
-### Parallel work in phase 4
+### Sequential work in phase 4
 
-- **Lint owner** implements `C001`, `ABR001` and `ABR002` and verifies the existing `ABR003` against the approved vocabulary. Cover settings, applicability and rule fixtures.
-- **Formatter owner** works in `stuff_stata_formatter` and its fixtures. Implement approved style decisions and preservation checks. Use the same parsed nodes as the linter.
-- **Integration owner** completes `stuff`, `stuff_workspace`, CLI parity cases, cache handling and output modes. Integrate changes to shared parser types centrally. If a consumer needs a new node or span, send a minimal failing example and the proposed API to the integration owner.
-
-Start concurrent edits from the same verified phase 3.1 revision in separate worktrees. Give each agent a fresh context with its phase, owned paths, relevant plan sections and matching upstream paths. Phase 4 can hand off after each rule family. Split at a passing milestone whenever possible.
-
-The integration owner combines the parallel work, verifies the combined tree and creates the phase 4 completion commit with the updated handoff. Start phase 5 from that commit.
+Work through 4A, 4B and 4C in order on `main`, with one implementation agent at a time. Start each in a fresh context from the preceding verified commit. Delegate builds, Clippy and end-of-task test runs as required by the global instructions. At each handoff, update the active phase and the next task in this plan, include the updated plan in the phase commit and stop for review.
 
 ### Resuming in a fresh context
 
@@ -61,11 +57,45 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Phase 4 handoff
 
-Start from the phase 3.1 commit on `main` (parent `40b39bb`). Run `git rev-parse HEAD` once there and give that hash to all three owners. Use separate worktrees, read the [implementation contract](#implementation-contract) and inspect the pinned counterpart and fixtures before each component. Keep the SSC files and reference clones read-only. The root `stuff.toml` excludes fixture directories from normal sweeps. Use temporary copies for writes.
+Phase 4A is complete on `main` (parent `304cb4a`). All four rules run by default. Rustfmt, strict Clippy, 68 tests, the release build and the combined SSC workflow passed. See the [vocabulary limits](#phase-4a-vocabulary) and [Ruff comparison](#phase-4a-comparison-with-ruff-0177). Keep the SSC files and reference clones read-only. Work from the reviewed phase commit in a fresh context.
 
-- **Lint** owns `crates/stuff_linter/` and the future `crates/stuff_stata_stdlib/`. Start with `codes.rs`, `checkers/ast/mod.rs` and the ABR003 fixtures. Extend `fix/validate.rs` alongside each new edit, retaining literal comparison for untouched tokens. Add a token checker for C001. Keep vocabulary work behind the [open decisions](#decisions-for-the-next-design-discussion).
-- **Formatter** owns `crates/stuff_stata_formatter/`. Extend `statement/`, `comments/` and `verbatim.rs` with approved node rules. Add golden and second-pass tests before relaxing validation for any new legal changes.
-- **Integration** owns `crates/stuff/`, `crates/stuff_workspace/`, all shared Stata crates except the vocabulary, root manifests, lockfile, shared tests and this plan. Coordinate manifest and API changes centrally. Require a failing example and proposed span before changing the parser. Merge the rule and formatter branches, rerun the combined suite, then update the handoff.
+- **4B.** Resolve [continuations and canonical formatting](#decisions-for-the-next-design-discussion) with concrete examples first. Inspect Ruff's corresponding node implementations and fixtures. Start at `crates/stuff_stata_formatter/src/lib.rs`, then extend `statement/`, `comments/` and `verbatim.rs`. Add golden pairs under `resources/test/fixtures/` and assertions in `tests/fixtures.rs`. Keep comment marker selection and abbreviation expansion in lint. Only relax `significant_tokens` for explicitly approved transformations with preservation tests. Verify macro adjacency, metadata columns, continuations, both delimiters and protected bytes. For parser changes include a minimal fixture and check the affected spans. Rerun `crates/stuff/tests/cli/ssc.rs` with safe fixes and formatting together twice. Commit the verified handoff and stop for review.
+- **4C.** Complete `crates/stuff/` and `crates/stuff_workspace/` against the [command contract](#command-contract). Verify files and stdin, record any agreed deferrals and prepare the phase 5 handoff.
+
+### Phase 4A vocabulary
+
+The [development extractor](scripts/extract_stata.py) reads syntax diagrams, option table keys and weight minima from both installed help trees. Run `python3 scripts/extract_stata.py summarize regress describe label syntax` with the desired topics. Review each row against its command, syntax variant and argument form. The binary compiles only the reviewed facts in [builtins.rs](crates/stuff_stata_stdlib/src/builtins.rs) and [options.rs](crates/stuff_stata_stdlib/src/options.rs). Offline builds, tests and runs require no help files, Stata or Python.
+
+- **Versions.** The first inventory is the intersection of Stata 18 and 19. Explicit versions and files without a version use the same common spellings. No edition-specific entries or version switch ship in 4A. Older compatibility modes have no independent inventory.
+- **ABR001.** The 22 command targets are `correlate`, `count`, `describe`, `display`, `ereturn`, `estimates`, `forvalues`, `generate`, `global`, `label`, `list`, `local`, `matrix`, `program`, `regress`, `rename`, `return`, `save`, `scalar`, `sort`, `summarize` and `tabulate`. Prefixes cover `bysort`, `capture`, `noisily` and `quietly`. Subcommands are scoped to `program`, `label`, `estimates`, `return` and `ereturn`. Exact spellings take precedence. Installed wrappers are reviewed separately. `rep` remains unresolved.
+- **ABR002.** The 44 distinct option names cover 14 commands. Lookup distinguishes flags from parenthesized arguments, `describe` in memory from `using`, one-way from two-way `tabulate` with plain variable names, and `label define` from other subcommands. Unknown names, ambiguous variants and dynamic lists are left alone. Option arguments and declaration spelling stay literal. Calls can resolve even with ABR001 disabled.
+- **Local programs.** File-wide shadow checks cover the command spelling and its target. A call following a static definition can use one unconditional `syntax` declaration with optional leading `version` and only simple `display` statements afterwards. Uppercase letters set the minimum, including the required `no` in `noCONStant`. Lowercase names require exact spelling. Skip collisions, duplicate definitions, raw argument inspection, catch-all options and dynamic dispatch. There is no runtime macro expansion, execution-order analysis or cross-file lookup.
+- **ABR003.** `Weight::canonical_name` delegates to the four reviewed weight types. Keep generic weights, subscripts and unresolved lists unchanged. Coverage still depends on parsed weight positions, so `svyset` remains opaque.
+- **Safety.** A later detected read of `e(cmdline)` or `r(cmdline)` makes call edits unsafe. With a read and a program or block in the same file, conservatively extend that restriction to the whole file because execution can revisit earlier source. This can flag unrelated calls. Static weight declarations stay safe. C001 fixes only standalone single-line star comments in newline mode. Preserve `*!`, continued comments and semicolon-mode stars. A star token can carry its own `* noqa: C001` or trailing `// noqa: C001`.
+
+### Phase 4A verification
+
+Rustfmt and its check, strict Clippy, the locked offline release build and all **68 tests** passed with no ignored tests. The stripped Linux x86-64 binary measured **3,995,472 bytes**, up 73,728 from phase 3.1. The normal and build dependency tree still has 96 external packages. Only the local `stuff_stata_stdlib` and `stuff_stata_semantic` crates were added. A fresh export without Git metadata or reference clones passed the same offline build and 68 tests with Stata and Python absent from `PATH`. Its binary size matched. Ruff lint, formatting and ty passed on the extractor.
+
+Stata SE 18 and 19 agreed on 150 successful `unabcmd` records. Reviewed 23 forwarding files per edition. Of 85 controlled probes per edition, the intended negative cases `rep` and `regress, v(robust)` failed with 199 and 198. Before and after fixes, both editions produced the same comment-boundary markers, median (5006.5), coefficient (286.01678) and parsed local options.
+
+All ten SSC input hashes matched. The parser recognized 37 formerly opaque calls (`eret`, `est`, `ret`, `la`, `lab`, `ren`), leaving 790 opaque ranges. On temporary copies the release CLI applied **1,157 safe fixes** across all ten files (C001 262, ABR001 857, ABR002 2, ABR003 36). Formatting changed six files. Second checks and diffs were clean and second writes were byte-identical. The [combined test](crates/stuff/tests/cli/ssc.rs) checks the expected spellings, trivia, boundaries and protected regions.
+
+Using the [phase 3 timing procedure](#phase-3-baseline) on pristine copies, each measurement includes process startup and normal OS caching.
+
+| Release command | First run | Median of next 15 | Exit |
+| --- | ---: | ---: | ---: |
+| `stuff check --isolated .` | 15.182 ms | 16.283 ms | 1 |
+| `stuff check --fix --isolated .` | 14.398 ms | 15.000 ms | 0 |
+| `stuff format --check --isolated .` | 12.720 ms | 12.861 ms | 1 |
+| `stuff format --isolated .` | 14.205 ms | 12.938 ms | 0 |
+
+### Phase 4A comparison with Ruff 0.17.7
+
+- `ruff_linter/src/{linter,checkers/tokens,checkers/ast/mod}.rs` map to `check_path`, `check_tokens` and `check_ast` in the same Stuff paths. The four rule modules use `AlwaysFixableViolation`, the shared `LintContext` and Ruff edits. Stuff passes lossless tokens and source directly and omits Python-specific checker arguments. Rule tests use direct range and edit assertions with paired Stata fixtures instead of adding snapshot dependencies.
+- `ruff_python_stdlib/src/{builtins,sys/builtin_modules}.rs` and `scripts/generate_builtin_modules.py` map to reviewed command and option tables and a development-only extractor. Stata help diagrams also contain nested values and wrapper names. Manual review and execution probes keep those from becoming inferred aliases.
+- `ruff_python_ast/src/nodes.rs` and `ruff_python_parser/src/parser/statement.rs` map to explicit Stata keyword, prefix and subcommand spans. `ruff_python_semantic/src/{model,binding}.rs` map to a small program and option model. `SemanticModel::resolve_names` visits static names in context for both lint and validation. Stata programs can receive unparsed arguments, so unsupported bindings stay unresolved.
+- `ruff_linter/src/fix/mod.rs` still maps to `fix_file`. Stuff additionally checks each reparse in `fix/validate.rs`. Only exact marker conversions or full expansions resolving to the same name and role are permitted. Every other token, including each logical boundary, must match literally.
 
 ### Phase 3 interfaces
 
@@ -108,7 +138,7 @@ Measure subprocess wall time in a temporary 456,139-byte SSC tree with both outp
 - `ruff_python_formatter/src/{generated,comments/mod,verbatim}.rs` map to handwritten node dispatch, suite gaps and verbatim statement interiors. Stata line breaks affect execution. The printer indents only existing boundaries, preserving continuation lines, block comment interiors and original terminators. Literal CR bytes use `FormatElement::SourceCodeSlice` directly because the upstream slice builder requires LF.
 - `ruff/src/{diagnostics,commands/format}.rs` map to the corresponding Stuff modules with a shared `fs::write_if_unchanged`. Stage a sibling file, preserve permissions and compare source bytes before rename to avoid truncation on failure. The comparison and rename are separate operations. Ruff adaptations retain the [MIT notice](LICENSE-RUFF).
 
-**Remaining scope.** ABR003 follows the existing command grammar. For example, `svyset` is opaque. The formatter accepts the width setting but inserts no wraps. Only trailing physical-line `// noqa` suppressions are implemented. The [command contract](#command-contract) below describes the release target. Phase 4 still owns the other rules, settings and rule documentation commands, CLI parity matrix, automatic suppressions, statistics, output files, color and verbosity, cache controls and decisions on watch, ranges and additional formats.
+**Remaining scope at phase 3.** ABR003 follows the existing command grammar. For example, `svyset` is opaque. The formatter accepts the width setting but inserts no wraps. Only trailing physical-line `// noqa` suppressions are implemented. The [command contract](#command-contract) below describes the release target. Phase 4 still owns the other rules, settings and rule documentation commands, CLI parity matrix, automatic suppressions, statistics, output files, color and verbosity, cache controls and decisions on watch, ranges and additional formats.
 
 ### Phase 2.1 parser corrections
 
@@ -139,14 +169,13 @@ Compared with Ruff 0.17.7, `main.rs` and `lib.rs` retain argument expansion, dis
 
 ## Decisions for the next design discussion
 
-The first CLI examples can proceed with the decisions already recorded. Resolve these before implementing the affected behavior in phase 4. Capture each formatting decision with an input and expected output in the formatter fixtures.
+Resolve the remaining questions before implementing the affected behavior in 4B or 4C. Capture each formatting decision with an input and expected output in the formatter fixtures.
 
 | Decision | Open points |
 | --- | --- |
 | Continuations | Decide when to insert `///`, how to indent continuations, whether to keep the 10-character minimum continuation, and whether to switch delimiter modes for long commands, plots and `syntax` declarations. Decide whether to add an optional line-length lint check. |
 | Canonical formatting | Review the [proposed formatting defaults](#proposed-formatting-defaults). Decide whether to support formatting suppression markers. |
-| Lint scope | Keep the additional candidates below as proposals. Choose any to promote, their defaults and fix safety. Define how to identify entry scripts and legacy definitions only if their rules are selected. |
-| Abbreviation coverage | Set the first supported command and option inventory, version selection and the boundary for unsafe fixes involving observable command text. The examples below are the minimum regression cases. |
+| Lint scope | Keep the additional candidates below as proposals. Choose any to promote, their defaults and fix safety. Define how to identify entry scripts and legacy definitions only if their rules are selected. Defer any expansion beyond the [reviewed vocabulary](#phase-4a-vocabulary) to a separate decision. |
 | Release scope | Choose which remaining Ruff flags and output formats must ship in the first release. Record explicit deferrals in the parity matrix. |
 
 ## Line length
@@ -261,7 +290,7 @@ Follow Ruff's crate boundaries and module names. Substitute `stuff` for `ruff` a
 | `stuff_stata_trivia`, `stuff_stata_index` | `ruff_python_trivia`, `ruff_python_index` — shared comment, continuation and logical statement ranges derived from tokens. |
 | `stuff_linter` | [ruff_linter][linter] — `linter.rs`, `checkers/`, `rules/<family>/rules/`, `codes.rs`, `registry.rs`, `rule_selector.rs`, `settings/`, `noqa.rs`, `fix/`. |
 | `stuff_stata_formatter` | [ruff_python_formatter][formatter] — `context.rs`, `comments/`, `statement/`, `expression/`, `verbatim.rs` and node-specific format rules. |
-| `stuff_stata_semantic` | `ruff_python_semantic` — introduce per-program bindings and scopes with the first rule that needs them. |
+| `stuff_stata_semantic` | `ruff_python_semantic` — file-wide program names, per-program option bindings and static name resolution. |
 
 Reuse four published Ruff crates at `=0.0.24`, the versions in [Ruff 0.17.7][cargo]. Commit the lockfile and upgrade them together.
 

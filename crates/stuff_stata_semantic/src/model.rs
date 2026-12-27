@@ -1,0 +1,274 @@
+use crate::binding::{OptionBinding, bindings, resolve_option};
+use ruff_text_size::{Ranged, TextRange};
+use std::collections::HashMap;
+use stuff_stata_ast::{
+    BlockKind, Expr, ModModule, Prefix, Stmt, StmtCommand, Weight,
+    token::{TokenKind, Tokens},
+    visitor::{Visitor, walk_stmt},
+};
+use stuff_stata_stdlib::{
+    builtins,
+    options::{self, Variant},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameKind {
+    Command,
+    Prefix,
+    Subcommand,
+    Option,
+    Weight { declaration: bool },
+}
+
+/// Program names are visible across program bodies. Collect them before
+/// resolving any call, including calls preceding the definition.
+pub struct SemanticModel<'a> {
+    source: &'a str,
+    tokens: &'a Tokens,
+    programs: HashMap<&'a str, Option<Vec<OptionBinding>>>,
+}
+
+impl<'a> Visitor<'a> for SemanticModel<'a> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        if let Stmt::Program(program) = stmt {
+            let name = &self.source[program.name];
+            self.programs
+                .entry(name)
+                .and_modify(|table| *table = None)
+                .or_insert_with(|| bindings(program, self.source, self.tokens));
+        } else if let Stmt::Command(command) = stmt
+            && builtins::command(&self.source[command.name]) == Some("program")
+            && let Some(drop) = command.subcommand
+            && &self.source[drop] == "drop"
+        {
+            // A later call may now target an installed ado-file instead.
+            let args = TextRange::new(drop.end(), command.end());
+            for token in self.tokens.in_range(args) {
+                let name = &self.source[token.range()];
+                if name == "_all" || token.kind().is_macro() {
+                    for table in self.programs.values_mut() {
+                        *table = None;
+                    }
+                } else if let Some(table) = self.programs.get_mut(name) {
+                    *table = None;
+                }
+            }
+        }
+        walk_stmt(self, stmt);
+    }
+    fn visit_expr(&mut self, _: &'a Expr) {}
+}
+
+impl<'a> SemanticModel<'a> {
+    #[must_use]
+    pub fn new(module: &'a ModModule, tokens: &'a Tokens, source: &'a str) -> Self {
+        let mut model = Self {
+            source,
+            tokens,
+            programs: HashMap::new(),
+        };
+        model.visit_body(&module.body);
+        model
+    }
+
+    /// Visit both abbreviated and canonical names. The fixer re-resolves
+    /// these positions on the new parse, independently of enabled rules.
+    pub fn resolve_names<'m>(
+        &'m self,
+        module: &ModModule,
+        emit: impl FnMut(NameKind, TextRange, &'m str),
+    ) {
+        Resolver { model: self, emit }.visit_body(&module.body);
+    }
+
+    fn shadowed(&self, spelling: &str, target: &str) -> bool {
+        self.programs.contains_key(spelling) || self.programs.contains_key(target)
+    }
+
+    fn variant(&self, command: &StmtCommand, name: &str) -> Option<Variant> {
+        if !command.opaque.is_empty() || command.options.is_empty() {
+            return None;
+        }
+        // A macro before the options can supply a comma, a different
+        // subcommand or a different varlist. Arguments themselves are opaque.
+        let start = command.name.end();
+        let end = command.options[0].start();
+        if self
+            .tokens
+            .in_range(TextRange::new(start, end))
+            .iter()
+            .any(|t| t.kind().is_macro())
+        {
+            return None;
+        }
+        if name == "tabulate" {
+            if command
+                .options
+                .iter()
+                .any(|o| o.argument.is_some() && "summarize".starts_with(&self.source[o.name]))
+            {
+                return None;
+            }
+            let mut vars = self
+                .tokens
+                .in_range(command.varlist?)
+                .iter()
+                .filter(|t| !t.kind().is_trivia());
+            let first = vars.next()?;
+            if first.kind() != TokenKind::Name {
+                return None;
+            }
+            return match (vars.next(), vars.next()) {
+                (None, _) => Some(Variant::OneWay),
+                (Some(t), None) if t.kind() == TokenKind::Name => Some(Variant::TwoWay),
+                _ => None,
+            };
+        }
+        Some(if command.using.is_some() {
+            Variant::Using
+        } else {
+            Variant::Default
+        })
+    }
+}
+
+struct Resolver<'m, F> {
+    model: &'m SemanticModel<'m>,
+    emit: F,
+}
+
+impl<'m, F: FnMut(NameKind, TextRange, &'m str)> Resolver<'m, F> {
+    fn keyword(&mut self, range: TextRange) {
+        let word = &self.model.source[range];
+        if let Some(full) = builtins::command(word)
+            && !self.model.shadowed(word, full)
+        {
+            (self.emit)(NameKind::Command, range, full);
+        }
+    }
+
+    fn command(&mut self, command: &StmtCommand) {
+        let model = self.model;
+        if command
+            .opaque
+            .iter()
+            .any(|range| range.contains_range(command.name))
+        {
+            return;
+        }
+        let spelling = &model.source[command.name];
+        let name = builtins::command(spelling).unwrap_or(spelling);
+        let local = model.programs.get(spelling);
+        if model.shadowed(spelling, name) {
+            // Neither a wrapper nor its target is necessarily the built-in.
+            if let Some(Some(table)) = local
+                && builtins::command(spelling).is_none()
+                && model.variant(command, spelling).is_some()
+            {
+                for option in &command.options {
+                    if let Some(full) =
+                        resolve_option(table, &model.source[option.name], option.argument.is_some())
+                    {
+                        (self.emit)(NameKind::Option, option.name, full);
+                    }
+                }
+            }
+            return;
+        }
+
+        self.keyword(command.name);
+        let subcommand = command.subcommand.and_then(|range| {
+            let full = builtins::subcommand(name, &model.source[range])?;
+            (self.emit)(NameKind::Subcommand, range, full);
+            Some(full)
+        });
+        for weight in &command.weights {
+            self.visit_weight(weight);
+        }
+        if name == "syntax" {
+            return;
+        }
+        let Some(variant) = model.variant(command, name) else {
+            return;
+        };
+        for option in &command.options {
+            if let Some(full) = options::option(
+                name,
+                subcommand,
+                variant,
+                &model.source[option.name],
+                option.argument.is_some(),
+            ) {
+                (self.emit)(NameKind::Option, option.name, full);
+            }
+        }
+    }
+}
+
+impl<'a, 'm, F: FnMut(NameKind, TextRange, &'m str)> Visitor<'a> for Resolver<'m, F> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        let source = self.model.source;
+        let dynamic = |range| {
+            self.model
+                .tokens
+                .in_range(range)
+                .iter()
+                .any(|t| t.kind().is_macro())
+        };
+        if let Stmt::Command(cmd) = stmt
+            && dynamic(cmd.name)
+        {
+            return;
+        }
+        // A shadowed prefix receives the entire tail as raw arguments.
+        if stmt.prefixes().iter().any(|prefix| {
+            let word = &source[prefix.name];
+            self.model
+                .shadowed(word, builtins::prefix(word).unwrap_or(word))
+                || prefix.arguments.is_some_and(dynamic)
+        }) {
+            return;
+        }
+        match stmt {
+            Stmt::Command(command) => {
+                for prefix in &command.prefixes {
+                    self.visit_prefix(prefix);
+                }
+                self.command(command);
+                return;
+            }
+            Stmt::Program(program) => {
+                self.keyword(program.keyword);
+                if let Some(define) = program.define {
+                    (self.emit)(NameKind::Subcommand, define, "define");
+                }
+            }
+            Stmt::Block(block) if block.kind == BlockKind::Forvalues => self.keyword(block.keyword),
+            Stmt::Macro(definition) => self.keyword(definition.keyword),
+            _ => {}
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_prefix(&mut self, prefix: &'a Prefix) {
+        let spelling = &self.model.source[prefix.name];
+        if let Some(target) = builtins::prefix(spelling) {
+            (self.emit)(NameKind::Prefix, prefix.name, target);
+        }
+    }
+
+    fn visit_weight(&mut self, weight: &'a Weight) {
+        for &range in &weight.names {
+            if let Some(full) = Weight::canonical_name(&self.model.source[range]) {
+                (self.emit)(
+                    NameKind::Weight {
+                        declaration: weight.declaration,
+                    },
+                    range,
+                    full,
+                );
+            }
+        }
+    }
+    fn visit_expr(&mut self, _: &'a Expr) {}
+}

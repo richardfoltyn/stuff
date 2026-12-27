@@ -22,6 +22,20 @@ pub enum Stmt {
     Protected(StmtProtected),
     Command(Box<StmtCommand>),
 }
+impl Stmt {
+    #[must_use]
+    pub fn prefixes(&self) -> &[Prefix] {
+        match self {
+            Self::Program(node) => &node.prefixes,
+            Self::Block(node) => &node.prefixes,
+            Self::If(node) => &node.prefixes,
+            Self::Macro(node) => &node.prefixes,
+            Self::Command(node) => &node.prefixes,
+            Self::Protected(_) | Self::Directive(_) => &[],
+        }
+    }
+}
+
 impl Ranged for Stmt {
     fn range(&self) -> TextRange {
         match self {
@@ -74,6 +88,8 @@ impl Ranged for ModModule {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StmtProgram {
+    pub keyword: TextRange,
+    pub define: Option<TextRange>,
     pub range: TextRange,
     pub prefixes: Vec<Prefix>,
     pub name: TextRange,
@@ -88,6 +104,7 @@ impl Ranged for StmtProgram {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StmtBlock {
+    pub keyword: TextRange,
     pub range: TextRange,
     pub prefixes: Vec<Prefix>,
     pub kind: BlockKind,
@@ -115,6 +132,7 @@ impl Ranged for StmtIf {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StmtMacro {
+    pub keyword: TextRange,
     pub range: TextRange,
     pub prefixes: Vec<Prefix>,
     pub kind: MacroKind,
@@ -194,9 +212,7 @@ impl Weight {
     /// Resolve a static weight type without inferring a type for generic `weight`.
     #[must_use]
     pub fn canonical_name(name: &str) -> Option<&'static str> {
-        ["aweight", "fweight", "iweight", "pweight"]
-            .into_iter()
-            .find(|full| name.len() >= 2 && full.starts_with(name))
+        stuff_stata_stdlib::builtins::weight(name)
     }
 }
 impl Ranged for Weight {

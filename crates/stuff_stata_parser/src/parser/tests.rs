@@ -401,3 +401,31 @@ fn dynamic_weight_declarations_are_opaque() {
         assert_eq!(&source[command.opaque[0]], &source[7..]);
     }
 }
+
+#[test]
+fn abbreviated_heads_and_local_option_spans() {
+    let source = "pr de demo\nsyntax [, Detail]\nend\ndemo, det\nbyso id: n la de key 1 yes, a\nqui`suffix' sum x\nla var`suffix' x\n";
+    let parsed = parse_module(source).unwrap();
+    let [
+        Stmt::Program(p),
+        Stmt::Command(call),
+        Stmt::Command(label),
+        Stmt::Command(dynamic),
+        Stmt::Command(sub),
+    ] = parsed.suite().as_slice()
+    else {
+        panic!()
+    };
+    assert_eq!(&source[p.keyword], "pr");
+    assert_eq!(&source[p.define.unwrap()], "de");
+    assert_eq!(&source[p.name], "demo");
+    assert_eq!(&source[call.options[0].name], "det");
+    assert_eq!(&source[label.prefixes[0].name], "byso");
+    assert_eq!(&source[label.prefixes[1].name], "n");
+    assert_eq!(&source[label.name], "la");
+    assert_eq!(&source[label.subcommand.unwrap()], "de");
+    assert_eq!(&source[label.options[0].name], "a");
+    assert_eq!(dynamic.prefixes, []);
+    assert_eq!(&source[dynamic.name], "qui`suffix'");
+    assert!(sub.subcommand.is_none());
+}

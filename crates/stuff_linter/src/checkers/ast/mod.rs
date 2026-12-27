@@ -2,33 +2,11 @@ use crate::{
     Violation, message::Diagnostic, registry::Rule, rules::abbreviations, settings::LinterSettings,
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
-use std::collections::HashSet;
 use stuff_stata_ast::{
     ModModule, Stmt,
     token::{TokenKind, Tokens},
-    visitor::{Visitor, walk_stmt},
 };
-
-struct LocalPrograms<'a> {
-    source: &'a str,
-    names: HashSet<&'a str>,
-}
-
-impl<'a> Visitor<'a> for LocalPrograms<'_> {
-    fn visit_stmt(&mut self, stmt: &'a Stmt) {
-        if let Stmt::Program(program) = stmt {
-            let name = &self.source[program.name];
-            self.names.insert(name);
-            // Stata's regression wrappers forward the original arguments to regress.
-            if name == "regress" {
-                self.names.extend(["reg", "regr", "regre", "regres"]);
-            }
-        }
-        walk_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, _expr: &'a stuff_stata_ast::Expr) {}
-}
+use stuff_stata_semantic::{NameKind, SemanticModel};
 
 /// A later read of stored command text can observe even a spelling-only edit.
 /// Inspect significant tokens so comments and continuations between the
@@ -73,7 +51,6 @@ pub(crate) struct LintContext<'a> {
     pub(crate) source: &'a str,
     pub(crate) rules: crate::settings::rule_table::RuleTable,
     pub(crate) diagnostics: Vec<Diagnostic>,
-    local_programs: HashSet<&'a str>,
     pub(crate) last_cmdline_read: Option<TextSize>,
 }
 
@@ -87,19 +64,48 @@ impl LintContext<'_> {
     }
 }
 
-impl<'a> Visitor<'a> for LintContext<'_> {
-    fn visit_stmt(&mut self, stmt: &'a Stmt) {
-        if let Stmt::Command(command) = stmt
-            && !command.weights.is_empty()
-            && self.rules.enabled(Rule::AbbreviatedWeight)
-            && !self.local_programs.contains(&self.source[command.name])
-        {
-            for weight in &command.weights {
-                abbreviations::rules::abbreviated_weight(self, weight);
-            }
-        }
-        walk_stmt(self, stmt);
+pub(crate) fn check_ast(module: &ModModule, tokens: &Tokens, context: &mut LintContext) {
+    use abbreviations::rules::{abbreviated_command, abbreviated_option, abbreviated_weight};
+    if ![
+        Rule::AbbreviatedCommand,
+        Rule::AbbreviatedOption,
+        Rule::AbbreviatedWeight,
+    ]
+    .into_iter()
+    .any(|rule| context.rules.enabled(rule))
+    {
+        return;
     }
+    // A program body or loop can execute after a call written further down
+    // the file. Source order alone cannot bound the lifetime of those reads.
+    if context.last_cmdline_read.is_some()
+        && module
+            .body
+            .iter()
+            .any(|stmt| matches!(stmt, Stmt::Program(_) | Stmt::Block(_)))
+    {
+        context.last_cmdline_read = Some(module.end());
+    }
+    let model = SemanticModel::new(module, tokens, context.source);
+    model.resolve_names(module, |kind, range, target| {
+        if &context.source[range] == target {
+            return;
+        }
+        match kind {
+            NameKind::Command | NameKind::Prefix | NameKind::Subcommand
+                if context.rules.enabled(Rule::AbbreviatedCommand) =>
+            {
+                abbreviated_command(context, range, target, kind);
+            }
+            NameKind::Option if context.rules.enabled(Rule::AbbreviatedOption) => {
+                abbreviated_option(context, range, target);
+            }
+            NameKind::Weight { declaration } if context.rules.enabled(Rule::AbbreviatedWeight) => {
+                abbreviated_weight(context, range, target, declaration);
+            }
+            _ => {}
+        }
+    });
 }
 
 impl<'a> LintContext<'a> {
@@ -107,21 +113,13 @@ impl<'a> LintContext<'a> {
         path: &std::path::Path,
         source: &'a str,
         settings: &LinterSettings,
-        module: &ModModule,
         tokens: &Tokens,
     ) -> Self {
         let rules = settings.rules_for_path(path);
-        // A program body can call another program defined later in the file.
-        let mut programs = LocalPrograms {
-            source,
-            names: HashSet::new(),
-        };
-        programs.visit_body(&module.body);
         Self {
             source,
             rules,
             diagnostics: Vec::new(),
-            local_programs: programs.names,
             last_cmdline_read: last_cmdline_read(source, tokens),
         }
     }

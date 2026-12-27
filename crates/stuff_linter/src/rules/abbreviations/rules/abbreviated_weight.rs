@@ -1,12 +1,11 @@
 use crate::{
     AlwaysFixableViolation, ViolationMetadata, checkers::ast::LintContext, registry::Rule,
 };
-use ruff_diagnostics::{Applicability, Edit, Fix};
-use stuff_stata_ast::Weight;
+use ruff_text_size::TextRange;
 
 struct AbbreviatedWeight<'a> {
     abbreviation: &'a str,
-    target: &'static str,
+    target: &'a str,
 }
 
 impl ViolationMetadata for AbbreviatedWeight<'_> {
@@ -29,30 +28,15 @@ impl AlwaysFixableViolation for AbbreviatedWeight<'_> {
 }
 
 /// ABR003
-pub(crate) fn abbreviated_weight(context: &mut LintContext, weight: &Weight) {
-    let applicability = if !weight.declaration
-        && context
-            .last_cmdline_read
-            .is_some_and(|read| read >= weight.range.end())
-    {
-        Applicability::Unsafe
-    } else {
-        Applicability::Safe
+pub(crate) fn abbreviated_weight(
+    context: &mut LintContext,
+    range: TextRange,
+    target: &str,
+    declaration: bool,
+) {
+    let violation = AbbreviatedWeight {
+        abbreviation: &context.source[range],
+        target,
     };
-    for &range in &weight.names {
-        let abbreviation = &context.source[range];
-        if let Some(target) = Weight::canonical_name(abbreviation)
-            && abbreviation != target
-        {
-            let diagnostic = context.report_diagnostic(
-                AbbreviatedWeight {
-                    abbreviation,
-                    target,
-                },
-                range,
-            );
-            let edit = Edit::range_replacement(target.to_owned(), range);
-            diagnostic.set_fix(Fix::applicable_edit(edit, applicability));
-        }
-    }
+    super::report(context, violation, range, target, declaration);
 }

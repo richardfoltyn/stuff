@@ -1,4 +1,4 @@
-31860 bytes, 536 statements, 192 comments, 2 continuations, 101 opaque ranges
+31860 bytes, 536 statements, 192 comments, 2 continuations, 98 opaque ranges
 Mata 2611..2656 inline
 Mata 2759..2783 inline
 Mata 2786..2812 inline
@@ -75,7 +75,6 @@ Mata 31713..31771 inline
 9195..9240 ms_parse_vce,
 9262..9274 sreturn
 9861..9962 _assert
-10532..10556 la
 10726..10813 _assert
 11086..11173 _assert
 11609..11708 _assert
@@ -121,8 +120,6 @@ Mata 31713..31771 inline
 21877..21912 sreturn
 22529..22588 _assert2
 23174..23223 _assert2
-23417..23441 la
-23444..23484 la
 23886..23909 _ms_findomitted
 24166..24220 gegen
 24785..24835 _assert

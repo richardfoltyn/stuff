@@ -1,10 +1,11 @@
-use super::{Parser, span, statement::abbreviation};
+use super::{Parser, span};
 use crate::ParseErrorType;
 use ruff_text_size::{Ranged, TextRange};
 use stuff_stata_ast::{
     InRange, OptionArgument, Prefix, Stmt, StmtCommand, Weight,
     token::{Token, TokenKind as K},
 };
+use stuff_stata_stdlib::builtins;
 
 fn weight_name(name: &str) -> bool {
     name == "weight" || Weight::canonical_name(name).is_some()
@@ -42,50 +43,44 @@ pub(super) fn name_end(tokens: &[Token]) -> usize {
 }
 
 fn has_varlist(name: &str) -> bool {
-    abbreviation(name, "regress", 3)
-        || abbreviation(name, "summarize", 2)
-        || abbreviation(name, "describe", 3)
-        || [
-            "d",
-            "list",
-            "l",
-            "count",
-            "tab",
-            "tabulate",
-            "tabstat",
-            "mean",
-            "total",
-            "logit",
-            "probit",
-            "correlate",
-            "collapse",
-            "keep",
-            "drop",
-            "sort",
-            "order",
-            "rename",
-            "browse",
-            "edit",
-            "inspect",
-            "predict",
-            "xtreg",
-            "reghdfe",
-            "apc_ie",
-            "apc_cglim",
-            "wgtcollapse",
-            "ipfraking",
-        ]
-        .contains(&name)
+    [
+        "regress",
+        "summarize",
+        "describe",
+        "list",
+        "count",
+        "tabulate",
+        "tabstat",
+        "mean",
+        "total",
+        "logit",
+        "probit",
+        "correlate",
+        "collapse",
+        "keep",
+        "drop",
+        "sort",
+        "order",
+        "rename",
+        "browse",
+        "edit",
+        "inspect",
+        "predict",
+        "xtreg",
+        "reghdfe",
+        "apc_ie",
+        "apc_cglim",
+        "wgtcollapse",
+        "ipfraking",
+    ]
+    .contains(&name)
 }
 fn has_assignment(name: &str) -> bool {
-    abbreviation(name, "generate", 1)
-        || abbreviation(name, "scalar", 3)
-        || matches!(name, "replace" | "egen")
+    matches!(name, "generate" | "scalar" | "replace" | "egen")
 }
 fn has_subcommand(name: &str) -> bool {
     [
         "program",
-        "prog",
         "set",
         "log",
         "graph",
@@ -93,7 +88,6 @@ fn has_subcommand(name: &str) -> bool {
         "label",
         "file",
         "matrix",
-        "mat",
         "return",
         "ereturn",
         "char",
@@ -108,12 +102,11 @@ fn has_subcommand(name: &str) -> bool {
     .contains(&name)
 }
 fn takes_raw_arguments(name: &str) -> bool {
-    abbreviation(name, "display", 2)
-        || [
-            "matrix", "mat", "gettoken", "tokenize", "file", "return", "ereturn", "char", "label",
-            "notes", "args", "confirm", "unab",
-        ]
-        .contains(&name)
+    [
+        "display", "matrix", "gettoken", "tokenize", "file", "return", "ereturn", "char", "label",
+        "notes", "args", "confirm", "unab",
+    ]
+    .contains(&name)
 }
 fn has_options(name: &str) -> bool {
     [
@@ -182,13 +175,14 @@ impl Parser<'_> {
             self.error(ParseErrorType::ExpectedCommand, range);
             return Stmt::Command(Box::new(command));
         }
-        let name_end = name_end(tokens);
-        command.name = span(&tokens[..name_end]);
-        let name = &self.source[command.name];
-        let mut args = &tokens[name_end..];
+        let end = name_end(tokens);
+        command.name = span(&tokens[..end]);
+        let spelling = &self.source[command.name];
+        let name = builtins::command(spelling).unwrap_or(spelling);
+        let mut args = &tokens[end..];
         command.arguments = (!args.is_empty()).then(|| span(args));
         let syntax = name == "syntax";
-        if abbreviation(name, "scalar", 3)
+        if name == "scalar"
             && let Some(first) = args.first()
             && matches!(self.text(*first), "drop" | "list" | "dir")
         {
@@ -203,17 +197,26 @@ impl Parser<'_> {
             || subcommand
             || name == "assert"
             || has_options(name)
-            || takes_raw_arguments(name);
+            || takes_raw_arguments(name)
+            || self.programs.contains(spelling) && args.iter().any(|t| t.kind() == K::Comma);
         if !known {
             command.opaque.push(span(tokens));
             return Stmt::Command(Box::new(command));
         }
-        if subcommand && args.first().is_some_and(|token| token.kind() == K::Name) {
+        if subcommand
+            && args.first().is_some_and(|token| token.kind() == K::Name)
+            && name_end(args) == 1
+        {
             command.subcommand = Some(args[0].range());
             args = &args[1..];
         }
-        if !takes_raw_arguments(name) {
-            self.parse_arguments(&mut command, args);
+        if !takes_raw_arguments(name)
+            || name == "label"
+                && command.subcommand.is_some_and(|range| {
+                    builtins::subcommand(name, &self.source[range]) == Some("define")
+                })
+        {
+            self.parse_arguments(&mut command, name, args);
         }
         if assignment
             && command.assignment.is_none()
@@ -226,8 +229,7 @@ impl Parser<'_> {
         Stmt::Command(Box::new(command))
     }
 
-    fn parse_arguments(&mut self, command: &mut StmtCommand, args: &[Token]) {
-        let name = &self.source[command.name];
+    fn parse_arguments(&mut self, command: &mut StmtCommand, name: &str, args: &[Token]) {
         let syntax = name == "syntax";
         let assignment = has_assignment(name);
         let varlist = has_varlist(name) || assignment;

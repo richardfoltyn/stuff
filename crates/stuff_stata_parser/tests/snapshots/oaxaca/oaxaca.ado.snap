@@ -1,4 +1,4 @@
-66385 bytes, 1075 statements, 123 comments, 64 continuations, 114 opaque ranges
+66385 bytes, 1075 statements, 123 comments, 64 continuations, 85 opaque ranges
 Mata 25198..25222 inline
 Mata 26586..26619 inline
 Mata 27090..27114 inline
@@ -37,12 +37,9 @@ Mata 41380..66383 block
 3582..3613 _coef_table_header,
 4072..4114 _coef_table_header,
 5302..5321 Display_definitions
-5896..5935 eret
 6198..6212 Display_legend
 6361..6380 Display_b0,
 8840..8879 _est
-8929..8946 eret
-8952..8973 eret
 10370..10371 *
 11820..11851 Parsemodelopt
 12531..12550 VCE_iscluster
@@ -60,16 +57,11 @@ Mata 41380..66383 block
 18448..18615 `qui'
 18636..18668 CheckCoefs
 18829..18867 Marksubpop
-19333..19352 est
-19552..19571 est
 21524..21557 `qui'
 21811..21982 `qui'
 22035..22172 `qui'
 22201..22233 CheckCoefs
-22358..22377 est
-22596..22615 est
 23981..24074 `qui'
-24119..24135 est
 24397..24434 ExtractFirstEqs
 24572..24594 MatAppendDiag
 24759..24781 MatAppendDiag
@@ -79,24 +71,6 @@ Mata 41380..66383 block
 29984..30006 MatAppendDiag
 30105..30141 Parseadjust,
 30502..31247 PostResults
-31944..32003 eret
-32075..32103 eret
-32127..32149 eret
-32271..32299 eret
-32312..32343 eret
-32349..32380 eret
-32386..32408 eret
-32414..32461 eret
-32467..32490 eret
-32496..32518 eret
-32524..32546 eret
-32552..32577 eret
-32583..32611 eret
-32634..32668 eret
-32691..32725 eret
-32863..32891 eret
-32915..32933 eret
-32964..32982 eret
 33104..33105 *
 33239..33240 *
 33255..33287 c_local
@@ -111,10 +85,7 @@ Mata 41380..66383 block
 33756..33757 *
 33922..33955 c_local
 34201..34228 ParseVarCheckNormalize,
-35030..35070 ret
 35099..35113 Unab
-35154..35175 ret
-35181..35204 ret
 35275..35308 c_local
 35864..35885 c_local
 37517..37538 c_local

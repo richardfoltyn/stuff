@@ -15,6 +15,16 @@ pub struct LinterSettings {
 }
 
 impl LinterSettings {
+    #[cfg(test)]
+    pub(crate) fn for_rule(rule: Rule) -> Self {
+        let mut rules = RuleTable::default();
+        rules.enable(rule, true);
+        Self {
+            rules,
+            ..Self::default()
+        }
+    }
+
     #[must_use]
     pub fn rules_for_path(&self, path: &Path) -> RuleTable {
         let mut rules = self.rules.clone();

@@ -12,7 +12,7 @@ mod tests {
 
     #[test]
     fn observable_command_spelling_requires_unsafe_fixes() {
-        let settings = LinterSettings::default();
+        let settings = LinterSettings::for_rule(Rule::AbbreviatedWeight);
         let path = Path::new("estimates.do");
         for read in [
             "assert strpos(e(cmdline), \"[pw=\") > 0",
@@ -50,7 +50,7 @@ display "e(cmdline)"
             Path::new("-"),
             Noqa::Enabled,
             UnsafeFixes::Hint,
-            &LinterSettings::default(),
+            &LinterSettings::for_rule(Rule::AbbreviatedWeight),
             source,
         )
         .unwrap();
@@ -72,7 +72,7 @@ summarize x [aw=w]
             Path::new("-"),
             Noqa::Enabled,
             UnsafeFixes::Enabled,
-            &LinterSettings::default(),
+            &LinterSettings::for_rule(Rule::AbbreviatedWeight),
             source,
         )
         .unwrap();
@@ -85,7 +85,7 @@ summarize x [aw=w]
         let expected =
             include_str!("../../../resources/test/fixtures/abbreviations/ABR003.fixed.do");
         let path = Path::new("ABR003.do");
-        let settings = LinterSettings::default();
+        let settings = LinterSettings::for_rule(Rule::AbbreviatedWeight);
         let result = lint_only(path, &settings, Noqa::Enabled, source);
         assert!(!result.has_invalid_syntax());
         let snapshot: Vec<_> = result
@@ -147,11 +147,128 @@ su x [fw=w]; // other
             Path::new("-"),
             Noqa::Enabled,
             UnsafeFixes::Hint,
-            &LinterSettings::default(),
+            &LinterSettings::for_rule(Rule::AbbreviatedWeight),
             source,
         )
         .unwrap();
         assert_eq!(fixed.transformed, expected);
         assert!(fixed.result.diagnostics.is_empty());
+    }
+    #[test]
+    fn command_and_option_expansions() {
+        for (rule, source, expected) in [
+            (
+                Rule::AbbreviatedCommand,
+                include_str!("../../../resources/test/fixtures/abbreviations/ABR001.do"),
+                include_str!("../../../resources/test/fixtures/abbreviations/ABR001.fixed.do"),
+            ),
+            (
+                Rule::AbbreviatedOption,
+                include_str!("../../../resources/test/fixtures/abbreviations/ABR002.do"),
+                include_str!("../../../resources/test/fixtures/abbreviations/ABR002.fixed.do"),
+            ),
+        ] {
+            let settings = LinterSettings::for_rule(rule);
+            let fix = |text| {
+                lint_fix(
+                    Path::new("-"),
+                    Noqa::Enabled,
+                    UnsafeFixes::Hint,
+                    &settings,
+                    text,
+                )
+                .unwrap()
+            };
+            let fixed = fix(source);
+            assert_eq!(fixed.transformed, expected);
+            assert!(fixed.result.diagnostics.is_empty());
+            assert!(fix(expected).fixed.is_empty());
+        }
+    }
+
+    #[test]
+    fn command_text() {
+        let source = include_str!("../../../resources/test/fixtures/abbreviations/unsafe.do");
+        let expected =
+            include_str!("../../../resources/test/fixtures/abbreviations/unsafe.fixed.do");
+        let settings = LinterSettings::default();
+        let fix = |mode| lint_fix(Path::new("-"), Noqa::Enabled, mode, &settings, source).unwrap();
+        let safe = fix(UnsafeFixes::Hint);
+        assert_eq!(
+            safe.transformed,
+            source
+                .replace("* metadata", "// metadata")
+                .replace("syntax [pw]", "syntax [pweight]")
+        );
+        assert_eq!(safe.result.diagnostics.len(), 5);
+        assert_eq!(fix(UnsafeFixes::Enabled).transformed, expected);
+    }
+
+    #[test]
+    fn shadowed_aliases_and_targets() {
+        let source = r#"program define regress
+    display "`0'"
+end
+program define d
+    display "`0'"
+end
+program define sum
+    syntax [, Detail]
+end
+reg y x [pw=w], nocons
+regr y x [pw=w], l(90)
+d income, s
+sum reg [aw=w], d
+"#;
+        let result = lint_fix(
+            Path::new("-"),
+            Noqa::Enabled,
+            UnsafeFixes::Enabled,
+            &LinterSettings::default(),
+            source,
+        )
+        .unwrap();
+        assert_eq!(result.transformed, source);
+        assert!(result.result.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn stored_program_can_observe_a_later_call() {
+        let source = "program define inspect_result\ndisplay e(cmdline)\nend\nreg y x [pw=w], nocons\ninspect_result\n";
+        let result = lint_fix(
+            Path::new("-"),
+            Noqa::Enabled,
+            UnsafeFixes::Hint,
+            &LinterSettings::default(),
+            source,
+        )
+        .unwrap();
+        assert_eq!(result.transformed, source);
+        assert_eq!(result.result.diagnostics.len(), 3);
+    }
+
+    #[test]
+    fn ambiguous_bindings() {
+        for source in [
+            "program define demo\nsyntax [, Detail]\nsyntax [, Density]\nend\ndemo, d\n",
+            "program define demo\nsyntax [, Detail]\nend\nprogram drop demo\ndemo, d\n",
+            "program define demo\nsyntax [, Detail]\ndisplay \"`: copy local 0'\"\nend\ndemo, d\n",
+            "program define qui\ndisplay \"`0'\"\nend\nqui reg y x [pw=w], nocons\n",
+            "version `v': qui sum reg, d\nqui `command' x, d\n",
+            "local cmd sum\n`cmd' x, d\nsum`suffix' x, d\n",
+        ] {
+            let result = lint_only(
+                Path::new("-"),
+                &LinterSettings::default(),
+                Noqa::Enabled,
+                source,
+            );
+            assert_eq!(
+                result.diagnostics.len(),
+                0,
+                "{source} {:?}",
+                result.diagnostics
+            );
+        }
     }
 }

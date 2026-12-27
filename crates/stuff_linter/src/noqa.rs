@@ -16,7 +16,16 @@ pub(crate) fn rule_is_ignored(
         if source[offset.to_usize()..range.start().to_usize()].contains(['\r', '\n']) {
             break;
         }
-        let Some(text) = source[range].strip_prefix("//") else {
+        // A star token owns the whole comment, including a trailing directive.
+        let comment = &source[range];
+        let text = if let Some(text) = comment.strip_prefix("//") {
+            text
+        } else if rule == Rule::StarComment && range.start() == offset {
+            let body = &comment[1..];
+            body.rsplit_once("//")
+                .filter(|(before, _)| before.ends_with(char::is_whitespace))
+                .map_or(body, |(_, tail)| tail)
+        } else {
             continue;
         };
         let Some((marker, suffix)) = text.trim_start().split_at_checked("noqa".len()) else {

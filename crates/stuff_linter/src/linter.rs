@@ -1,5 +1,5 @@
 use crate::{
-    checkers::ast::LintContext,
+    checkers::ast::{LintContext, check_ast},
     fix::{fix_file, validate::equivalent},
     message::Diagnostic,
     noqa::rule_is_ignored,
@@ -14,7 +14,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     path::Path,
 };
-use stuff_stata_ast::{Mod, visitor::Visitor};
+use stuff_stata_ast::Mod;
 use stuff_stata_index::Indexer;
 use stuff_stata_parser::{ParseOptions, Parsed, parse_unchecked};
 
@@ -58,8 +58,9 @@ pub fn check_path(
             .collect();
     }
     let Mod::Module(module) = parsed.syntax();
-    let mut context = LintContext::new(path, source, settings, module, parsed.tokens());
-    context.visit_body(&module.body);
+    let mut context = LintContext::new(path, source, settings, parsed.tokens());
+    crate::checkers::tokens::check_tokens(parsed.tokens(), &mut context);
+    check_ast(module, parsed.tokens(), &mut context);
     let mut diagnostics = context.diagnostics;
     diagnostics.retain_mut(|diagnostic| {
         let Some(rule) = diagnostic.rule else {
