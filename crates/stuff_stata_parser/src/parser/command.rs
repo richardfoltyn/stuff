@@ -7,10 +7,7 @@ use stuff_stata_ast::{
 };
 
 fn weight_name(name: &str) -> bool {
-    name == "weight"
-        || ["aweight", "fweight", "iweight", "pweight"]
-            .iter()
-            .any(|full| name.len() >= 2 && full.starts_with(name))
+    name == "weight" || Weight::canonical_name(name).is_some()
 }
 
 fn group_end(tokens: &[Token], start: usize) -> usize {
@@ -355,12 +352,18 @@ impl Parser<'_> {
         let mut names = Vec::new();
         let mut expression = None;
         if syntax {
-            names.extend(
+            // A macro can complete a name or generate another clause. Only expose
+            // name spans for an entirely static list with an optional final slash.
+            let name_tokens = if inner.last().is_some_and(|t| self.text(*t) == "/") {
+                &inner[..inner.len() - 1]
+            } else {
                 inner
-                    .iter()
-                    .filter(|t| weight_name(self.text(**t)))
-                    .map(Ranged::range),
-            );
+            };
+            if !name_tokens.iter().all(|t| weight_name(self.text(*t))) {
+                command.opaque.push(span(tokens));
+                return;
+            }
+            names.extend(name_tokens.iter().map(Ranged::range));
         } else {
             names.push(inner[0].range());
             expression = self.parse_expression(&inner[2..]);

@@ -385,3 +385,19 @@ fn m_as_prefix_argument_is_not_mata() {
         );
     }
 }
+
+#[test]
+fn dynamic_weight_declarations_are_opaque() {
+    for source in [
+        "syntax [pw`suffix']",
+        "syntax [aw $OTHER/]",
+        "syntax [fw unknown]",
+    ] {
+        let parsed = parse_module(source).unwrap();
+        let Stmt::Command(command) = &parsed.suite()[0] else {
+            panic!()
+        };
+        assert_eq!(command.weights.len(), 0);
+        assert_eq!(&source[command.opaque[0]], &source[7..]);
+    }
+}

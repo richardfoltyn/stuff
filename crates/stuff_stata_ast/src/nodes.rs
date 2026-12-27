@@ -190,6 +190,15 @@ pub struct Weight {
     pub expression: Option<Expr>,
     pub declaration: bool,
 }
+impl Weight {
+    /// Resolve a static weight type without inferring a type for generic `weight`.
+    #[must_use]
+    pub fn canonical_name(name: &str) -> Option<&'static str> {
+        ["aweight", "fweight", "iweight", "pweight"]
+            .into_iter()
+            .find(|full| name.len() >= 2 && full.starts_with(name))
+    }
+}
 impl Ranged for Weight {
     fn range(&self) -> TextRange {
         self.range

@@ -6,11 +6,14 @@ rust-version = { workspace = true }
 license = { workspace = true }
 
 [dependencies]
-stuff_stata_parser = { workspace = true }
+stuff_stata_formatter = { workspace = true }
+stuff_linter = { workspace = true, features = ["clap"] }
+stuff_workspace = { workspace = true }
+similar = { workspace = true }
+rayon = { workspace = true }
 
 ruff_command_line = { workspace = true }
 ruff_diagnostics = { workspace = true }
-ruff_formatter = { workspace = true }
 ruff_source_file = { workspace = true }
 ruff_text_size = { workspace = true }
 
@@ -18,11 +21,13 @@ anyhow = { workspace = true }
 clap = { workspace = true, features = ["wrap_help"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+toml = { workspace = true }
 wild = { workspace = true }
 
 [dev-dependencies]
+stuff_stata_parser = { workspace = true }
+stuff_stata_ast = { workspace = true }
 sha2 = { workspace = true }
-toml = { workspace = true }
 
 [lints]
 workspace = true

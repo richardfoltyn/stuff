@@ -8,6 +8,9 @@ rust-version = "1.98"
 license = "MIT"
 
 [workspace.dependencies]
+stuff_linter = { path = "crates/stuff_linter" }
+stuff_workspace = { path = "crates/stuff_workspace" }
+stuff_stata_formatter = { path = "crates/stuff_stata_formatter" }
 stuff_stata_ast = { path = "crates/stuff_stata_ast" }
 stuff_stata_index = { path = "crates/stuff_stata_index" }
 stuff_stata_parser = { path = "crates/stuff_stata_parser" }
@@ -15,7 +18,7 @@ stuff_stata_trivia = { path = "crates/stuff_stata_trivia" }
 
 ruff_command_line = "=0.0.24"
 ruff_diagnostics = "=0.0.24"
-ruff_formatter = "=0.0.24"
+ruff_formatter = { version = "=0.0.24", features = ["serde"] }
 ruff_source_file = "=0.0.24"
 ruff_text_size = "=0.0.24"
 
@@ -29,6 +32,10 @@ clap = { version = "4.5.3", default-features = false, features = [
     "suggestions",
     "usage",
 ] }
+globset = { version = "0.4.14", default-features = false }
+ignore = { version = "0.4.30", default-features = false }
+rayon = { version = "1.10.0", default-features = false }
+similar = { version = "3.0.0", default-features = false, features = ["std", "text"] }
 serde = { version = "1.0.197", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1.0.113", default-features = false, features = ["std"] }
 sha2 = "0.10.9"

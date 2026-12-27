@@ -1,0 +1,34 @@
+use crate::args::ConfigArguments;
+use anyhow::Result;
+use std::path::Path;
+use stuff_workspace::{
+    configuration::Configuration,
+    resolver::{
+        ConfigurationOrigin, Project, RootProject, StuffDiscoveryStrategy, resolve_root_settings,
+    },
+    stuff_toml::find_settings_toml,
+};
+
+pub(crate) fn resolve(
+    args: &ConfigArguments,
+    stdin_filename: Option<&Path>,
+) -> Result<RootProject> {
+    let cwd = std::env::current_dir()?;
+    let fixed = args.isolated || args.config_file.is_some();
+    let strategy = if fixed {
+        StuffDiscoveryStrategy::Fixed
+    } else {
+        StuffDiscoveryStrategy::Hierarchical
+    };
+    let project = if let Some(path) = &args.config_file {
+        resolve_root_settings(path, args, ConfigurationOrigin::UserSpecified)?
+    } else if !args.isolated
+        && let Some(path) =
+            find_settings_toml(&stdin_filename.map_or_else(|| cwd.clone(), |path| cwd.join(path)))
+    {
+        resolve_root_settings(&path, args, ConfigurationOrigin::Ancestor)?
+    } else {
+        Project::resolve(Configuration::default(), &cwd, args)?
+    };
+    Ok(RootProject { strategy, project })
+}

@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 2.1 is complete.** Phase 3 is next. Start with the [phase 3 handoff](#phase-3-handoff) and the [parser corrections](#phase-21-parser-corrections).
+**Phase 3 is complete.** After review, start with the [phase 4 handoff](#phase-4-handoff), [shared interfaces](#phase-3-interfaces) and [open decisions](#decisions-for-the-next-design-discussion).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -40,13 +40,13 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 1. Workspace and fixtures | Integration owner sets up the Cargo workspace, pins dependencies, imports the SSC fixtures and establishes Ruff's CLI entry points. | Build the binary, exercise help and version, verify all ten hashes offline and record the initial dependency tree and stripped size. |
 | 2. Shared Stata parser | One owner implements the AST, lexer, parser, trivia and indexes. Start with statement boundaries, then command structure and expressions. | Exercise syntax diagnostics through `stuff check` on an explicit file. Pass the parser and SSC structural assertions below, including explicit checks of opaque ranges. Review the shared API before parallel work. |
 | 2.1. Parser corrections | Fix the six cases identified in the phase 2 review before using the parser for automatic edits. | Verify subscript and weight boundaries, continued star comments, short delimiter directives, frame blocks, single-line conditions and abbreviated commands. Cover them with regression tests and rerun the SSC suite. |
-| 3. End-to-end examples | Integration owner wires settings, discovery, stdin, diagnostic rendering, fix application and the printer through the real CLI. | Demonstrate `ABR003` and four-space block indentation on files and stdin. Exercise report, diff and write modes. A second pass produces no changes. Establish the shared interfaces and record baseline timings. |
+| 3. End-to-end examples (complete) | Integration owner wired settings, discovery, stdin, diagnostic rendering, fixes and the printer through the CLI. | Verified `ABR003` and four-space block indentation on files and stdin, report, diff and write modes, and second-pass stability. See the [baseline](#phase-3-baseline). |
 | 4. Rules and CLI coverage | Work concurrently on the independent areas below. | Each area passes its fixtures, reports its upstream deviations and identifies any remaining pending decisions. |
 | 5. Integration and release review | Integration owner reconciles changes and runs the combined review. | Check the release criteria below against the final tree. |
 
 ### Parallel work in phase 4
 
-- **Lint owner** works in `stuff_linter` and `stuff_stata_stdlib`. Complete `C001` and the three abbreviation rules, including their settings, applicability and rule fixtures.
+- **Lint owner** implements `C001`, `ABR001` and `ABR002` and verifies the existing `ABR003` against the approved vocabulary. Cover settings, applicability and rule fixtures.
 - **Formatter owner** works in `stuff_stata_formatter` and its fixtures. Implement approved style decisions and preservation checks. Use the same parsed nodes as the linter.
 - **Integration owner** completes `stuff`, `stuff_workspace`, CLI parity cases, cache handling and output modes. Integrate changes to shared parser types centrally. If a consumer needs a new node or span, send a minimal failing example and the proposed API to the integration owner.
 
@@ -58,11 +58,48 @@ The integration owner combines the parallel work, verifies the combined tree and
 
 Read the implementation contract, the current handoff and the row for the assigned phase first. Load the relevant sections and upstream files on demand. The integration owner replaces the handoff at each checkpoint. Aim for 200 words covering the phase, branch or revision, completed behavior, checks and outcomes, outstanding failures or decisions, material API deviations and the next task with its files. Keep raw logs, source dumps and conversation history out of the handoff. Follow the user's global instructions to delegate builds and end-of-task test runs to subagents. Return concise failures and relevant paths to the owner.
 
-### Phase 3 handoff
+### Phase 4 handoff
 
-Start from the phase 2.1 commit on `main`. Read the [Rust API mapping](#rust-api-mapping) and corresponding Ruff files before each component. Extend `stuff/src/lib.rs` and `commands/check.rs` with settings, discovery and stdin. Route files and stdin through the same in-memory lint and format entry points. Use `parse_unchecked` for diagnostics, `parse_module` for formatting and `Indexer::from_tokens` for trivia and statement boundaries.
+Start from the reviewed `Phase 3:` commit on `main` (parent `c113f7f`). Run `git rev-parse HEAD` once there and give that hash to all three owners. Use separate worktrees, read the [implementation contract](#implementation-contract) and inspect the pinned counterpart and fixtures before each component. Keep the SSC files and reference clones read-only. The root `stuff.toml` excludes fixture directories from normal sweeps. Use temporary copies for writes.
 
-Implement `ABR003` against `Weight.names` in calls and declarations. Check that `su x [aw=w]` expands the weight type while `generate y = x[pw] + 1` preserves the subscript. Use `ruff_diagnostics` edits and reparse after each fix pass. Print four-space blocks with `ruff_formatter`. Preserve `StmtProtected`, `StmtCommand.opaque`, `ExprOpaque`, comments and macro spellings. Verify report, diff and write modes, second-pass stability, and record corpus timings. The [open decisions](#decisions-for-the-next-design-discussion) remain for phase 4.
+- **Lint** owns `crates/stuff_linter/` and the future `crates/stuff_stata_stdlib/`. Start with `codes.rs`, `checkers/ast/mod.rs` and the ABR003 fixtures. Extend `fix/validate.rs` alongside each new edit, retaining literal comparison for untouched tokens. Add a token checker for C001. Keep vocabulary work behind the [open decisions](#decisions-for-the-next-design-discussion).
+- **Formatter** owns `crates/stuff_stata_formatter/`. Extend `statement/`, `comments/` and `verbatim.rs` with approved node rules. Add golden and second-pass tests before relaxing validation for any new legal changes.
+- **Integration** owns `crates/stuff/`, `crates/stuff_workspace/`, all shared Stata crates except the vocabulary, root manifests, lockfile, shared tests and this plan. Coordinate manifest and API changes centrally. Require a failing example and proposed span before changing the parser. Merge the rule and formatter branches, rerun the combined suite, then update the handoff.
+
+### Phase 3 interfaces
+
+| Consumer | Contract to preserve |
+| --- | --- |
+| CLI and workspace | Each command partitions arguments, calls `resolve::resolve` and chooses stdin or paths. `project_files_in_path` returns sorted, deduplicated `ResolvedFile` values and a `Resolver`. Use `resolve(path)` for per-file settings. Invocation modes come from `RootProject.project.settings`. |
+| Linter | `lint_only(path, settings, noqa, source)` returns `LinterResult`. `lint_fix(path, noqa, unsafe_fixes, settings, source)` returns a fallible `FixerResult` with the final diagnostics, `Cow<str>` and per-rule counts. Both call `check_path` with a recovering parse and `Indexer`. Syntax errors prevent AST fixes. Diagnostics and edits use half-open byte ranges in the corresponding buffer. |
+| Formatter | `format_module_source(&str, StataFormatOptions) -> Result<Printed, FormatModuleError>` uses `parse_module`, `Indexer::from_tokens` and `format_module_ast`. Changed output must reparse and preserve all non-whitespace tokens, including boundaries. Only the CLI renders Unicode locations, diffs and writes. |
+| Shared AST | `Weight::canonical_name` resolves the four static types. Only edit `Weight.names`. Generic weights, observation indices and unresolved syntax stay untouched. Dynamic lists beginning with a recognizable type are opaque. Both consumers use the same statement ranges and token trivia. |
+
+### Phase 3 baseline
+
+Rustfmt (`cargo fmt --all` and `cargo fmt --all --check`), strict workspace Clippy, `cargo build --workspace --release --locked --offline` and all **49 tests** passed. The locked offline suite also passed with a fresh target in an export without Git metadata, `.references` or Stata on `PATH`. No test failures or unused Ruff dependency warnings remain.
+
+The [combined CLI test](crates/stuff/tests/cli/ssc.rs) exercises all ten SSC files on temporary copies. The release binary applied **36 safe ABR003 fixes in five files**. Formatting then changed six files and left four unchanged. Both second diffs were empty and both second writes left identical bytes. All ten original hashes passed. The tests compare token kinds and spellings, command boundaries, macros, comments, protected statements and opaque ranges. They also cover invalid input, read-only files, intervening edits, conflicting fixes, stdin streams and nested configuration.
+
+On Linux x86-64 with 16 logical CPUs and rustc 1.100.1 the stripped binary measured **3,852,112 bytes**, up from 874,080 in phase 2.1. `cargo tree -p stuff -e normal,build` included 96 distinct external packages, up from 82. The CLI now uses TOML, globset, ignore, Rayon and similar alongside the pinned Ruff crates.
+
+| Release command | First run | Median of next 15 | Exit |
+| --- | ---: | ---: | ---: |
+| `stuff check --isolated .` | 24.067 ms | 20.715 ms | 1 |
+| `stuff check --fix --isolated .` | 23.560 ms | 21.705 ms | 0 |
+| `stuff format --check --isolated .` | 35.289 ms | 37.723 ms | 1 |
+| `stuff format --isolated .` | 24.399 ms | 27.335 ms | 0 |
+
+Measure subprocess wall time in a temporary 456,139-byte SSC tree with both output streams redirected to `/dev/null`. Restore pristine inputs before writes outside the timed interval. These are fresh process launches with normal OS caching. No filesystem cache flush or Stuff result cache was used.
+
+### Phase 3 comparison with Ruff 0.17.7
+
+- `ruff_workspace/src/{pyproject,resolver,configuration}.rs` map to `stuff_workspace/src/{stuff_toml,resolver,configuration}.rs`. Two Stata configuration filenames replace Python project metadata. The resolver uses ancestor lookup, `ignore` traversal and an ordered file map. It omits Python package roots, user-level Python defaults and persistent caching.
+- `ruff_linter/src/{codes,registry,rule_selector,violation}.rs` map to handwritten rule metadata, selector matching and violation traits for one family. `message::Diagnostic` and `stuff/src/printer.rs` replace `ruff_db` rendering. Full output uses a one-line excerpt and JSON has no documentation URL. `fix/mod.rs` uses published `ruff_diagnostics` edits and isolation. A fresh parse replaces notebook source maps. `fix/validate.rs` compares token streams after canonicalizing only parsed weight names.
+- `ruff_python_formatter/src/{generated,comments/mod,verbatim}.rs` map to handwritten node dispatch, suite gaps and verbatim statement interiors. Stata line breaks affect execution. The printer indents only existing boundaries, preserving continuation lines, block comment interiors and original terminators. Literal CR bytes use `FormatElement::SourceCodeSlice` directly because the upstream slice builder requires LF.
+- `ruff/src/{diagnostics,commands/format}.rs` map to the corresponding Stuff modules with a shared `fs::write_if_unchanged`. Stage a sibling file, preserve permissions and compare source bytes before rename to avoid truncation on failure. The comparison and rename are separate operations. Ruff adaptations retain the [MIT notice](LICENSE-RUFF).
+
+**Remaining scope.** ABR003 follows the existing command grammar. For example, `svyset` is opaque. The formatter accepts the width setting but inserts no wraps. Only trailing physical-line `// noqa` suppressions are implemented. The [command contract](#command-contract) below describes the release target. Phase 4 still owns the other rules, settings and rule documentation commands, CLI parity matrix, automatic suppressions, statistics, output files, color and verbosity, cache controls and decisions on watch, ranges and additional formats.
 
 ### Phase 2.1 parser corrections
 
@@ -81,7 +118,7 @@ Compared with Ruff 0.17.7:
 - `ruff_python_ast/src/generated.rs` maps to handwritten `stuff_stata_ast/src/nodes.rs` for the smaller grammar. `visitor.rs` walks typed nodes and `comparable.rs` compares modeled expressions. Opaque expressions retain identity.
 - `ruff_python_parser/src/token_source.rs` supplies individual tokens. Stuff batches significant tokens by logical statement and retains all trivia. `parser/command.rs` handles Stata clauses. `Parsed<T>` owns syntax, tokens and errors together. Only module mode is supported.
 - `ruff_python_trivia/src/comment_ranges.rs` and `ruff_python_index/src/indexer.rs` map to comment, continuation, statement and protected ranges. Stuff indexes explicit trivia instead of inferring gaps.
-- `ruff/src/commands/check.rs` currently checks explicit files with concise diagnostics before settings and discovery exist. Parser fixtures use direct snapshot comparisons to avoid new dependencies. `ruff_formatter` and `ruff_diagnostics` still produce Cargo unused-dependency warnings pending phase 3.
+- At the phase 2 checkpoint, `stuff/src/commands/check.rs` checked explicit files with concise diagnostics. Parser fixtures used direct snapshot comparisons to avoid new dependencies. Cargo reported `ruff_formatter` and `ruff_diagnostics` as unused until phase 3.
 
 ### Phase 1 baseline
 
