@@ -91,7 +91,7 @@ impl<'src> Parser<'src> {
         while let Some(&first) = self.statement.first() {
             let marker = if first.kind() == TokenKind::Rbrace {
                 Some(TokenKind::Rbrace)
-            } else if self.text(first) == "end" && self.statement.len() == 1 {
+            } else if self.statement.len() == 1 && self.tokens.keyword(first) == "end" {
                 Some(TokenKind::Name)
             } else {
                 None

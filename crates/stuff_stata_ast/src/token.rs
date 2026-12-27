@@ -88,4 +88,8 @@ impl TokenKind {
     pub const fn is_macro(self) -> bool {
         matches!(self, Self::LocalMacro | Self::GlobalMacro)
     }
+    #[must_use]
+    pub const fn is_name_part(self) -> bool {
+        matches!(self, Self::Name | Self::Number) || self.is_macro()
+    }
 }

@@ -10,6 +10,38 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn star_comment_suppression_with_explanations() {
+        let settings = LinterSettings::for_rule(Rule::StarComment);
+        for (source, suppressed) in [
+            ("* keep // noqa: C001 -- https://example.com", true),
+            ("* keep // noqa: C001 // explanation", true),
+            ("* noqa: C001 // explanation", true),
+            ("* keep // note // NOQA -- see https://example.com", true),
+            ("* λ\t//noqa: ABR001, C001 // note", true),
+            ("* keep // noqa: ABR001 // C001", false),
+            ("* keep // noqa: ABR001 -- see C001", false),
+            ("* keep // noqax: C001", false),
+            ("* keep// noqa: C001", false),
+            ("* https://noqa: C001", false),
+        ] {
+            let fixed = lint_fix(
+                Path::new("-"),
+                Noqa::Enabled,
+                UnsafeFixes::Hint,
+                &settings,
+                source,
+            )
+            .unwrap();
+            let expected = if suppressed {
+                source.to_owned()
+            } else {
+                source.replacen('*', "//", 1)
+            };
+            assert_eq!(fixed.transformed, expected, "{source}");
+        }
+    }
+
+    #[test]
     fn star_comment() {
         let source = include_str!("../../../resources/test/fixtures/comments/C001.do");
         let expected = include_str!("../../../resources/test/fixtures/comments/C001.fixed.do");

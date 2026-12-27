@@ -1,6 +1,7 @@
 use super::{Parser, command::name_end, condition_end, span};
 use crate::ParseErrorType;
 use ruff_text_size::{Ranged, TextRange};
+use std::borrow::Cow;
 use stuff_stata_ast::{
     BlockKind, Expr, MacroKind, Prefix, ProtectedKind, Stmt, StmtBlock, StmtDirective, StmtIf,
     StmtMacro, StmtProgram, StmtProtected,
@@ -23,20 +24,21 @@ pub(crate) fn simple_prefix(word: &str) -> bool {
     ) || word == "nobreak"
 }
 
-fn head<'a>(source: &'a str, tokens: &[Token]) -> &'a str {
-    if tokens.is_empty() || name_end(tokens) != 1 {
-        return "";
+impl<'src> Parser<'src> {
+    fn head(&self, tokens: &[Token]) -> Cow<'src, str> {
+        if tokens.is_empty() || name_end(tokens) != 1 {
+            return Cow::Borrowed("");
+        }
+        let name = self.tokens.keyword(tokens[0]);
+        builtins::command(&name).map_or(name, Cow::Borrowed)
     }
-    let name = &source[tokens[0].range()];
-    builtins::command(name).unwrap_or(name)
-}
 
-impl Parser<'_> {
     pub(super) fn parse_statement(&mut self, depth: usize) -> Stmt {
         let tokens = std::mem::take(&mut self.statement);
         let range = span(&tokens);
         let (prefixes, rest) = self.prefixes(&tokens);
-        let word = head(self.source, rest);
+        let word = self.head(rest);
+        let word = word.as_ref();
         if tokens[0].kind() == K::Directive {
             let delimiter = self.tokens.delimiter();
             if tokens.len() > 1 {
@@ -47,7 +49,9 @@ impl Parser<'_> {
         }
         let block = match word {
             "if" => Some(BlockKind::If),
-            "else" if rest.get(1).is_some_and(|t| self.text(*t) == "if") => Some(BlockKind::ElseIf),
+            "else" if rest.get(1).is_some_and(|t| self.tokens.keyword(*t) == "if") => {
+                Some(BlockKind::ElseIf)
+            }
             "else" => Some(BlockKind::Else),
             "while" => Some(BlockKind::While),
             "foreach" => Some(BlockKind::Foreach),
@@ -57,9 +61,10 @@ impl Parser<'_> {
         };
         let program = word == "program"
             && rest.get(1).is_none_or(|t| {
-                !matches!(self.text(*t), "drop" | "query")
+                let subcommand = self.tokens.keyword(*t);
+                !matches!(subcommand.as_ref(), "drop" | "query")
                     && !matches!(
-                        builtins::subcommand("program", self.text(*t)),
+                        builtins::subcommand("program", &subcommand),
                         Some("dir" | "list")
                     )
             });
@@ -135,10 +140,9 @@ impl Parser<'_> {
         prefixes: Vec<Prefix>,
         depth: usize,
     ) -> Stmt {
-        let name_index = if rest
-            .get(1)
-            .is_some_and(|t| builtins::subcommand("program", self.text(*t)) == Some("define"))
-            && name_end(&rest[1..]) == 1
+        let name_index = if rest.get(1).is_some_and(|t| {
+            builtins::subcommand("program", &self.tokens.keyword(*t)) == Some("define")
+        }) && name_end(&rest[1..]) == 1
         {
             2
         } else {
@@ -182,7 +186,8 @@ impl Parser<'_> {
     fn parse_simple(&mut self, tokens: &[Token]) -> Stmt {
         let (prefixes, rest) = self.prefixes(tokens);
         let range = span(tokens);
-        let word = head(self.source, rest);
+        let word = self.head(rest);
+        let word = word.as_ref();
         if matches!(word, "local" | "global") {
             let kind = if word.starts_with('l') {
                 MacroKind::Local
@@ -193,16 +198,7 @@ impl Parser<'_> {
                 self.error(ParseErrorType::ExpectedName, range);
                 return self.parse_command(range, prefixes, rest);
             }
-            let mut end = 2;
-            while end < rest.len()
-                && rest[end - 1].end() == rest[end].start()
-                && matches!(
-                    rest[end].kind(),
-                    K::Name | K::LocalMacro | K::GlobalMacro | K::Number
-                )
-            {
-                end += 1;
-            }
+            let end = 1 + name_end(&rest[1..]);
             let value = &rest[end..];
             let expression = if value.first().is_some_and(|token| token.kind() == K::Equal) {
                 self.check_delimiters(&value[1..]);
@@ -280,8 +276,8 @@ impl Parser<'_> {
             if name_end(tokens) != 1 {
                 break;
             }
-            let word = self.text(first);
-            let word = builtins::prefix(word).unwrap_or(word);
+            let spelling = self.tokens.keyword(first);
+            let word = builtins::prefix(&spelling).unwrap_or(&spelling);
             let simple = simple_prefix(word)
                 || word == "break" && tokens.get(1).is_some_and(|t| t.kind() == K::Lbrace);
             let mut end = if simple {

@@ -3,7 +3,7 @@ use ruff_text_size::{Ranged, TextRange};
 use std::collections::HashMap;
 use stuff_stata_ast::{
     BlockKind, Expr, ModModule, Prefix, Stmt, StmtCommand, Weight,
-    token::{TokenKind, Tokens},
+    token::{Token, TokenKind, Tokens},
     visitor::{Visitor, walk_stmt},
 };
 use stuff_stata_stdlib::{
@@ -20,22 +20,57 @@ pub enum NameKind {
     Weight { declaration: bool },
 }
 
+/// A macro may expand to any text, including an empty string. Only the
+/// literal ends of a computed name can rule out a collision at a call site.
+struct UnresolvedProgram<'a> {
+    prefix: &'a str,
+    suffix: &'a str,
+}
+
+impl<'a> UnresolvedProgram<'a> {
+    fn from_tokens(parts: &[Token], source: &'a str) -> Option<Self> {
+        if matches!(parts, [name] if name.kind() == TokenKind::Name) {
+            return None;
+        }
+        let literal = |part: Option<&Token>| match part {
+            Some(t) if matches!(t.kind(), TokenKind::Name | TokenKind::Number) => {
+                &source[t.range()]
+            }
+            _ => "",
+        };
+        Some(Self {
+            prefix: literal(parts.first()),
+            suffix: literal(parts.last()),
+        })
+    }
+
+    fn matches(&self, name: &str) -> bool {
+        name.strip_prefix(self.prefix)
+            .is_some_and(|rest| rest.ends_with(self.suffix))
+    }
+}
+
 /// Program names are visible across program bodies. Collect them before
 /// resolving any call, including calls preceding the definition.
 pub struct SemanticModel<'a> {
     source: &'a str,
     tokens: &'a Tokens,
     programs: HashMap<&'a str, Option<Vec<OptionBinding>>>,
+    unresolved: Vec<UnresolvedProgram<'a>>,
 }
 
 impl<'a> Visitor<'a> for SemanticModel<'a> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         if let Stmt::Program(program) = stmt {
-            let name = &self.source[program.name];
-            self.programs
-                .entry(name)
-                .and_modify(|table| *table = None)
-                .or_insert_with(|| bindings(program, self.source, self.tokens));
+            let parts = self.tokens.in_range(program.name);
+            if let Some(pattern) = UnresolvedProgram::from_tokens(parts, self.source) {
+                self.unresolved.push(pattern);
+            } else {
+                self.programs
+                    .entry(&self.source[program.name])
+                    .and_modify(|table| *table = None)
+                    .or_insert_with(|| bindings(program, self.source, self.tokens));
+            }
         } else if let Stmt::Command(command) = stmt
             && builtins::command(&self.source[command.name]) == Some("program")
             && let Some(drop) = command.subcommand
@@ -66,6 +101,7 @@ impl<'a> SemanticModel<'a> {
             source,
             tokens,
             programs: HashMap::new(),
+            unresolved: Vec::new(),
         };
         model.visit_body(&module.body);
         model
@@ -81,8 +117,16 @@ impl<'a> SemanticModel<'a> {
         Resolver { model: self, emit }.visit_body(&module.body);
     }
 
+    fn unresolved_shadow(&self, spelling: &str, target: &str) -> bool {
+        self.unresolved
+            .iter()
+            .any(|pattern| pattern.matches(spelling) || pattern.matches(target))
+    }
+
     fn shadowed(&self, spelling: &str, target: &str) -> bool {
-        self.programs.contains_key(spelling) || self.programs.contains_key(target)
+        self.programs.contains_key(spelling)
+            || self.programs.contains_key(target)
+            || self.unresolved_shadow(spelling, target)
     }
 
     fn variant(&self, command: &StmtCommand, name: &str) -> Option<Variant> {
@@ -158,8 +202,13 @@ impl<'m, F: FnMut(NameKind, TextRange, &'m str)> Resolver<'m, F> {
         }
         let spelling = &model.source[command.name];
         let name = builtins::command(spelling).unwrap_or(spelling);
+        // A computed name can also collide with a static local binding.
+        // Weight lists in syntax declarations are independent of calls.
+        if name != "syntax" && model.unresolved_shadow(spelling, name) {
+            return;
+        }
         let local = model.programs.get(spelling);
-        if model.shadowed(spelling, name) {
+        if local.is_some() || model.programs.contains_key(name) {
             // Neither a wrapper nor its target is necessarily the built-in.
             if let Some(Some(table)) = local
                 && builtins::command(spelling).is_none()
@@ -223,8 +272,10 @@ impl<'a, 'm, F: FnMut(NameKind, TextRange, &'m str)> Visitor<'a> for Resolver<'m
         // A shadowed prefix receives the entire tail as raw arguments.
         if stmt.prefixes().iter().any(|prefix| {
             let word = &source[prefix.name];
-            self.model
-                .shadowed(word, builtins::prefix(word).unwrap_or(word))
+            word.contains("/*")
+                || self
+                    .model
+                    .shadowed(word, builtins::prefix(word).unwrap_or(word))
                 || prefix.arguments.is_some_and(dynamic)
         }) {
             return;
@@ -237,9 +288,11 @@ impl<'a, 'm, F: FnMut(NameKind, TextRange, &'m str)> Visitor<'a> for Resolver<'m
                 self.command(command);
                 return;
             }
-            Stmt::Program(program) => {
+            Stmt::Program(program) if !self.model.shadowed(&source[program.keyword], "program") => {
                 self.keyword(program.keyword);
-                if let Some(define) = program.define {
+                if let Some(define) = program.define
+                    && builtins::subcommand("program", &source[define]) == Some("define")
+                {
                     (self.emit)(NameKind::Subcommand, define, "define");
                 }
             }

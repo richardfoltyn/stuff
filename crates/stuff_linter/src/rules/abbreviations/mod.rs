@@ -11,11 +11,60 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn block_comments_inside_identifiers_protect_the_complete_name() {
+        let source = r#"sum/*note*/marize x, d/*note*/etail
+sum/* first *//* second */marize x, d
+summarize x, d/* outer /* nested */
+*/etail
+qui/*note*/etly sum x, d
+loc/*note*/al name reg
+label var/*note*/iable x "name"
+reg/*suffix*/`suffix' y x [pw=w], nocons
+summarize x, `start'/*note*/d
+syntax [pw/*note*/eight]
+program de/*note*/fine demo
+    syntax [, D/*note*/etail]
+end
+demo, d
+program define re/*note*/g
+    display "`0'"
+end
+reg y x [pw=w], nocons
+"#;
+        let result = lint_only(
+            Path::new("-"),
+            &LinterSettings::default(),
+            Noqa::Enabled,
+            source,
+        );
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn whitespace_around_block_comments_still_separates_names() {
+        let source = "qui/*a*/ sum /*b*/x, /*c*/d\nsyntax [aw /*d*/pw]\n";
+        let fixed = lint_fix(
+            Path::new("-"),
+            Noqa::Enabled,
+            UnsafeFixes::Hint,
+            &LinterSettings::default(),
+            source,
+        )
+        .unwrap();
+        assert_eq!(
+            fixed.transformed,
+            "quietly/*a*/ summarize /*b*/x, /*c*/detail\nsyntax [aweight /*d*/pweight]\n"
+        );
+    }
+
+    #[test]
     fn observable_command_spelling_requires_unsafe_fixes() {
         let settings = LinterSettings::for_rule(Rule::AbbreviatedWeight);
         let path = Path::new("estimates.do");
         for read in [
             "assert strpos(e(cmdline), \"[pw=\") > 0",
+            "assert strpos(e(cmd/*x*/line), \"[pw=\") > 0",
+            "local text `e(cmd/*x*/line)'",
             "local text = e( cmdline )",
             "local text = e( ///\n    cmdline)",
             "display \"`e(cmdline)'\"",

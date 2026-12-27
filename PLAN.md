@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 4A is complete. Phase 4B is next.** Start with the [phase 4 handoff](#phase-4-handoff), [shared interfaces](#phase-3-interfaces), [review corrections](#phase-31-corrections) and [open decisions](#decisions-for-the-next-design-discussion).
+**Phase 4A.1 is complete. Phase 4B is next.** Start with the [phase 4 handoff](#phase-4-handoff), [shared interfaces](#phase-3-interfaces), [linter review corrections](#phase-4a1-review-corrections) and [open decisions](#decisions-for-the-next-design-discussion).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -43,13 +43,14 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 3. End-to-end examples (complete) | Integration owner wired settings, discovery, stdin, diagnostic rendering, fixes and the printer through the CLI. | Verified `ABR003` and four-space block indentation on files and stdin, report, diff and write modes, and second-pass stability. See the [baseline](#phase-3-baseline). |
 | 3.1. Review corrections | Protect observable command text and Stata metadata, honor file exclusions and suppressions, and match Ruff's stdin exit behavior. | Reproduce the six review findings, verify the fixes against Stata 19 and Ruff 0.17.7 and rerun the SSC workflow on temporary copies. |
 | 4A. Linter (complete) | Implemented `C001`, `ABR001` and `ABR002` and integrated `ABR003` with the shared vocabulary. | Verified independent selection, suppression, safe and unsafe fixes, convergence and all ten SSC files. See [coverage](#phase-4a-vocabulary) and [verification](#phase-4a-verification). |
+| 4A.1. Linter review corrections | Protect names split by block comments and calls that can resolve to macro-generated programs. Honor star-comment suppressions with explanations. | Verify that default fixes preserve Stata 18 and 19 behavior, including raw argument text. Check suppression boundaries and rerun the SSC workflow. |
 | 4B. Formatter | Implement the agreed formatting rules using the shared parser. | Verify golden outputs, source preservation, idempotence and compatibility with the phase 4A fixes. |
 | 4C. CLI and integration | Complete the agreed Ruff interface, configuration, output and cache behavior. | Record the CLI parity matrix, compare cold and warm runs and verify the combined workflow. |
 | 5. Integration and release review | Run the final review on the phase 4C commit. | Check the release criteria below against the final tree. |
 
 ### Sequential work in phase 4
 
-Work through 4A, 4B and 4C in order on `main`, with one implementation agent at a time. Start each in a fresh context from the preceding verified commit. Delegate builds, Clippy and end-of-task test runs as required by the global instructions. At each handoff, update the active phase and the next task in this plan, include the updated plan in the phase commit and stop for review.
+Work through 4A, 4A.1, 4B and 4C in order on `main`, with one implementation agent at a time unless the user requests delegation. Start each in a fresh context from the preceding verified commit. Delegate builds, Clippy and end-of-task test runs as required by the global instructions. At each handoff, update the active phase and the next task in this plan, include the updated plan in the phase commit and stop for review.
 
 ### Resuming in a fresh context
 
@@ -57,10 +58,19 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Phase 4 handoff
 
-Phase 4A is complete on `main` (parent `304cb4a`). All four rules run by default. Rustfmt, strict Clippy, 68 tests, the release build and the combined SSC workflow passed. See the [vocabulary limits](#phase-4a-vocabulary) and [Ruff comparison](#phase-4a-comparison-with-ruff-0177). Keep the SSC files and reference clones read-only. Work from the reviewed phase commit in a fresh context.
+Start phase 4B from the phase 4A.1 commit on `main` (parent `e16ac9d`). All four rules run by default. See the [linter review corrections](#phase-4a1-review-corrections), [vocabulary limits](#phase-4a-vocabulary) and [Ruff comparison](#phase-4a-comparison-with-ruff-0177). Keep the SSC files and reference clones read-only. Work from the reviewed phase commit in a fresh context.
 
 - **4B.** Resolve [continuations and canonical formatting](#decisions-for-the-next-design-discussion) with concrete examples first. Inspect Ruff's corresponding node implementations and fixtures. Start at `crates/stuff_stata_formatter/src/lib.rs`, then extend `statement/`, `comments/` and `verbatim.rs`. Add golden pairs under `resources/test/fixtures/` and assertions in `tests/fixtures.rs`. Keep comment marker selection and abbreviation expansion in lint. Only relax `significant_tokens` for explicitly approved transformations with preservation tests. Verify macro adjacency, metadata columns, continuations, both delimiters and protected bytes. For parser changes include a minimal fixture and check the affected spans. Rerun `crates/stuff/tests/cli/ssc.rs` with safe fixes and formatting together twice. Commit the verified handoff and stop for review.
 - **4C.** Complete `crates/stuff/` and `crates/stuff_workspace/` against the [command contract](#command-contract). Verify files and stdin, record any agreed deferrals and prepare the phase 5 handoff.
+
+### Phase 4A.1 review corrections
+
+- Treat a block comment between adjacent name fragments as a potential join. Preserve the original fragments and comments, including nested, chained and multiline comments. Keep the distinction between `sum/*note*/marize` and `sum /*note*/ x` in future formatting rules.
+- The parser joins fragments for structural decisions while retaining all raw tokens. The stored-command check also recognizes split reads such as `e(cmd/*note*/line)` and conservatively protects possible reads in bare macro references.
+- A macro in a program name can shadow both a command spelling and its expansion. Use the literal prefix and suffix to exclude impossible matches. Withhold call-site edits for possible matches, including options and weights. A fully dynamic program name can suppress abbreviation fixes across the file.
+- For a star comment, recognize its own suppression or the first valid whitespace-delimited `// noqa` marker. Ignore later slashes in explanations, including URLs.
+
+Rustfmt, strict Clippy, the locked offline release build and all 74 tests passed. The stripped Linux x86-64 binary measured 4,003,664 bytes. Default fixes preserved return codes and observed output in 39 targeted do-files under both Stata 18 and 19. Separate CLI checks covered 240 combinations of rule selection and fix safety, plus 26 suppression cases. The ten-file SSC workflow still applied 1,157 fixes and formatted six files. Both second diffs were empty and second writes were byte-identical.
 
 ### Phase 4A vocabulary
 

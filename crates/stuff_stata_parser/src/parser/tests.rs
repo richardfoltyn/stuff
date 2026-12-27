@@ -6,6 +6,39 @@ use stuff_stata_ast::{
 use stuff_stata_index::Indexer;
 
 #[test]
+fn comments_join_name_fragments_without_losing_trivia() {
+    let source = "pro/*a*/gram de/*b*/fine re/*c*/g\nforv/*d*/alues i = 1/2 {\ncount\n}\nen/*e*/d\ncapture pr/*f*/obit y x\ninp/*g*/ut x\n1\nend\n";
+    let parsed = parse_module(source).unwrap();
+    let [
+        Stmt::Program(program),
+        Stmt::Command(command),
+        Stmt::Protected(input),
+    ] = parsed.suite().as_slice()
+    else {
+        panic!()
+    };
+    assert_eq!(&source[program.keyword], "pro/*a*/gram");
+    assert_eq!(&source[program.define.unwrap()], "de/*b*/fine");
+    assert_eq!(&source[program.name], "re/*c*/g");
+    assert_eq!(&source[program.end.unwrap()], "en/*e*/d");
+    let Stmt::Block(loop_stmt) = &program.body[0] else {
+        panic!()
+    };
+    assert_eq!(loop_stmt.kind, BlockKind::Forvalues);
+    assert_eq!(&source[command.name], "pr/*f*/obit");
+    assert_eq!(
+        command.opaque,
+        [command.name.cover(command.arguments.unwrap())]
+    );
+    assert_eq!(input.kind, ProtectedKind::Input);
+    assert_eq!(&source[input.body], "1\n");
+    let index = Indexer::from_tokens(parsed.tokens(), source);
+    assert_eq!(index.comment_ranges().len(), 7);
+    let reconstructed: String = parsed.tokens().iter().map(|t| &source[t.range()]).collect();
+    assert_eq!(reconstructed, source);
+}
+
+#[test]
 fn command_structure() {
     let source = "by id (t): qui reg y x [pw=w+1] if _n < _N in 1/10 using data, nocons l(90)\nsyntax [aw fw iw pw/] [, Detail noCONStant]\nif x == 1 sum reg, d";
     let parsed = parse_module(source).unwrap();

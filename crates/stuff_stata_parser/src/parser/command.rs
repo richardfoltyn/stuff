@@ -32,10 +32,7 @@ pub(super) fn name_end(tokens: &[Token]) -> usize {
     let mut end = 1;
     while end < tokens.len()
         && tokens[end - 1].end() == tokens[end].start()
-        && matches!(
-            tokens[end].kind(),
-            K::Name | K::LocalMacro | K::GlobalMacro | K::Number
-        )
+        && tokens[end].kind().is_name_part()
     {
         end += 1;
     }
@@ -264,12 +261,12 @@ impl Parser<'_> {
                 {
                     let end = next - usize::from(args[next - 1].kind() == K::Rsqb);
                     let options = &args[pos + 2..end];
-                    Self::parse_options(command, options, true);
+                    self.parse_options(command, options, true);
                     start = next;
                 }
             } else if token.kind() == K::Comma {
                 self.parse_clause(command, clause, &args[start..pos], varlist);
-                Self::parse_options(command, &args[pos + 1..], syntax);
+                self.parse_options(command, &args[pos + 1..], syntax);
                 return;
             } else if !syntax
                 && ((varlist || name == "assert") && matches!(text, "if" | "in")
@@ -381,7 +378,7 @@ impl Parser<'_> {
         });
     }
 
-    fn parse_options(command: &mut StmtCommand, tokens: &[Token], syntax: bool) {
+    fn parse_options(&self, command: &mut StmtCommand, tokens: &[Token], syntax: bool) {
         let mut pos = 0;
         while pos < tokens.len() {
             let token = tokens[pos];
@@ -405,7 +402,9 @@ impl Parser<'_> {
             } else {
                 None
             };
-            if name != token.range() {
+            // Neither a dynamic name nor one split by comments is a single
+            // editable spelling or a reliable local option declaration.
+            if name != token.range() || self.text(token).contains("/*") {
                 command.opaque.push(name);
             }
             command.options.push(OptionArgument {

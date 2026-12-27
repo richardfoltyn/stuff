@@ -2,6 +2,28 @@ use crate::registry::Rule;
 use ruff_text_size::TextSize;
 use stuff_stata_index::Indexer;
 
+fn noqa_suffix(text: &str) -> Option<&str> {
+    let (marker, suffix) = text.trim_start().split_at_checked("noqa".len())?;
+    if marker.eq_ignore_ascii_case("noqa")
+        && (suffix.is_empty() || suffix.starts_with(':') || suffix.starts_with(char::is_whitespace))
+    {
+        Some(suffix.trim_start())
+    } else {
+        None
+    }
+}
+
+/// A star token owns the entire line. Stop at the first directive so later
+/// slashes in its explanation (including URLs) cannot replace it.
+fn star_noqa_suffix(body: &str) -> Option<&str> {
+    if let Some(suffix) = noqa_suffix(body) {
+        return Some(suffix);
+    }
+    body.match_indices("//")
+        .filter(|(index, _)| body[..*index].ends_with(char::is_whitespace))
+        .find_map(|(index, marker)| noqa_suffix(&body[index + marker.len()..]))
+}
+
 /// Match a trailing Stata line comment on the diagnostic's physical line.
 /// A quoted marker, block comment or continuation cannot become a directive.
 pub(crate) fn rule_is_ignored(
@@ -16,31 +38,24 @@ pub(crate) fn rule_is_ignored(
         if source[offset.to_usize()..range.start().to_usize()].contains(['\r', '\n']) {
             break;
         }
-        // A star token owns the whole comment, including a trailing directive.
         let comment = &source[range];
-        let text = if let Some(text) = comment.strip_prefix("//") {
-            text
+        let suffix = if let Some(text) = comment.strip_prefix("//") {
+            noqa_suffix(text)
         } else if rule == Rule::StarComment && range.start() == offset {
-            let body = &comment[1..];
-            body.rsplit_once("//")
-                .filter(|(before, _)| before.ends_with(char::is_whitespace))
-                .map_or(body, |(_, tail)| tail)
+            star_noqa_suffix(&comment[1..])
         } else {
             continue;
         };
-        let Some((marker, suffix)) = text.trim_start().split_at_checked("noqa".len()) else {
+        let Some(suffix) = suffix else {
             continue;
         };
-        if !marker.eq_ignore_ascii_case("noqa") {
-            continue;
-        }
-        if let Some(codes) = suffix.trim_start().strip_prefix(':') {
-            return codes
-                .split([',', ' ', '\t'])
-                .take_while(|code| !matches!(*code, "--" | "//"))
-                .any(|code| code == rule.noqa_code());
-        }
-        return suffix.is_empty() || suffix.starts_with(char::is_whitespace);
+        let Some(codes) = suffix.strip_prefix(':') else {
+            return true;
+        };
+        return codes
+            .split([',', ' ', '\t'])
+            .take_while(|code| !matches!(*code, "--" | "//"))
+            .any(|code| code == rule.noqa_code());
     }
     false
 }

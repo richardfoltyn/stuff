@@ -4,6 +4,7 @@ use crate::{
     parser::{condition_end, embedded_language, simple_prefix},
 };
 use ruff_text_size::{Ranged, TextSize};
+use std::borrow::Cow;
 use stuff_stata_ast::{
     Delimiter, ProtectedKind,
     token::{Token, TokenKind, Tokens},
@@ -33,6 +34,7 @@ impl<'src> TokenSource<'src> {
     pub(crate) fn statement(&mut self, tokens: &mut Vec<Token>) -> Token {
         tokens.clear();
         let mut embedded = None;
+        let mut separated = true;
         loop {
             let kind = self.lexer.next_token();
             let token = self.lexer.current();
@@ -42,6 +44,22 @@ impl<'src> TokenSource<'src> {
             if kind.is_boundary() {
                 return token;
             }
+            // Stata removes block comments without inserting spaces. Coalesce
+            // fragments only in the parser view. The complete token stream
+            // above retains each original name, macro and comment for edits.
+            if kind == TokenKind::BlockComment {
+                continue;
+            }
+            if !separated
+                && kind.is_name_part()
+                && let Some(previous) = tokens.last_mut()
+                && previous.kind().is_name_part()
+                && previous.end() < token.start()
+            {
+                *previous = Token::new(TokenKind::Name, previous.range().cover(token.range()));
+                continue;
+            }
+            separated = kind.is_trivia();
             if kind == TokenKind::NonLogicalNewline
                 && let Some(language) = embedded
                 && let Some(body) = self.lexer.inline_protected(language)
@@ -63,16 +81,35 @@ impl<'src> TokenSource<'src> {
         }
     }
 
+    /// Recover structural keywords such as `forv/*...*/alues` from the
+    /// existing tokens. A keyword's source range still includes the comment.
+    pub(crate) fn keyword(&self, token: Token) -> Cow<'src, str> {
+        let raw = &self.source[token.range()];
+        if token.kind() != TokenKind::Name || !raw.contains("/*") {
+            return Cow::Borrowed(raw);
+        }
+        let start = self
+            .tokens
+            .partition_point(|part| part.start() < token.start());
+        Cow::Owned(
+            self.tokens[start..]
+                .iter()
+                .take_while(|part| part.end() <= token.end())
+                .filter(|part| part.kind() != TokenKind::BlockComment)
+                .map(|part| &self.source[part.range()])
+                .collect(),
+        )
+    }
+
     fn inline_language(&self, tokens: &[Token]) -> Option<ProtectedKind> {
         let [before @ .., name, _colon] = tokens else {
             return None;
         };
-        let language = embedded_language(&self.source[name.range()])?;
+        let language = embedded_language(&self.keyword(*name))?;
         // The name in `by m:`, `frame m:` or `local m:` is not a command.
         let mut prior = before.rsplit(|t| t.kind() == TokenKind::Colon).next()?;
-        let text = |t: &Token| &self.source[t.range()];
         while let Some((first, rest)) = prior.split_first() {
-            match text(first) {
+            match self.keyword(*first).as_ref() {
                 "if" => prior = &rest[condition_end(self.source, rest)..],
                 "else" => prior = rest,
                 word if simple_prefix(word) => prior = rest,

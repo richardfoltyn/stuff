@@ -4,32 +4,51 @@ use crate::{
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use stuff_stata_ast::{
     ModModule, Stmt,
-    token::{TokenKind, Tokens},
+    token::{Token, TokenKind, Tokens},
 };
 use stuff_stata_semantic::{NameKind, SemanticModel};
 
+/// Stata accepts both e(cmdline) and e(cmd/* comment */line). The lossless
+/// token stream keeps the individual fragments on either side of the comment.
+fn has_cmdline_argument(source: &str, tail: &[Token]) -> bool {
+    let mut parts = tail.iter().filter(|token| !token.kind().is_trivia());
+    if parts.next().map(Token::kind) != Some(TokenKind::Lpar) {
+        return false;
+    }
+    let mut remaining = "cmdline";
+    for token in parts {
+        if remaining.is_empty() {
+            return token.kind() == TokenKind::Rpar;
+        }
+        let Some(rest) = remaining.strip_prefix(&source[token.range()]) else {
+            return false;
+        };
+        remaining = rest;
+    }
+    false
+}
+
 /// A later read of stored command text can observe even a spelling-only edit.
-/// Inspect significant tokens so comments and continuations between the
-/// parentheses don't hide a read. Macro expansions may be inside one token.
+/// Macro expansions may be inside one token.
 fn last_cmdline_read(source: &str, tokens: &Tokens) -> Option<TextSize> {
-    if !source.contains("cmdline") {
+    if !source.contains("cmdline") && !source.contains("/*") {
         return None;
     }
-    let mut previous = tokens
-        .iter()
-        .rev()
-        .filter(|token| !token.kind().is_trivia());
-    while let Some(token) = previous.next() {
+    for (index, token) in tokens.iter().enumerate().rev() {
         let text = &source[token.range()];
         match token.kind() {
-            TokenKind::Name if text == "cmdline" => {
-                let mut before = previous.clone();
-                if let (Some(paren), Some(class)) = (before.next(), before.next())
-                    && paren.kind() == TokenKind::Lpar
-                    && matches!(&source[class.range()], "e" | "r")
-                {
-                    return Some(class.start());
-                }
+            TokenKind::Name
+                if matches!(text, "e" | "r")
+                    && has_cmdline_argument(source, &tokens[index + 1..]) =>
+            {
+                return Some(token.start());
+            }
+            // Stata removes comments inside a bare macro reference before
+            // expansion. Keep possible split stored-result names conservative.
+            TokenKind::LocalMacro
+                if text.contains("/*") && (text.contains("`e") || text.contains("`r")) =>
+            {
+                return Some(token.start());
             }
             TokenKind::String
             | TokenKind::LocalMacro

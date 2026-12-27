@@ -538,6 +538,70 @@ fn phase_four_rules_are_independent() {
 }
 
 #[test]
+fn computed_program_names_protect_calls_and_raw_arguments() {
+    let test = CliTest::new();
+    let source = r#"local name reg
+program define `name'
+    display "`0'"
+end
+reg y x [pw=x], nocons
+"#;
+    for mode in ["--fix", "--diff"] {
+        for unsafe_fixes in ["--no-unsafe-fixes", "--unsafe-fixes"] {
+            let output = test.run(&["check", mode, unsafe_fixes, "-"], source.as_bytes(), 0);
+            let expected = if mode == "--fix" { source } else { "" };
+            assert_eq!(output.stdout, expected.as_bytes());
+        }
+    }
+
+    // Unknown names can shadow a prefix, a command or a local option table.
+    // Independent comments and weight declarations still have safe fixes.
+    let source = r#"* Heading
+program define demo
+    syntax [aw] [, Detail]
+end
+program define $NAME
+    display "`0'"
+end
+demo, d
+qui sum x [aw=w], d
+"#;
+    let output = test.run(&["check", "--fix", "-"], source.as_bytes(), 0);
+    let expected = source
+        .replace("* Heading", "// Heading")
+        .replace("syntax [aw]", "syntax [aweight]");
+    assert_eq!(output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn partial_program_names_protect_aliases_and_targets() {
+    let test = CliTest::new();
+    for name in ["r`part'g", "reg`suffix'", "${stem}gress", "re/*x*/g"] {
+        let source = format!(
+            r#"program define caller
+    reg y x [pw=w], nocons
+end
+program define {name}
+    display "`0'"
+end
+reg y x [pw=w], nocons
+su x, d
+"#
+        );
+        let output = test.run(
+            &["check", "--fix", "--unsafe-fixes", "-"],
+            source.as_bytes(),
+            0,
+        );
+        assert_eq!(
+            output.stdout,
+            source.replace("su x, d", "summarize x, detail").as_bytes(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn command_text_applicability() {
     let test = CliTest::new();
     let input = b"qui reg y x [pw=w], nocons l(90)\ndisplay e(cmdline)\n";
