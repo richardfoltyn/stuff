@@ -1,4 +1,4 @@
-use super::{Parser, command::name_end, condition_end, span};
+use super::{Braces, Parser, command::name_end, condition_end, span};
 use crate::ParseErrorType;
 use ruff_text_size::{Ranged, TextRange};
 use std::borrow::Cow;
@@ -8,6 +8,20 @@ use stuff_stata_ast::{
     token::{Token, TokenKind as K},
 };
 use stuff_stata_stdlib::builtins;
+
+impl Braces {
+    fn for_version(version: &str) -> Self {
+        match version
+            .split([',', ' ', '\t'])
+            .next()
+            .and_then(|v| v.parse::<f64>().ok())
+        {
+            Some(v) if v < 8.0 => Self::Legacy,
+            Some(_) => Self::Modern,
+            None => Self::Inherited,
+        }
+    }
+}
 
 pub(crate) fn embedded_language(word: &str) -> Option<ProtectedKind> {
     match word {
@@ -46,6 +60,12 @@ impl<'src> Parser<'src> {
 
     pub(super) fn parse_statement(&mut self, depth: usize) -> Stmt {
         let tokens = std::mem::take(&mut self.statement);
+        if let [version, number, ..] = tokens.as_slice()
+            && self.text(*version) == "version"
+            && !tokens.iter().any(|t| t.kind() == K::Colon)
+        {
+            self.braces = Braces::for_version(self.text(*number));
+        }
         self.parse_statement_tokens(&tokens, depth)
     }
 
@@ -93,45 +113,89 @@ impl<'src> Parser<'src> {
         } else if program {
             return self.parse_program(rest, range, prefixes, depth);
         } else if let Some(kind) = block {
-            let condition_start = if kind == BlockKind::ElseIf { 2 } else { 1 };
-            let braced = tokens.last().is_some_and(|t| t.kind() == K::Lbrace);
-            if matches!(kind, BlockKind::If | BlockKind::ElseIf | BlockKind::Else) {
-                let arguments = &rest[condition_start..];
-                let split = if kind == BlockKind::Else {
-                    0
-                } else {
-                    condition_end(self.source, arguments)
-                };
-                let (condition, body) = arguments.split_at(split);
-                if !body.is_empty() && (!braced || self.is_mata_block(body)) {
-                    return self.parse_if(tokens, prefixes, condition, body, depth);
+            let outer = self.braces;
+            for prefix in &prefixes {
+                if &self.source[prefix.name] == "version"
+                    && let Some(args) = prefix.arguments
+                {
+                    self.braces = Braces::for_version(&self.source[args]);
                 }
             }
-            if braced {
-                let condition =
-                    if matches!(kind, BlockKind::If | BlockKind::ElseIf | BlockKind::While) {
-                        let condition = &rest[condition_start..rest.len() - 1];
-                        self.check_delimiters(condition);
-                        self.required_expression(condition, rest[condition_start - 1].range())
-                    } else {
-                        None
-                    };
-                self.advance();
-                let (body, end) = self.parse_suite(Some(K::Rbrace), depth + 1);
-                return Stmt::Block(StmtBlock {
-                    keyword: rest[0].range(),
-                    range: range
-                        .cover(end.unwrap_or_else(|| body.last().map_or(range, Ranged::range))),
-                    prefixes,
-                    kind,
-                    header: range,
-                    condition,
-                    body,
-                    end,
-                });
-            }
-            self.error(ParseErrorType::ExpectedCommand, range);
+            let stmt = self.parse_block(tokens, rest, prefixes, kind, depth);
+            self.braces = outer;
+            return stmt;
         }
+        let stmt = self.parse_simple(tokens);
+        self.advance();
+        stmt
+    }
+
+    pub(super) fn raw_macro(&self) -> bool {
+        let (_, rest) = self.prefixes(&self.statement);
+        matches!(self.head(rest).as_ref(), "local" | "global")
+            && !rest.iter().any(|t| t.kind() == K::Equal)
+    }
+
+    fn parse_block(
+        &mut self,
+        tokens: &[Token],
+        rest: &[Token],
+        prefixes: Vec<Prefix>,
+        kind: BlockKind,
+        depth: usize,
+    ) -> Stmt {
+        let range = span(tokens);
+        let condition_start = if kind == BlockKind::ElseIf { 2 } else { 1 };
+        let mut brace =
+            (rest.last().is_some_and(|t| t.kind() == K::Lbrace)).then_some(rest.len() - 1);
+        if matches!(kind, BlockKind::If | BlockKind::ElseIf | BlockKind::Else) {
+            let arguments = &rest[condition_start..];
+            let split = if kind == BlockKind::Else {
+                0
+            } else {
+                condition_end(self.source, arguments)
+            };
+            let (condition, body) = arguments.split_at(split);
+            if body.first().is_some_and(|t| t.kind() == K::Lbrace) {
+                if let Some(last) = body.last().filter(|t| t.kind() == K::Rbrace) {
+                    if self.braces == Braces::Modern {
+                        self.error(ParseErrorType::InlineClosingBrace, last.range());
+                    }
+                    // A helper program may inherit a pre-8 caller's syntax.
+                    // Leave the entire compact form opaque in that case.
+                    self.advance();
+                    return self.parse_command(range, Vec::new(), rest);
+                }
+                brace = Some(condition_start + split);
+            } else if !body.is_empty() && (brace.is_none() || self.is_mata_block(body)) {
+                return self.parse_if(tokens, prefixes, condition, body, depth);
+            }
+        }
+        if let Some(brace) = brace {
+            let condition = if matches!(kind, BlockKind::If | BlockKind::ElseIf | BlockKind::While)
+            {
+                let condition = &rest[condition_start..brace];
+                self.check_delimiters(condition);
+                self.required_expression(condition, rest[condition_start - 1].range())
+            } else {
+                None
+            };
+            // Text following the opener executes only in older versions.
+            // Keep it in the header, never as an independently editable body.
+            self.advance();
+            let (body, end) = self.parse_suite(Some(K::Rbrace), depth + 1);
+            return Stmt::Block(StmtBlock {
+                keyword: rest[0].range(),
+                range: range.cover(end.unwrap_or_else(|| body.last().map_or(range, Ranged::range))),
+                prefixes,
+                kind,
+                header: range,
+                condition,
+                body,
+                end,
+            });
+        }
+        self.error(ParseErrorType::ExpectedCommand, range);
         let stmt = self.parse_simple(tokens);
         self.advance();
         stmt
@@ -197,7 +261,10 @@ impl<'src> Parser<'src> {
             |_| span(&rest[name_index..name_index + name_end(&rest[name_index..])]),
         );
         self.advance();
+        // Without an explicit version a program runs in its caller's mode.
+        let outer = std::mem::replace(&mut self.braces, Braces::Inherited);
         let (body, end) = self.parse_suite(Some(K::Name), depth + 1);
+        self.braces = outer;
         if body.iter().any(|stmt| {
             matches!(stmt, Stmt::Command(cmd) if &self.source[cmd.name] == "syntax"
                 && cmd.prefixes.is_empty() && cmd.opaque.is_empty() && !cmd.options.is_empty())

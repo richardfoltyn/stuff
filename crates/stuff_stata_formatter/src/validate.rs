@@ -1,10 +1,9 @@
 use crate::comments::Comments;
-use ruff_text_size::Ranged;
-use std::mem::{Discriminant, discriminant};
+use ruff_text_size::{Ranged, TextRange};
 use stuff_stata_ast::{
-    Expr, ModModule, Stmt,
-    token::TokenKind as K,
-    visitor::{self, Visitor},
+    Expr, ModModule, OptionArgument, Stmt, StmtCommand,
+    comparable::ComparableExpr,
+    token::{TokenKind as K, Tokens},
 };
 use stuff_stata_index::Indexer;
 use stuff_stata_parser::Parsed;
@@ -61,7 +60,7 @@ fn significant_tokens<'a>(
         };
         let text = if kind == K::Comment {
             let body = raw[2..].trim_matches([' ', '\t']);
-            if body.starts_with("fmt:") || crate::comments::is_noqa(body) {
+            if body.starts_with("fmt:") || stuff_stata_index::noqa_suffix(body).is_some() {
                 raw
             } else {
                 body
@@ -78,81 +77,157 @@ fn significant_tokens<'a>(
     })
 }
 
-/// Token equality alone misses changes such as turning a raw expression
-/// into a function call by joining a name to an opening parenthesis.
-#[derive(PartialEq, Eq)]
-struct Structure<'a> {
-    statements: Vec<Discriminant<Stmt>>,
-    expressions: Vec<Discriminant<Expr>>,
-    verbatim: Vec<&'a str>,
-}
-
-struct Normalizer<'a> {
+/// Compare corresponding fields in the two trees. A flat traversal can
+/// lose nesting or move an expression from one command clause to another.
+#[derive(Clone, Copy)]
+struct Tree<'a> {
     source: &'a str,
-    structure: Structure<'a>,
+    tokens: &'a Tokens,
 }
 
-impl<'a> Visitor<'a> for Normalizer<'a> {
-    fn visit_stmt(&mut self, stmt: &'a Stmt) {
-        self.structure.statements.push(discriminant(stmt));
-        match stmt {
-            Stmt::Command(c) => {
-                self.structure
-                    .verbatim
-                    .extend(c.opaque.iter().map(|&r| &self.source[r]));
-                // Raw argument lists (display directives, matrix literals,
-                // etc.) have no grammar that licenses whitespace changes.
-                if c.varlist.is_none()
-                    && c.expression.is_none()
-                    && c.assignment.is_none()
-                    && c.qualifier.is_none()
-                    && c.in_range.is_none()
-                    && c.using.is_none()
-                    && c.weights.is_empty()
-                    && c.options.is_empty()
-                    && c.plots.is_empty()
-                    && &self.source[c.name] != "syntax"
-                    && let Some(args) = c.arguments
-                {
-                    self.structure.verbatim.push(&self.source[args]);
+impl<'a> Tree<'a> {
+    fn expression(self, expr: Option<&'a Expr>) -> Option<ComparableExpr<'a>> {
+        expr.map(|e| ComparableExpr(e, self.source))
+    }
+
+    fn options(self, options: &'a [OptionArgument]) -> impl Iterator<Item = (&'a str, bool)> {
+        options
+            .iter()
+            .map(move |o| (&self.source[o.name], o.argument.is_some()))
+    }
+
+    // In a varlist the difference between x* and x * is observable.
+    // Compare joins within terms while allowing layout changes between them.
+    fn varlist(self, range: Option<TextRange>) -> impl Iterator<Item = (&'a str, bool)> {
+        let mut previous = None;
+        range
+            .into_iter()
+            .flat_map(move |r| self.tokens.in_range(r))
+            .filter_map(move |token| {
+                if token.kind().is_trivia() {
+                    return None;
                 }
-            }
-            Stmt::Protected(_) => self.structure.verbatim.push(&self.source[stmt.range()]),
-            Stmt::Macro(m) if m.expression.is_none() => {
-                self.structure.verbatim.push(&self.source[m.range]);
-            }
-            _ => {}
-        }
-        visitor::walk_stmt(self, stmt);
+                let joined = previous == Some(token.start());
+                previous = Some(token.end());
+                Some((&self.source[token.range()], joined))
+            })
     }
-    fn visit_expr(&mut self, expr: &'a Expr) {
-        self.structure.expressions.push(discriminant(expr));
-        if let Expr::Opaque(node) = expr {
-            self.structure.verbatim.push(&self.source[node.range]);
-        }
-        visitor::walk_expr(self, expr);
-    }
-}
 
-fn structure<'a>(parsed: &'a Parsed<ModModule>, source: &'a str) -> Structure<'a> {
-    let mut normalizer = Normalizer {
-        source,
-        structure: Structure {
-            statements: Vec::new(),
-            expressions: Vec::new(),
-            verbatim: Vec::new(),
-        },
-    };
-    normalizer.visit_body(parsed.suite());
-    if source.contains("fmt:") {
-        let index = Indexer::from_tokens(parsed.tokens(), source);
-        let comments = Comments::from_tokens(&index, parsed.tokens(), source);
-        normalizer
-            .structure
-            .verbatim
-            .extend(comments.suppressed_ranges().iter().map(|&r| &source[r]));
+    fn raw_arguments(self, command: &StmtCommand) -> Option<&'a str> {
+        if command.varlist.is_none()
+            && command.expression.is_none()
+            && command.assignment.is_none()
+            && command.qualifier.is_none()
+            && command.in_range.is_none()
+            && command.using.is_none()
+            && command.weights.is_empty()
+            && command.options.is_empty()
+            && command.plots.is_empty()
+            && &self.source[command.name] != "syntax"
+        {
+            command.arguments.map(|range| &self.source[range])
+        } else {
+            None
+        }
     }
-    normalizer.structure
+
+    fn same_command(self, a: &'a StmtCommand, other: Self, b: &'a StmtCommand) -> bool {
+        let left = |r| &self.source[r];
+        let right = |r| &other.source[r];
+        left(a.name) == right(b.name)
+            && a.subcommand.map(left) == b.subcommand.map(right)
+            && self.raw_arguments(a) == other.raw_arguments(b)
+            && a.opaque
+                .iter()
+                .copied()
+                .map(left)
+                .eq(b.opaque.iter().copied().map(right))
+            && self.varlist(a.varlist).eq(other.varlist(b.varlist))
+            && self.expression(a.expression.as_ref()) == other.expression(b.expression.as_ref())
+            && self.expression(a.assignment.as_ref()) == other.expression(b.assignment.as_ref())
+            && self.expression(a.qualifier.as_ref()) == other.expression(b.qualifier.as_ref())
+            && a.in_range.as_ref().map(|r| left(r.range))
+                == b.in_range.as_ref().map(|r| right(r.range))
+            && a.using.map(left) == b.using.map(right)
+            && self.options(&a.options).eq(other.options(&b.options))
+            && a.weights.len() == b.weights.len()
+            && a.weights.iter().zip(&b.weights).all(|(a, b)| {
+                a.declaration == b.declaration
+                    && a.names
+                        .iter()
+                        .copied()
+                        .map(left)
+                        .eq(b.names.iter().copied().map(right))
+                    && self.expression(a.expression.as_ref())
+                        == other.expression(b.expression.as_ref())
+            })
+            && a.plots.len() == b.plots.len()
+            && a.plots.iter().zip(&b.plots).all(|(a, b)| {
+                left(a.name) == right(b.name)
+                    && self.options(&a.options).eq(other.options(&b.options))
+                    && self.expression(a.expression.as_ref())
+                        == other.expression(b.expression.as_ref())
+            })
+    }
+
+    fn same_body(self, a: &'a [Stmt], other: Self, b: &'a [Stmt]) -> bool {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(a, b)| self.same_statement(a, other, b))
+    }
+
+    fn same_statement(self, a: &'a Stmt, other: Self, b: &'a Stmt) -> bool {
+        if !a
+            .prefixes()
+            .iter()
+            .map(|p| &self.source[p.name])
+            .eq(b.prefixes().iter().map(|p| &other.source[p.name]))
+        {
+            return false;
+        }
+        match (a, b) {
+            (Stmt::Command(a), Stmt::Command(b)) => self.same_command(a, other, b),
+            (Stmt::Block(a), Stmt::Block(b)) => {
+                a.kind == b.kind
+                    && self.expression(a.condition.as_ref())
+                        == other.expression(b.condition.as_ref())
+                    && self.same_body(&a.body, other, &b.body)
+            }
+            (Stmt::Program(a), Stmt::Program(b)) => {
+                self.source[a.name] == other.source[b.name]
+                    && self.same_body(&a.body, other, &b.body)
+            }
+            (Stmt::If(a), Stmt::If(b)) => {
+                self.expression(a.condition.as_ref()) == other.expression(b.condition.as_ref())
+                    && self.same_statement(&a.body, other, &b.body)
+            }
+            (Stmt::Macro(a), Stmt::Macro(b)) => {
+                a.kind == b.kind
+                    && self.source[a.name] == other.source[b.name]
+                    && self.expression(a.expression.as_ref())
+                        == other.expression(b.expression.as_ref())
+                    && (a.expression.is_some() || self.source[a.range] == other.source[b.range])
+            }
+            (Stmt::Protected(a), Stmt::Protected(b)) => {
+                a.kind == b.kind && self.source[a.range] == other.source[b.range]
+            }
+            (Stmt::Directive(a), Stmt::Directive(b)) => a.delimiter == b.delimiter,
+            _ => false,
+        }
+    }
+
+    fn suppressed(self) -> Vec<&'a str> {
+        if !self.source.contains("fmt:") {
+            return Vec::new();
+        }
+        let index = Indexer::from_tokens(self.tokens, self.source);
+        Comments::from_tokens(&index, self.tokens, self.source)
+            .suppressed_ranges()
+            .iter()
+            .map(|&r| &self.source[r])
+            .collect()
+    }
 }
 
 pub(super) fn equivalent(
@@ -161,8 +236,17 @@ pub(super) fn equivalent(
     after: &Parsed<ModModule>,
     output: &str,
 ) -> bool {
+    let a = Tree {
+        source,
+        tokens: before.tokens(),
+    };
+    let b = Tree {
+        source: output,
+        tokens: after.tokens(),
+    };
     significant_tokens(before, source).eq(significant_tokens(after, output))
-        && structure(before, source) == structure(after, output)
+        && a.same_body(before.suite(), b, after.suite())
+        && a.suppressed() == b.suppressed()
 }
 
 #[cfg(test)]
@@ -189,6 +273,9 @@ mod tests {
             ),
             ("egen z = std(y+1)", "egen z = std(y + 1)"),
             ("sum x", "summarize x"),
+            ("sum x* other", "sum x * other"),
+            ("sum x1-x4", "sum x1 - x4"),
+            ("reg y i.group", "reg y i. group"),
             ("*note", "// note"),
             ("*! version", "    *! version"),
             ("display 1 // note", "display 1\n// note"),

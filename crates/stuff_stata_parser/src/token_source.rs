@@ -111,7 +111,7 @@ impl<'src> TokenSource<'src> {
         while let Some((first, rest)) = prior.split_first() {
             match self.keyword(*first).as_ref() {
                 "if" => prior = &rest[condition_end(self.source, rest)..],
-                "else" => prior = rest,
+                "else" | "{" => prior = rest,
                 word if simple_prefix(word) => prior = rest,
                 _ => return None,
             }

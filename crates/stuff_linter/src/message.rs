@@ -7,6 +7,7 @@ pub enum DiagnosticKind {
     Rule(Rule),
     InvalidSyntax,
     IoError,
+    InternalError,
 }
 
 #[derive(Debug)]
@@ -45,7 +46,9 @@ impl Diagnostic {
     pub const fn rule(&self) -> Option<Rule> {
         match self.kind {
             DiagnosticKind::Rule(rule) => Some(rule),
-            DiagnosticKind::InvalidSyntax | DiagnosticKind::IoError => None,
+            DiagnosticKind::InvalidSyntax
+            | DiagnosticKind::IoError
+            | DiagnosticKind::InternalError => None,
         }
     }
 
@@ -54,6 +57,7 @@ impl Diagnostic {
         match self.kind {
             DiagnosticKind::Rule(rule) => rule.noqa_code(),
             DiagnosticKind::InvalidSyntax => "invalid-syntax",
+            DiagnosticKind::InternalError => "internal-error",
             DiagnosticKind::IoError => "E902",
         }
     }
@@ -63,6 +67,7 @@ impl Diagnostic {
         match self.kind {
             DiagnosticKind::Rule(rule) => rule.name(),
             DiagnosticKind::InvalidSyntax => "invalid-syntax",
+            DiagnosticKind::InternalError => "internal-error",
             DiagnosticKind::IoError => "io-error",
         }
     }

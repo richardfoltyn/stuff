@@ -284,9 +284,32 @@ fn command_text_and_local_calls() {
 }
 
 #[test]
+fn noqa_requires_a_complete_marker() {
+    for (marker, active) in [
+        ("noqa-example", false),
+        ("noqaλ", false),
+        ("noqa.", false),
+        ("noqa: ABR001 -- explanation", true),
+        ("NOQA\u{2003}-- explanation", true),
+        ("noqa", true),
+    ] {
+        let statement = if active { "gen x=1+2" } else { "gen x = 1 + 2" };
+        assert_format(
+            &format!("gen x=1+2 // {marker}\n"),
+            &format!("{statement}  // {marker}\n"),
+            &StataFormatOptions::default(),
+        );
+    }
+}
+
+#[test]
 fn comment_joins_and_terminators() {
     let options = StataFormatOptions::default();
     for (input, expected) in [
+        ("if 1 {gen x=1+2\n}", "if 1 {gen x=1+2\n}\n"),
+        ("gen x=4//*note*/2", "gen x = 4//*note*/2\n"),
+        // The multiline comment forces the enclosing addition group to break.
+        ("gen x=4//*a\n*/2+3", "gen x = 4//*a\n*/2 ///\n    + 3\n"),
         ("#d ;\ngen x=`y'   ;\n#d cr", "#d ;\ngen x=`y';\n#d cr\n"),
         (
             "#d ;\ngen y=1; *! note;\n#d cr",

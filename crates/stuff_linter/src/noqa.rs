@@ -4,18 +4,7 @@ use ruff_source_file::{LineIndex, OneIndexed};
 use ruff_text_size::{Ranged, TextLen, TextRange, TextSize};
 use std::collections::{BTreeMap, BTreeSet};
 use stuff_stata_ast::token::{TokenKind, Tokens};
-use stuff_stata_index::Indexer;
-
-fn noqa_suffix(text: &str) -> Option<&str> {
-    let (marker, suffix) = text.trim_start().split_at_checked("noqa".len())?;
-    if marker.eq_ignore_ascii_case("noqa")
-        && (suffix.is_empty() || suffix.starts_with(':') || suffix.starts_with(char::is_whitespace))
-    {
-        Some(suffix.trim_start())
-    } else {
-        None
-    }
-}
+use stuff_stata_index::{Indexer, noqa_suffix};
 
 /// A star token owns the entire line. Stop at the first directive so later
 /// slashes in its explanation (including URLs) cannot replace it.
@@ -49,31 +38,26 @@ pub(crate) fn rule_is_ignored(
     source: &str,
     indexer: &Indexer,
 ) -> bool {
-    let comments = indexer.comment_ranges();
-    let start = comments.partition_point(|range| range.start() < offset);
-    for &range in &comments[start..] {
-        if source[offset.to_usize()..range.start().to_usize()].contains(['\r', '\n']) {
-            break;
-        }
-        let comment = &source[range];
-        let suffix = if let Some(text) = comment.strip_prefix("//") {
-            noqa_suffix(text)
-        } else if rule == Rule::StarComment && range.start() == offset {
-            star_noqa_suffix(&comment[1..])
-        } else {
-            continue;
-        };
-        let Some(suffix) = suffix else {
-            continue;
-        };
-        let Some(codes) = suffix.strip_prefix(':') else {
-            return true;
-        };
-        return code_list(codes)
-            .split([',', ' ', '\t'])
-            .any(|code| code == rule.noqa_code());
-    }
-    false
+    let suffix = if rule == Rule::StarComment {
+        let comments = indexer.comment_ranges();
+        let start = comments.partition_point(|range| range.start() < offset);
+        comments
+            .get(start)
+            .filter(|r| r.start() == offset)
+            .and_then(|&range| source[range].strip_prefix('*'))
+            .and_then(star_noqa_suffix)
+    } else {
+        indexer.noqa_at(offset).map(|range| &source[range])
+    };
+    let Some(suffix) = suffix else {
+        return false;
+    };
+    let Some(codes) = suffix.strip_prefix(':') else {
+        return true;
+    };
+    code_list(codes)
+        .split([',', ' ', '\t'])
+        .any(|code| code == rule.noqa_code())
 }
 
 /// Plan insertions using actual comment tokens. A continuation already owns

@@ -137,6 +137,9 @@ impl<'a> Resolver<'a> {
 
     #[must_use]
     pub fn resolve_with_path(&self, path: &Path) -> &Project {
+        if self.projects.is_empty() {
+            return &self.root.project;
+        }
         let invocation = self.root.project.config_path().and_then(Path::parent);
         path.ancestors()
             .find_map(|dir| {
@@ -158,7 +161,7 @@ impl<'a> Resolver<'a> {
         excluded: &mut HashSet<PathBuf>,
     ) -> Result<Option<PathBuf>> {
         self.discover(path, true, transformer)?;
-        if !project_file_at_path(path, self) {
+        if !self.included(path) {
             if let Ok(target) = input.canonicalize() {
                 excluded.insert(target);
             }
@@ -171,14 +174,29 @@ impl<'a> Resolver<'a> {
                 return Ok(None);
             }
         };
-        if path != target {
-            self.discover(&target, true, transformer)?;
-            if is_excluded(&target, &self.resolve(&target).file_resolver) {
-                excluded.insert(target);
-                return Ok(None);
-            }
+        if self.excluded_target(path, &target, transformer)? {
+            excluded.insert(target);
+            return Ok(None);
         }
         Ok(Some(target))
+    }
+
+    fn included(&self, path: &Path) -> bool {
+        let settings = &self.resolve(path).file_resolver;
+        !settings.force_exclude || !is_excluded(path, settings)
+    }
+
+    fn excluded_target(
+        &mut self,
+        path: &Path,
+        target: &Path,
+        transformer: &dyn ConfigurationTransformer,
+    ) -> Result<bool> {
+        if path == target {
+            return Ok(false);
+        }
+        self.discover(target, true, transformer)?;
+        Ok(is_excluded(target, &self.resolve(target).file_resolver))
     }
 
     fn discover(
@@ -227,6 +245,9 @@ impl ResolvedFile {
     fn from_candidates(target: PathBuf, paths: BTreeMap<PathBuf, bool>) -> Self {
         // Prefer explicitly named files, then lexical order. This selects
         // a diagnostic path, never a winner among conflicting permissions.
+        if paths.is_empty() {
+            return Self::Nested(target);
+        }
         let mut paths: Vec<_> = paths.into_iter().collect();
         paths.sort_by_key(|(_, root)| !root);
         let (path, root) = paths.remove(0);
@@ -304,18 +325,30 @@ impl ResolvedFile {
         false
     }
 
+    /// Distinct names imposing restrictions in addition to the reported path.
+    pub fn other_paths(&self) -> impl Iterator<Item = &Path> {
+        let additional: &[(PathBuf, bool)] = match self {
+            Self::Alias { additional, .. } => additional,
+            _ => &[],
+        };
+        let target = self.target();
+        (target != self.path()).then_some(target).into_iter().chain(
+            additional
+                .iter()
+                .map(|(path, _)| path.as_path())
+                .filter(move |&path| path != target),
+        )
+    }
+
     /// A link must not re-enable a rule or auto-fix disabled on its target.
     #[must_use]
     pub fn linter_settings<'a>(&self, resolver: &'a Resolver) -> Cow<'a, LinterSettings> {
         let settings = &resolver.resolve(self.path()).linter;
-        let Self::Alias {
-            target, additional, ..
-        } = self
-        else {
+        let Self::Alias { .. } = self else {
             return Cow::Borrowed(settings);
         };
         let mut settings = settings.clone();
-        for path in std::iter::once(target).chain(additional.iter().map(|(path, _)| path)) {
+        for path in self.other_paths() {
             let rules = resolver.resolve(path).linter.rules_for_path(path);
             for &rule in Rule::ALL {
                 if !rules.enabled(rule) {
@@ -329,11 +362,35 @@ impl ResolvedFile {
     }
 }
 
-/// Check an explicit input, including a virtual filename for stdin.
-#[must_use]
-pub fn project_file_at_path(path: &Path, resolver: &Resolver) -> bool {
-    let settings = &resolver.resolve(path).file_resolver;
-    !settings.force_exclude || !is_excluded(path, settings)
+/// Resolve an explicit stdin filename. Absent virtual files use only the
+/// lexical policy. Existing links also inherit restrictions from the target.
+///
+/// # Errors
+/// Returns an error when a target or project configuration cannot be read.
+pub fn project_file_at_path(
+    input: &Path,
+    resolver: &mut Resolver,
+    transformer: &dyn ConfigurationTransformer,
+) -> Result<Option<ResolvedFile>> {
+    let path = normalize_path(&std::path::absolute(input)?);
+    resolver.discover(&path, true, transformer)?;
+    if !resolver.included(&path) {
+        return Ok(None);
+    }
+    let target = match input.canonicalize() {
+        Ok(target) => target,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Some(ResolvedFile::Root(path)));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if resolver.excluded_target(&path, &target, transformer)? {
+        return Ok(None);
+    }
+    Ok(Some(ResolvedFile::from_candidates(
+        target,
+        BTreeMap::from([(path, true)]),
+    )))
 }
 
 fn is_excluded(path: &Path, settings: &crate::settings::FileResolverSettings) -> bool {
@@ -397,7 +454,9 @@ fn visit_entry(
         )
     {
         let paths = files.entry(path.to_owned()).or_default();
-        if direct {
+        // The common case needs no second path or per-file map allocation.
+        // Keep the explicit entry if the same path was also a named input.
+        if direct && (!paths.is_empty() || !names.is_empty()) {
             paths.entry(path.to_owned()).or_insert(false);
         }
         for name in names {
@@ -416,12 +475,15 @@ pub struct ProjectFiles<'a> {
 }
 
 impl<'a> ProjectFiles<'a> {
-    /// Require complete discovery for commands without a diagnostic stream.
+    /// List usable inputs even when a sibling path is missing. Do not
+    /// overwrite an existing report if discovery produced only errors.
     ///
     /// # Errors
     /// Returns the first path-specific error in filename order.
     pub fn into_files(self) -> Result<(Vec<ResolvedFile>, Resolver<'a>)> {
-        if let Some((path, message)) = self.errors.first_key_value() {
+        if self.files.is_empty()
+            && let Some((path, message)) = self.errors.first_key_value()
+        {
             bail!("Failed to resolve {}: {message}", path.display());
         }
         Ok((self.files, self.resolver))

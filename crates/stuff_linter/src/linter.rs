@@ -53,23 +53,25 @@ pub fn check_path(
     noqa: Noqa,
     parsed: &Parsed<Mod>,
 ) -> Vec<Diagnostic> {
-    if parsed.has_syntax_errors() {
-        return parsed
-            .errors()
-            .iter()
-            .map(|error| Diagnostic::invalid_syntax(error.range(), error.error.to_string()))
-            .collect();
-    }
-    let Mod::Module(module) = parsed.syntax();
     let mut context = LintContext::new(path, source, settings);
     crate::checkers::tokens::check_tokens(parsed.tokens(), &mut context);
-    check_ast(module, parsed.tokens(), &mut context);
+    if parsed.has_valid_syntax() {
+        let Mod::Module(module) = parsed.syntax();
+        check_ast(module, parsed.tokens(), &mut context);
+    } else {
+        context.diagnostics.extend(
+            parsed
+                .errors()
+                .iter()
+                .map(|error| Diagnostic::invalid_syntax(error.range(), error.error.to_string())),
+        );
+    }
     let mut diagnostics = context.diagnostics;
     diagnostics.retain_mut(|diagnostic| {
         let Some(rule) = diagnostic.rule() else {
             return true;
         };
-        if !settings.rules.should_fix(rule) {
+        if parsed.has_syntax_errors() || !settings.rules.should_fix(rule) {
             diagnostic.fix = None;
         }
         noqa == Noqa::Disabled || !rule_is_ignored(rule, diagnostic.start(), source, indexer)

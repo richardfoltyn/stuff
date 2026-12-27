@@ -1,4 +1,4 @@
-use ruff_text_size::{Ranged, TextRange, TextSize};
+use ruff_text_size::{Ranged, TextLen, TextRange, TextSize};
 use stuff_stata_ast::token::{TokenKind, Tokens};
 use stuff_stata_trivia::CommentRanges;
 
@@ -6,7 +6,8 @@ use stuff_stata_trivia::CommentRanges;
 pub struct Indexer {
     comment_ranges: CommentRanges,
     continuation_ranges: Vec<TextRange>,
-    continuation_lines: Vec<TextSize>,
+    // Physical line and suffix ranges of genuine // noqa comments.
+    noqa: Vec<(TextRange, TextRange)>,
     statement_ranges: Vec<TextRange>,
     protected_ranges: Vec<TextRange>,
 }
@@ -16,7 +17,7 @@ impl Indexer {
     pub fn from_tokens(tokens: &Tokens, source: &str) -> Self {
         let mut comments = Vec::new();
         let mut continuation_ranges = Vec::new();
-        let mut continuation_lines = Vec::new();
+        let mut noqa = Vec::new();
         let mut statement_ranges = Vec::new();
         let mut protected_ranges = Vec::new();
         let mut statement = None;
@@ -27,10 +28,17 @@ impl Indexer {
             }
             if kind == TokenKind::Continuation {
                 continuation_ranges.push(token.range());
-                let preceding = &source[..token.start().to_usize()];
-                let start = preceding.rfind(['\n', '\r']).map_or(0, |i| i + 1);
-                continuation_lines
-                    .push(token.start() - ruff_text_size::TextLen::text_len(&preceding[start..]));
+            } else if kind == TokenKind::Comment
+                && let Some(suffix) = stuff_stata_trivia::noqa_suffix(&source[token.range()][2..])
+            {
+                // A line comment consumes the rest of the physical line.
+                // Thus these reverse scans are disjoint even in semicolon mode.
+                let start = source[..token.start().to_usize()]
+                    .rfind(['\n', '\r'])
+                    .map_or(0, |i| i + 1);
+                let line = TextRange::new(source[..start].text_len(), token.end());
+                let suffix = TextRange::new(token.end() - suffix.text_len(), token.end());
+                noqa.push((line, suffix));
             }
             if kind == TokenKind::Protected {
                 protected_ranges.push(token.range());
@@ -53,7 +61,7 @@ impl Indexer {
         Self {
             comment_ranges: CommentRanges::new(comments),
             continuation_ranges,
-            continuation_lines,
+            noqa,
             statement_ranges,
             protected_ranges,
         }
@@ -67,8 +75,19 @@ impl Indexer {
         &self.continuation_ranges
     }
     #[must_use]
-    pub fn continuation_line_starts(&self) -> &[TextSize] {
-        &self.continuation_lines
+    pub fn noqa_at(&self, offset: TextSize) -> Option<TextRange> {
+        let i = self.noqa.partition_point(|(line, _)| line.end() <= offset);
+        let &(line, suffix) = self.noqa.get(i)?;
+        line.contains(offset).then_some(suffix)
+    }
+    #[must_use]
+    pub fn intersects_noqa(&self, range: TextRange) -> bool {
+        let i = self
+            .noqa
+            .partition_point(|(line, _)| line.end() <= range.start());
+        self.noqa
+            .get(i)
+            .is_some_and(|(line, _)| line.start() < range.end())
     }
     #[must_use]
     pub fn statement_ranges(&self) -> &[TextRange] {

@@ -22,7 +22,7 @@ pub enum NameKind {
 
 /// A macro may expand to any text, including an empty string. Only the
 /// literal ends of a computed name can rule out a collision at a call site.
-#[derive(Debug)]
+#[derive(Debug, Hash, PartialEq, Eq)]
 struct UnresolvedProgram<'a> {
     prefix: &'a str,
     suffix: &'a str,
@@ -44,11 +44,6 @@ impl<'a> UnresolvedProgram<'a> {
             suffix: literal(parts.last()),
         })
     }
-
-    fn matches(&self, name: &str) -> bool {
-        name.strip_prefix(self.prefix)
-            .is_some_and(|rest| rest.ends_with(self.suffix))
-    }
 }
 
 /// Program names are visible across program bodies. Collect them before
@@ -58,7 +53,9 @@ pub struct SemanticModel<'a> {
     source: &'a str,
     tokens: &'a Tokens,
     programs: HashMap<&'a str, Option<Vec<OptionBinding>>>,
-    unresolved: Vec<UnresolvedProgram<'a>>,
+    // Index literal ends by their byte lengths. The number of lookups at a
+    // call site depends on the lengths present, not the number of programs.
+    unresolved: HashMap<(usize, usize), HashSet<UnresolvedProgram<'a>>>,
 }
 
 impl<'a> Visitor<'a> for SemanticModel<'a> {
@@ -66,7 +63,10 @@ impl<'a> Visitor<'a> for SemanticModel<'a> {
         if let Stmt::Program(program) = stmt {
             let parts = self.tokens.in_range(program.name);
             if let Some(pattern) = UnresolvedProgram::from_tokens(parts, self.source) {
-                self.unresolved.push(pattern);
+                self.unresolved
+                    .entry((pattern.prefix.len(), pattern.suffix.len()))
+                    .or_default()
+                    .insert(pattern);
             } else {
                 self.programs
                     .entry(&self.source[program.name])
@@ -86,7 +86,7 @@ impl<'a> SemanticModel<'a> {
             source,
             tokens,
             programs: HashMap::new(),
-            unresolved: Vec::new(),
+            unresolved: HashMap::new(),
         };
         model.visit_body(&module.body);
         model
@@ -109,9 +109,20 @@ impl<'a> SemanticModel<'a> {
     }
 
     fn unresolved_shadow(&self, spelling: &str, target: &str) -> bool {
-        self.unresolved
-            .iter()
-            .any(|pattern| pattern.matches(spelling) || pattern.matches(target))
+        self.unresolved.iter().any(|(&(left, right), patterns)| {
+            let matches = |name: &str| {
+                if left + right > name.len() {
+                    return false;
+                }
+                let (Some(prefix), Some(suffix)) =
+                    (name.get(..left), name.get(name.len() - right..))
+                else {
+                    return false;
+                };
+                patterns.contains(&UnresolvedProgram { prefix, suffix })
+            };
+            matches(spelling) || spelling != target && matches(target)
+        })
     }
 
     #[must_use]
@@ -386,4 +397,32 @@ impl<'a, 'm, F: FnMut(NameKind, TextRange, &'m str)> Visitor<'a> for Resolver<'m
         }
     }
     fn visit_expr(&mut self, _: &'a Expr) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unresolved_names_require_nonoverlapping_literals() {
+        let tokens = Tokens::new(vec![]);
+        let module = ModModule {
+            body: vec![],
+            range: TextRange::default(),
+        };
+        let mut model = SemanticModel::new(&module, &tokens, "");
+        for (prefix, suffix) in [("su", "um"), ("", "ess"), ("α", ""), ("é", "x")] {
+            model
+                .unresolved
+                .entry((prefix.len(), suffix.len()))
+                .or_default()
+                .insert(UnresolvedProgram { prefix, suffix });
+        }
+        assert!(!model.shadowed("sum", "summarize"));
+        assert!(model.shadowed("suum", "suum"));
+        assert!(model.shadowed("reg", "regress"));
+        assert!(model.shadowed("α", "α"));
+        assert!(model.shadowed("é12x", "é12x"));
+        assert!(!model.shadowed("⇒", "⇒"));
+    }
 }

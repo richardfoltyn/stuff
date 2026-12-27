@@ -9,10 +9,11 @@ use stuff_workspace::{
     stuff_toml::find_settings_toml,
 };
 
-pub(crate) fn resolve(
-    args: &ConfigArguments,
-    stdin_filename: Option<&Path>,
-) -> Result<RootProject> {
+/// Resolve configuration for the invocation and any virtual stdin path.
+///
+/// # Errors
+/// Returns an error if the working directory or configuration is inaccessible or invalid.
+pub fn resolve(args: &ConfigArguments, stdin_filename: Option<&Path>) -> Result<RootProject> {
     let cwd = std::env::current_dir()?;
     let fixed = args.isolated || args.config_file.is_some();
     let strategy = if fixed {
@@ -23,8 +24,10 @@ pub(crate) fn resolve(
     let project = if let Some(path) = &args.config_file {
         resolve_root_settings(path, args, ConfigurationOrigin::UserSpecified)?
     } else if !args.isolated
-        && let Some(path) =
-            find_settings_toml(&stdin_filename.map_or_else(|| cwd.clone(), |path| cwd.join(path)))
+        && let Some(path) = find_settings_toml(&stdin_filename.map_or_else(
+            || cwd.clone(),
+            |path| stuff_linter::fs::normalize_path(&cwd.join(path)),
+        ))
     {
         resolve_root_settings(&path, args, ConfigurationOrigin::Ancestor)?
     } else {

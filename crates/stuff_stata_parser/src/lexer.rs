@@ -15,6 +15,8 @@ pub(crate) struct Lexer<'src> {
     statement_start: bool,
     continuation: bool,
     directive: bool,
+    /// Unmatched backticks on the current line, in reverse source order.
+    unmatched: Vec<TextSize>,
     errors: Vec<ParseError>,
 }
 
@@ -39,6 +41,7 @@ impl<'src> Lexer<'src> {
             statement_start: true,
             continuation: false,
             directive: false,
+            unmatched: Vec::new(),
             errors: Vec::new(),
         }
     }
@@ -386,6 +389,41 @@ impl<'src> Lexer<'src> {
         false
     }
 
+    fn quoted_macro(&mut self) {
+        let start = self.cursor.offset();
+        self.cursor.bump();
+        while self.unmatched.last().is_some_and(|&offset| offset < start) {
+            self.unmatched.pop();
+        }
+        if self.unmatched.last() == Some(&start) {
+            self.unmatched.pop();
+            return;
+        }
+        let saved = self.cursor.clone();
+        if self.scan_macro() {
+            return;
+        }
+        // A failed probe reaches the physical end of the line. Find all
+        // remaining failures in one reverse pass. Successful probes consume
+        // disjoint ranges. An escaped backtick can start its own probe but
+        // does not use up a closing quote inside an enclosing reference.
+        let length = (self.cursor.offset() - saved.offset()).to_usize();
+        let bytes = &saved.rest().as_bytes()[..length];
+        let mut closers = 0;
+        for (i, &byte) in bytes.iter().enumerate().rev() {
+            match byte {
+                b'\'' => closers += 1,
+                b'`' if closers == 0 => {
+                    self.unmatched
+                        .push(saved.offset() + TextSize::try_from(i).unwrap());
+                }
+                b'`' if i == 0 || bytes[i - 1] != b'\\' => closers -= 1,
+                _ => {}
+            }
+        }
+        self.cursor = saved;
+    }
+
     fn string(&mut self, start: TextSize, compound: bool) {
         let mut depth = usize::from(compound);
         while let Some(c) = self.cursor.first() {
@@ -404,12 +442,7 @@ impl<'src> Lexer<'src> {
             } else if c == '`' {
                 // A quoted argument inside an extended macro can end in "'
                 // without closing the surrounding compound string.
-                let saved = self.cursor.clone();
-                self.cursor.bump();
-                if !self.scan_macro() {
-                    self.cursor = saved;
-                    self.cursor.bump();
-                }
+                self.quoted_macro();
             } else {
                 self.cursor.bump();
             }

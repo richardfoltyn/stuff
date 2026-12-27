@@ -39,110 +39,67 @@ pub(super) fn name_end(tokens: &[Token]) -> usize {
     end
 }
 
-fn has_varlist(name: &str) -> bool {
-    [
-        "regress",
-        "summarize",
-        "describe",
-        "list",
-        "count",
-        "tabulate",
-        "tabstat",
-        "mean",
-        "total",
-        "logit",
-        "probit",
-        "correlate",
-        "collapse",
-        "keep",
-        "drop",
-        "sort",
-        "order",
-        "rename",
-        "browse",
-        "edit",
-        "inspect",
-        "predict",
-        "xtreg",
-        "reghdfe",
-        "apc_ie",
-        "apc_cglim",
-        "wgtcollapse",
-        "ipfraking",
-    ]
-    .contains(&name)
+/// Syntax determines which positions can be parsed. The semantic model
+/// separately decides whether a particular name is eligible for expansion.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Arguments {
+    Raw,
+    Options,
+    Using,
+    Varlist,
+    Assignment,
+    Egen,
+    Assert,
+    Syntax,
 }
-fn has_assignment(name: &str) -> bool {
-    matches!(name, "generate" | "scalar" | "replace" | "egen")
+
+impl Arguments {
+    fn assignment(self) -> bool {
+        matches!(self, Self::Assignment | Self::Egen)
+    }
+
+    fn varlist(self) -> bool {
+        self == Self::Varlist || self.assignment()
+    }
 }
-fn has_subcommand(name: &str) -> bool {
-    [
-        "program",
-        "set",
-        "log",
-        "graph",
-        "estimates",
-        "label",
-        "file",
-        "matrix",
-        "return",
-        "ereturn",
-        "char",
-        "frame",
-        "notes",
-        "tsset",
-        "sysuse",
-        "import",
-        "export",
-        "merge",
-    ]
-    .contains(&name)
+
+struct Grammar {
+    subcommand: bool,
+    arguments: Arguments,
 }
-fn takes_raw_arguments(name: &str) -> bool {
-    [
-        "display", "matrix", "gettoken", "tokenize", "file", "return", "ereturn", "char", "label",
-        "notes", "args", "confirm", "unab",
-    ]
-    .contains(&name)
-}
-fn has_options(name: &str) -> bool {
-    [
-        "use",
-        "save",
-        "append",
-        "do",
-        "run",
-        "version",
-        "clear",
-        "exit",
-        "error",
-        "break",
-        "continue",
-        "tempvar",
-        "tempfile",
-        "tempname",
-        "args",
-        "marksample",
-        "markout",
-        "mark",
-        "tokenize",
-        "gettoken",
-        "confirm",
-        "unab",
-        "which",
-        "preserve",
-        "restore",
-        "expand",
-        "duplicates",
-        "levelsof",
-        "tab1",
-        "tab2",
-        "esttab",
-        "estout",
-        "oaxaca",
-        "byperron",
-    ]
-    .contains(&name)
+
+impl Grammar {
+    fn for_command(name: &str) -> Option<Self> {
+        use Arguments::{Assert, Assignment, Egen, Options, Raw, Syntax, Using, Varlist};
+        let (subcommand, arguments) = match name {
+            "generate" | "replace" | "scalar" => (false, Assignment),
+            "egen" => (false, Egen),
+            "syntax" => (false, Syntax),
+            "assert" => (false, Assert),
+            "regress" | "summarize" | "describe" | "list" | "count" | "tabulate" | "tabstat"
+            | "mean" | "total" | "logit" | "probit" | "correlate" | "collapse" | "keep"
+            | "drop" | "sort" | "order" | "rename" | "browse" | "edit" | "inspect" | "predict"
+            | "xtreg"
+            // Community commands with reviewed varlist forms.
+            | "reghdfe" | "apc_ie" | "apc_cglim" | "wgtcollapse" | "ipfraking" => (false, Varlist),
+            "use" | "save" | "append" => (false, Using),
+            "merge" | "import" | "export" => (true, Using),
+            "program" | "set" | "log" | "graph" | "estimates" | "frame" | "tsset" | "sysuse" => {
+                (true, Options)
+            }
+            "matrix" | "file" | "return" | "ereturn" | "char" | "label" | "notes" => (true, Raw),
+            "display" | "gettoken" | "tokenize" | "args" | "confirm" | "unab" => (false, Raw),
+            "do" | "run" | "version" | "clear" | "exit" | "error" | "break" | "continue"
+            | "tempvar" | "tempfile" | "tempname" | "marksample" | "markout" | "mark" | "which"
+            | "preserve" | "restore" | "expand" | "duplicates" | "levelsof" | "tab1" | "tab2"
+            | "esttab" | "estout" | "oaxaca" | "byperron" => (false, Options),
+            _ => return None,
+        };
+        Some(Self {
+            subcommand,
+            arguments,
+        })
+    }
 }
 
 impl Parser<'_> {
@@ -187,7 +144,6 @@ impl Parser<'_> {
             }
             return Stmt::Command(Box::new(command));
         }
-        let syntax = name == "syntax";
         if name == "scalar"
             && let Some(first) = args.first()
             && matches!(self.text(*first), "drop" | "list" | "dir")
@@ -195,21 +151,19 @@ impl Parser<'_> {
             command.subcommand = Some(first.range());
             return Stmt::Command(Box::new(command));
         }
-        let assignment = has_assignment(name);
-        let varlist = has_varlist(name) || assignment;
-        let subcommand = has_subcommand(name);
-        let known = varlist
-            || syntax
-            || subcommand
-            || name == "assert"
-            || has_options(name)
-            || takes_raw_arguments(name)
-            || self.option_syntax.contains(spelling) && args.iter().any(|t| t.kind() == K::Comma);
-        if !known {
+        let grammar = if let Some(grammar) = Grammar::for_command(name) {
+            grammar
+        } else if self.option_syntax.contains(spelling) && args.iter().any(|t| t.kind() == K::Comma)
+        {
+            Grammar {
+                subcommand: false,
+                arguments: Arguments::Options,
+            }
+        } else {
             command.opaque.push(span(tokens));
             return Stmt::Command(Box::new(command));
-        }
-        if subcommand
+        };
+        if grammar.subcommand
             && args.first().is_some_and(|token| token.kind() == K::Name)
             && name_end(args) == 1
         {
@@ -222,15 +176,16 @@ impl Parser<'_> {
             && equal.kind() == K::Equal
         {
             command.assignment = self.try_parse_expression(rhs);
-        } else if !takes_raw_arguments(name)
-            || name == "label"
-                && command.subcommand.is_some_and(|range| {
-                    builtins::subcommand(name, &self.source[range]) == Some("define")
-                })
+        } else if name == "label"
+            && command.subcommand.is_some_and(|range| {
+                builtins::subcommand(name, &self.source[range]) == Some("define")
+            })
         {
-            self.parse_arguments(&mut command, name, args);
+            self.parse_arguments(&mut command, Arguments::Options, args);
+        } else if grammar.arguments != Arguments::Raw {
+            self.parse_arguments(&mut command, grammar.arguments, args);
         }
-        if assignment
+        if grammar.arguments.assignment()
             && command.assignment.is_none()
             && !args
                 .iter()
@@ -304,11 +259,11 @@ impl Parser<'_> {
         command.opaque.is_empty().then_some(())
     }
 
-    fn parse_arguments(&mut self, command: &mut StmtCommand, name: &str, args: &[Token]) {
-        let syntax = name == "syntax";
-        let assignment = has_assignment(name);
-        let varlist = has_varlist(name) || assignment;
-        if syntax || varlist || name == "assert" {
+    fn parse_arguments(&mut self, command: &mut StmtCommand, kind: Arguments, args: &[Token]) {
+        let syntax = kind == Arguments::Syntax;
+        let varlist = kind.varlist();
+        let qualified = varlist || kind == Arguments::Assert;
+        if syntax || qualified {
             self.check_delimiters(args);
         }
         let mut pos = 0;
@@ -329,7 +284,7 @@ impl Parser<'_> {
                     && (syntax
                         || varlist && args.get(pos + 2).is_some_and(|t| t.kind() == K::Equal))
                 {
-                    self.parse_clause(command, clause, &args[start..pos], varlist);
+                    self.parse_clause(command, clause, &args[start..pos], kind);
                     self.parse_weight(command, &args[pos..next], syntax);
                     start = next;
                     clause = None;
@@ -343,29 +298,24 @@ impl Parser<'_> {
                     start = next;
                 }
             } else if token.kind() == K::Comma {
-                self.parse_clause(command, clause, &args[start..pos], varlist);
+                self.parse_clause(command, clause, &args[start..pos], kind);
                 self.parse_options(command, &args[pos + 1..], syntax);
                 return;
             } else if !syntax
-                && ((varlist || name == "assert") && matches!(text, "if" | "in")
-                    || text == "using"
-                        && (varlist
-                            || matches!(
-                                name,
-                                "use" | "save" | "append" | "merge" | "import" | "export"
-                            ))
-                    || assignment && token.kind() == K::Equal && clause.is_none())
+                && (qualified && matches!(text, "if" | "in")
+                    || text == "using" && (varlist || kind == Arguments::Using)
+                    || kind.assignment() && token.kind() == K::Equal && clause.is_none())
             {
                 if token.kind() == K::Equal && start == pos {
                     self.error(ParseErrorType::ExpectedName, token.range());
                 }
-                self.parse_clause(command, clause, &args[start..pos], varlist);
+                self.parse_clause(command, clause, &args[start..pos], kind);
                 clause = Some(token);
                 start = next;
             }
             pos = next;
         }
-        self.parse_clause(command, clause, &args[start..], varlist);
+        self.parse_clause(command, clause, &args[start..], kind);
     }
 
     fn parse_clause(
@@ -373,15 +323,15 @@ impl Parser<'_> {
         command: &mut StmtCommand,
         clause: Option<Token>,
         tokens: &[Token],
-        varlist: bool,
+        kind: Arguments,
     ) {
         let Some(marker) = clause else {
-            if &self.source[command.name] == "assert" {
+            if kind == Arguments::Assert {
                 if tokens.is_empty() {
                     self.error(ParseErrorType::ExpectedExpression, command.name);
                 }
                 command.expression = self.parse_expression(tokens);
-            } else if varlist && !tokens.is_empty() && command.varlist.is_none() {
+            } else if kind.varlist() && !tokens.is_empty() && command.varlist.is_none() {
                 command.varlist = Some(span(tokens));
             }
             return;
@@ -394,7 +344,7 @@ impl Parser<'_> {
             "if" => command.qualifier = self.parse_expression(tokens),
             // egen functions can take varlists (x* is a wildcard), and
             // others derive permanent variable labels from the literal RHS.
-            "=" if &self.source[command.name] == "egen" => {
+            "=" if kind == Arguments::Egen => {
                 command.assignment = Some(Expr::Opaque(ExprOpaque {
                     range: span(tokens),
                 }));

@@ -103,20 +103,11 @@ fn logical_line<'a>(
     // A noqa applies to its physical line. A statement may span a noqa,
     // share its line with another command, or end on a separate `; // noqa`
     // line. Reflowing any of these can add or remove a suppression.
-    let start = tokens.partition_point(|t| t.start() < range.start());
     let end = semicolon.map_or(range.end(), Ranged::end);
-    let noqa = tokens[start..]
-        .iter()
-        .take_while(|t| {
-            t.start() < end
-                || !matches!(t.kind(), TokenKind::Newline | TokenKind::NonLogicalNewline)
-        })
-        .any(|t| {
-            t.kind() == TokenKind::Comment
-                && crate::comments::is_noqa(&context.source()[t.range()][2..])
-        });
     if context.comments.suppressed(range.start())
-        || noqa
+        || context
+            .comments
+            .intersects_noqa(TextRange::new(range.start(), end))
         || context
             .reads
             .last_cmdline_read()

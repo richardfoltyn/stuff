@@ -1,6 +1,6 @@
 use crate::{
     options::{Options, PerFileIgnores},
-    settings::{FileResolverSettings, FormatterSettings, Settings},
+    settings::{EXCLUDE, FileResolverSettings, FormatterSettings, Settings},
 };
 use anyhow::Result;
 use std::path::{Path, PathBuf};
@@ -149,27 +149,9 @@ impl Configuration {
     }
 
     /// # Errors
-    /// Returns an error if default file patterns cannot be compiled.
+    /// Returns an error if the combined settings are invalid.
     pub fn into_settings(self, project_root: &Path) -> Result<Settings> {
-        let mut exclude = if let Some(exclude) = self.exclude {
-            exclude
-        } else {
-            [
-                ".git",
-                ".hg",
-                ".svn",
-                ".venv",
-                ".stuff_cache",
-                "node_modules",
-                "target",
-                "venv",
-                "build",
-                "dist",
-            ]
-            .into_iter()
-            .map(|s| FilePattern::new(s, project_root))
-            .collect::<Result<_, _>>()?
-        };
+        let mut exclude = self.exclude.unwrap_or_else(|| EXCLUDE.to_vec());
         exclude.extend(self.extend_exclude);
         let mut per_file_ignores = self.per_file_ignores.unwrap_or_default();
         per_file_ignores.extend(self.extend_per_file_ignores);

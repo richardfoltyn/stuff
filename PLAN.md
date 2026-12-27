@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 5.1 is complete. Phase 5.2 is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
+**Phase 5.2 is complete. Phase 6 is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -50,7 +50,7 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 4C.1. CLI review corrections (complete) | Protected output destinations and cache paths, preserved per-file diagnostics, reported suppression writes and refreshed active cache entries. | Verified [mixed inputs, aliases, suppression batches and cache aging](#phase-4c1-review-corrections). |
 | 5. Integration audit (complete) | Review phase 4C.1 against Ruff 0.17.7 and Stata 18 and 19. | Eight independent reviews, concrete reproductions, verification and baselines. This read-only audit had no phase commit. |
 | 5.1. Correctness and safety (complete) | Addressed the audit's P0 and P1 findings with targeted regressions. | Verified the [corrections](#phase-51-corrections) in both Stata editions, checked filesystem protections and repeated the offline suite and SSC measurements. |
-| 5.2. Architecture and code quality | Review Ruff alignment, remove redundant logic and address remaining P2 and P3 findings. | Record justified differences and measure time, memory and scaling before and after changes. |
+| 5.2. Architecture and code quality (complete) | Reviewed Ruff alignment, consolidated repeated logic and addressed the P2 and P3 findings. | See [corrections](#phase-52-corrections) and [verification and measurements](#phase-52-verification). |
 | 6. Expanded testing | Extend the real-world corpus, differential checks, property testing and fuzzing. | Verify idempotence, protected bytes and independently observed behavior. Keep the offline suite independent of Stata. |
 
 ### Sequential work in phase 4
@@ -63,9 +63,52 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Current handoff
 
-Phase 5.1 corrected the P0 and P1 findings on `main` from parent `422eb18`. The [verification](#phase-51-verification) includes targeted Stata 18 and 19 comparisons, original and corrected binaries, and the ten SSC files. Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. Runtime macro expansion remains outside the static model. Read the [macro assumption](#canonical-formatting) and [vocabulary](#phase-4a-vocabulary) before changing edit eligibility.
+Phase 5.2 on `main` follows `66b6606`. The [corrections](#phase-52-corrections) preserve the ten converged SSC outputs while reducing report memory and repeated scans. All 148 tests passed offline. Keep the references and [SSC originals](tests/fixtures/ssc/) read-only. Unversioned helper programs may inherit legacy brace syntax. Runtime macro expansion remains outside the static model. See the [macro assumption](#canonical-formatting) and [vocabulary](#phase-4a-vocabulary).
 
-Next, review the P2 and P3 findings against Ruff 0.17.7. Start in `stuff_workspace/src/resolver.rs`, `stuff/src/{stdin,printer}.rs`, `stuff_linter/src/{registry,linter,noqa}.rs` and the Stata parser, formatter and semantic crates. Check effective settings for stdin aliases, mixed-input listings, quiet errors, directive recognition, brace diagnostics and division beside block comments. Evaluate duplicate rule metadata, worker error handling, JSON memory use and repeated scans of lines, macro references and unresolved program names. Keep the broader corpus, fuzzing and differential infrastructure for phase 6.
+Phase 6 is the proposed testing expansion. Start with `tests/fixtures/ssc/manifest.toml`, `crates/stuff/tests/cli/ssc.rs`, parser and formatter fixture tests and Ruff's `fuzz/fuzz_targets/`. Preserve project paths and record expectations per file. Expand the corpus and keep an independent holdout by project. Compare original and transformed programs within each Stata edition using reviewed inputs, explicit completion markers, results and dataset metadata. Keep installed Stata libraries local and separate from the offline suite. Add generated cases, shrinking and fuzzing for parser recovery, fix validity, formatter idempotence and the combined workflow. Track refusals and opaque coverage so declining an edit cannot count as proof of preservation.
+
+### Phase 5.2 corrections
+
+- **Statement grammar.** `stuff_stata_parser/src/parser/command.rs` collects subcommand, argument and assignment roles in one grammar table. Keep the distinction between recognizing a spelling and authorizing an edit. Unrecognized syntax stays opaque. In `parser/{mod,statement}.rs`, distinguish modern brace placement, pre-8 compatibility and unversioned programs whose callers determine the syntax. Modern Stata can ignore text on the opening line of a block. Keep it in place. Preserve literal braces in raw macro values.
+- **Comments.** Preserve adjacency before division followed by a block comment. In `4//*note*/2`, a space before the first slash would turn division into a line comment. `stuff_stata_trivia` recognizes the `noqa` marker boundary. `stuff_stata_index/src/indexer.rs` stores physical line and suffix ranges for both the linter and formatter. This replaces repeated lookahead through semicolon-delimited commands and repeated scans of intervening block comments.
+- **Malformed input.** Follow `ruff_linter/src/linter.rs::check_path` by checking tokens before gating AST checks on a valid parse. Report independent star-comment diagnostics alongside syntax errors. Withhold all edits in malformed files.
+- **Lookup costs.** In `stuff_stata_parser/src/lexer.rs`, a failed quoted macro scan indexes unmatched openings through the end of that physical line. In `stuff_stata_semantic/src/model.rs`, index computed program names by the lengths and spellings of their literal ends. Preserve the file-wide veto separately from positive live bindings.
+- **CLI and output.** Match the visibility of Ruff's `check`, `resolve::resolve` and `FormatCommand::partition`. Keep `run` and `run_command` separate without installing Ruff's process-wide logger or issue-reporting hook. Emit the sorted JSON array with Serde's sequence serializer in `stuff/src/printer.rs`. Build replacement edits only for machine output. `format --check` reports validation failures as `format-error` without suggesting an edit. Quiet formatting suppresses logged errors while preserving exit status.
+- **Discovery.** As in `ruff_linter/src/settings/types.rs`, distinguish built-in exclusions from user globs. Match the fixed basenames directly. Skip secondary path allocation for ordinary discovered files. `--show-files` and `--show-settings` retain usable inputs next to discovery errors. Keep status 2 when discovery yields only errors to preserve existing reports. Use the same target restrictions for existing stdin aliases and file operations. Missing virtual files retain lexical settings.
+- **Worker errors.** Follow `ruff/src/commands/{check,format}.rs` by collecting failures per path. Catch unwinding within each file's worker and preserve sibling results in sorted order. Use `internal-error` for unexpected lint failures, `E902` for lint I/O errors and status 2 for fatal processing failures. Keep suppression preflight strict across the entire batch.
+- **Rule metadata.** Match `ruff_linter/src/violation.rs` and `ruff/src/commands/rule.rs` by deriving fix availability from the violation traits. A small Rust table in `stuff_linter/src/codes.rs` connects each code, rule, family and explanation. The abbreviation rules share a declarative macro so the catalogue and diagnostics use the same checked message format without a new procedural macro crate.
+- **Formatter validation.** Compare corresponding statement trees, expression roles, varlist joins, options, weights, plots and protected spans in `stuff_stata_formatter/src/validate.rs`. As in Ruff's `ruff_python_formatter/tests/fixtures.rs::ensure_unchanged_ast`, compare syntax across parses. Stuff does this before returning changed source. `ComparableExpr` now takes the source alongside the node so it can compare opaque bytes. The index retains continuation ranges and drops its unused `continuation_line_starts` accessor.
+- **Cache compatibility.** `stuff/src/cache.rs` includes `CACHE_REVISION` in the shard key. Bump it when a previously clean result could become invalid without changing the package version or settings. The old binary could cache a modern one-line braced condition as clean, hiding the new diagnostic.
+
+### Phase 5.2 verification
+
+Rustfmt, strict all-target Clippy and the locked offline release build passed. All 148 tests passed with none ignored in the workspace and a fresh export without Git metadata, references, Stata or Python on the toolchain path. Both stripped binaries were byte-identical at 4,560,736 bytes, up 32,768 from `66b6606`. The normal and build dependency tree remains at 96 external packages.
+
+Stata SE 18 and 19 each ran 38 original programs and five variants per program. All 456 runs passed the completion and result checks. A separate set of 160 lint and format probes agreed with Stata's brace acceptance and rejection decisions. Read-only base library scans produced syntax diagnostics in 213 of 3,872 files in 18 and 223 of 4,094 in 19. These totals fell by 13 and 14 with no new rejections. Both `gamma_d2.ado` files now format successfully.
+
+The CLI checks covered 443 combinations of routing, settings, listings, aliases, directives and input boundaries, 521 filesystem and discovery cases, and 120 additional file-versus-stdin comparisons. Another 174 unchanged scenarios retained identical stdout, stderr and status. Caches warmed by the parent no longer mask modern brace errors. The ten SSC hashes matched. Default fixes applied 1,157 edits and formatting changed ten files. The final bytes matched the parent in every file. Both second diffs were empty, repeat writes were byte-stable and all four warm converged modes logged ten hits.
+
+**Release process times in milliseconds.** Follow the [phase 5.1 procedure](#phase-51-verification) with both binaries interleaved. Each cell gives the first launch / median of the next 15. The last column gives the parent's pristine uncached median.
+
+| Command | Pristine `-n` | Pristine cache | Converged `-n` | Converged cache | Parent pristine `-n` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `check` | 12.313 / 11.024 | 11.895 / 11.878 | 8.934 / 8.929 | 9.051 / 4.067 | 11.543 |
+| `check --fix` | 15.954 / 15.172 | 16.105 / 15.239 | 10.055 / 8.759 | 8.805 / 4.272 | 15.859 |
+| `format --check` | 20.203 / 22.099 | 21.259 / 21.886 | 10.584 / 10.758 | 9.715 / 4.190 | 26.031 |
+| `format` | 15.242 / 16.325 | 17.501 / 16.525 | 9.856 / 10.505 | 10.164 / 3.933 | 16.927 |
+
+**Memory and scaling.** On the 4,094 Stata 19 base ado files, uncached JSON lint peak RSS fell from 539,432 to 73,708 KiB and wall time from 0.95 to 0.42 seconds (medians of three runs). The new binary emitted 85,018 lint records compared with 83,838 before. JSON and JSON Lines agreed record for record. Ruff's `ruff_db/src/diagnostic/render/json.rs` uses `collect_seq`. Stuff uses `SerializeSeq` to emit each borrowed report as the CLI visits sorted per-file results. Those results remain in memory.
+
+The table gives median release stdin times in milliseconds for the last three doublings, with five runs for formatting and three for linting. Use `--isolated -n -` and discard both streams. These are synthetic inputs.
+
+| Workload | Sizes | Parent | Phase 5.2 |
+| --- | --- | --- | --- |
+| Format `display 1;` repeated on one physical line | 2k / 4k / 8k | 12.2 / 35.9 / 122.1 | 4.9 / 8.4 / 16.6 |
+| Lint `sum x` followed by inline block comments | 4k / 8k / 16k | 22.6 / 83.6 / 324.8 | 1.2 / 1.8 / 2.1 |
+| Lint a quoted string of unmatched backtick and letter pairs | 4k / 8k / 16k | 32.6 / 122.6 / 499.1 | 1.4 / 1.5 / 1.6 |
+| Lint computed program definitions followed by as many `sum x` calls | 2k / 4k / 8k | 55.6 / 209.0 / 826.0 | 5.3 / 9.2 / 17.9 |
+
+With 8,192 files across 256 directories and 64 configs, the median of 11 subsequent `check -n --show-files` runs fell from 52.6 to 31.0 ms. The isolated median fell from 24.1 to 17.2 ms. Keep the walker lock for now because overlapping roots share configuration and alias decisions. Ruff's worker-local collection would require preserving those decisions across workers.
 
 ### Phase 5.1 corrections
 

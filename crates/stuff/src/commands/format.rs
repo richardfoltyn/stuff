@@ -3,7 +3,7 @@ use crate::{
     args::{ConfigArguments, FormatArguments},
     cache::{Cache, FileCacheKey, PackageCacheMap},
     fs::{diff, relativize_path, write_if_unchanged},
-    printer::{Emitter, Report},
+    printer::{Emitter, Report, emit},
 };
 use anyhow::{Context, Result};
 use rayon::prelude::*;
@@ -60,7 +60,7 @@ pub(crate) fn format_source(
             anyhow::Error::new(error)
                 .context(format!("Failed to parse {name}:{}:{}", at.line, at.column))
         } else {
-            anyhow::anyhow!("Failed to format {name}: {error}")
+            anyhow::Error::new(error).context(format!("Failed to format {name}"))
         }
     })?;
     Ok(printed.into_code())
@@ -79,6 +79,7 @@ enum FormatResult {
         message: String,
     },
     Io(String),
+    InvalidOutput(String),
 }
 
 fn format_path(
@@ -120,8 +121,10 @@ fn format_path(
         Err(error) => {
             if mode == FormatMode::Check
                 && let Some(err) = error.downcast_ref::<FormatModuleError>()
-                && let Some(range) = err.range()
             {
+                let Some(range) = err.range() else {
+                    return Ok(FormatResult::InvalidOutput(err.to_string()));
+                };
                 return Ok(FormatResult::Error {
                     source,
                     range,
@@ -182,13 +185,15 @@ fn write_changed(emitter: &mut Emitter, path: &Path, result: &FormatResult) -> R
             formatted,
         } => {
             let (old, new) = modified_range(unformatted, formatted);
-            fix = Fix::safe_edit(Edit::range_replacement(formatted[new].to_owned(), old));
+            fix = emitter
+                .machine_readable()
+                .then(|| Fix::safe_edit(Edit::range_replacement(formatted[new].to_owned(), old)));
             (
                 unformatted.as_str(),
                 old,
                 "unformatted",
                 "File would be reformatted",
-                Some(&fix),
+                fix.as_ref(),
                 Some(formatted.as_str()),
             )
         }
@@ -200,6 +205,14 @@ fn write_changed(emitter: &mut Emitter, path: &Path, result: &FormatResult) -> R
             source.as_str(),
             *range,
             "invalid-syntax",
+            message.as_str(),
+            None,
+            None,
+        ),
+        FormatResult::InvalidOutput(message) => (
+            "",
+            TextRange::default(),
+            "format-error",
             message.as_str(),
             None,
             None,
@@ -226,7 +239,7 @@ fn write_changed(emitter: &mut Emitter, path: &Path, result: &FormatResult) -> R
             range,
             code,
             name: code,
-            has_source: !matches!(result, FormatResult::Io(_)),
+            has_source: !matches!(result, FormatResult::Io(_) | FormatResult::InvalidOutput(_)),
             message,
             fix: edit,
             help: None,
@@ -234,6 +247,25 @@ fn write_changed(emitter: &mut Emitter, path: &Path, result: &FormatResult) -> R
         },
         false,
     )
+}
+
+fn write_checks(
+    results: &[(&Path, Result<FormatResult>)],
+    format: stuff_linter::settings::types::OutputFormat,
+    color: bool,
+    writer: &mut dyn Write,
+) -> Result<()> {
+    let mut buffer = io::BufWriter::new(writer);
+    emit(format, color, &mut buffer, |emitter| {
+        for (path, result) in results {
+            if let Ok(result) = result {
+                write_changed(emitter, path, result)?;
+            }
+        }
+        Ok(())
+    })?;
+    buffer.flush()?;
+    Ok(())
 }
 
 pub(crate) fn format(
@@ -257,10 +289,18 @@ pub(crate) fn format(
         .par_iter()
         .map(|file| {
             let settings = resolver.resolve(file.path());
-            (
-                file.path(),
-                format_path(file, caches.get(settings), &settings.formatter, mode),
-            )
+            let result = super::catch_panic(|| {
+                format_path(file, caches.get(settings), &settings.formatter, mode)
+            });
+            let result = match result {
+                Ok(result) => result,
+                Err(error) if mode == FormatMode::Check => {
+                    Ok(FormatResult::InvalidOutput(error.to_string()))
+                }
+                Err(error) => Err(error)
+                    .with_context(|| format!("Failed to format {}", file.path().display())),
+            };
+            (file.path(), result)
         })
         .collect();
     caches.persist();
@@ -275,52 +315,43 @@ pub(crate) fn format(
     let (mut changed, mut unchanged, mut failed) = (0, 0, false);
     let format = root.project.settings.output_format;
     let mut stdout = io::stdout().lock();
-    let mut emitter = (mode == FormatMode::Check && config.log_level > LogLevel::Silent)
-        .then(|| Emitter::new(format, config.color, &mut stdout));
+    if mode == FormatMode::Check && config.log_level > LogLevel::Silent {
+        write_checks(&results, format, config.color, &mut stdout)?;
+    }
     for (path, result) in &results {
         match result {
-            Ok(result) => {
-                if let Some(emitter) = &mut emitter {
-                    write_changed(emitter, path, result)?;
-                }
-                match result {
-                    FormatResult::Io(message) => {
-                        if mode != FormatMode::Check && config.log_level > LogLevel::Silent {
-                            eprintln!(
-                                "error: Failed to format {}: {message}",
-                                relativize_path(path)
-                            );
-                        }
-                        failed = true;
+            Ok(result) => match result {
+                FormatResult::Io(message) => {
+                    if mode != FormatMode::Check {
+                        config.log_error(format_args!(
+                            "Failed to format {}: {message}",
+                            relativize_path(path)
+                        ));
                     }
-                    FormatResult::Error { .. } => failed = true,
-                    FormatResult::Unchanged => unchanged += 1,
-                    FormatResult::Formatted => changed += 1,
-                    FormatResult::Diff {
-                        unformatted,
-                        formatted,
-                    } => {
-                        changed += 1;
-                        if mode == FormatMode::Diff && config.log_level > LogLevel::Silent {
-                            crate::printer::write_diff(
-                                &mut io::stdout().lock(),
-                                &diff(unformatted, formatted, Some(path)),
-                                config.color,
-                            )?;
-                        }
+                    failed = true;
+                }
+                FormatResult::Error { .. } | FormatResult::InvalidOutput(_) => failed = true,
+                FormatResult::Unchanged => unchanged += 1,
+                FormatResult::Formatted => changed += 1,
+                FormatResult::Diff {
+                    unformatted,
+                    formatted,
+                } => {
+                    changed += 1;
+                    if mode == FormatMode::Diff && config.log_level > LogLevel::Silent {
+                        crate::printer::write_diff(
+                            &mut io::stdout().lock(),
+                            &diff(unformatted, formatted, Some(path)),
+                            config.color,
+                        )?;
                     }
                 }
-            }
+            },
             Err(err) => {
-                if config.log_level > LogLevel::Silent {
-                    eprintln!("error: {err:#}");
-                }
+                config.log_error(format_args!("{err:#}"));
                 failed = true;
             }
         }
-    }
-    if let Some(emitter) = emitter {
-        emitter.finish()?;
     }
     if config.log_level >= LogLevel::Default
         && (format.is_human_readable() || mode == FormatMode::Diff)
@@ -354,4 +385,28 @@ fn summary(mode: FormatMode, changed: usize, unchanged: usize) -> String {
         }
     }
     parts.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stuff_linter::settings::types::OutputFormat;
+
+    #[test]
+    fn validation_error_has_a_record_without_an_edit() {
+        let mut bytes = Vec::new();
+        emit(OutputFormat::Json, false, &mut bytes, |emitter| {
+            write_changed(
+                emitter,
+                Path::new("source.do"),
+                &FormatResult::InvalidOutput(FormatModuleError::InvalidOutput.to_string()),
+            )
+        })
+        .unwrap();
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["code"], "format-error");
+        assert_eq!(rows[0]["filename"], "source.do");
+        assert!(rows[0]["location"].is_null() && rows[0]["fix"].is_null());
+    }
 }

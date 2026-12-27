@@ -4,11 +4,11 @@ use crate::{
     args::{ConfigArguments, FormatArguments},
     fs::diff,
     printer::write_diff,
-    stdin::{excluded, parrot_stdin, read_from_stdin},
+    stdin::{discovery_root, parrot_stdin, read_from_stdin, resolve_stdin},
 };
 use anyhow::Result;
 use std::io::{self, Write};
-use stuff_workspace::resolver::RootProject;
+use stuff_workspace::resolver::{Resolver, RootProject};
 
 pub(crate) fn format_stdin(
     cli: &FormatArguments,
@@ -16,21 +16,30 @@ pub(crate) fn format_stdin(
     root: &RootProject,
 ) -> Result<ExitStatus> {
     let mode = FormatMode::from_cli(cli);
-    let settings = &root.project.settings.formatter;
     let path = cli.stdin_filename.as_deref();
-    if excluded(path, root, &settings.exclude) {
+    let fallback = discovery_root(path, root, config)?;
+    let mut resolver = Resolver::new(fallback.as_ref().unwrap_or(root));
+    let Some(file) = resolve_stdin(path, &mut resolver, config, |s| &s.formatter.exclude)? else {
         if mode == FormatMode::Write {
             parrot_stdin()?;
         }
         return Ok(ExitStatus::Success);
-    }
-    let source = String::from_utf8(read_from_stdin()?)?;
+    };
+    let settings = &resolver.resolve(file.path()).formatter;
+    let path = path.map(|_| file.path());
+    let source = match read_from_stdin().and_then(|bytes| {
+        String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }) {
+        Ok(source) => source,
+        Err(error) => {
+            config.log_error(error);
+            return Ok(ExitStatus::Error);
+        }
+    };
     let formatted = match format_source(&source, path, settings) {
         Ok(code) => code,
         Err(err) => {
-            if config.log_level > stuff_linter::logging::LogLevel::Silent {
-                eprintln!("error: {err:#}");
-            }
+            config.log_error(format_args!("{err:#}"));
             return Ok(ExitStatus::Error);
         }
     };

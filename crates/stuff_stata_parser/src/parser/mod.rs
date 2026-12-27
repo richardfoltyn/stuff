@@ -16,12 +16,21 @@ mod statement;
 #[cfg(test)]
 mod tests;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Braces {
+    Modern,
+    Legacy,
+    Inherited,
+}
+
 pub(crate) struct Parser<'src> {
     source: &'src str,
     tokens: TokenSource<'src>,
     errors: Vec<ParseError>,
     statement: Vec<Token>,
     boundary: Token,
+    // Before version 8 a closing brace could follow code on the same line.
+    braces: Braces,
     // This is only a parsing hint. The semantic model decides whether a
     // declaration is live and a particular call can use its option names.
     option_syntax: std::collections::HashSet<&'src str>,
@@ -38,6 +47,7 @@ impl<'src> Parser<'src> {
             tokens: TokenSource::from_source(source, options.mode, TextSize::default()),
             errors: Vec::new(),
             statement: Vec::new(),
+            braces: Braces::Modern,
             option_syntax: std::collections::HashSet::new(),
             boundary: Token::new(TokenKind::EndOfFile, TextRange::default()),
         }
@@ -118,6 +128,23 @@ impl<'src> Parser<'src> {
                 );
                 self.advance();
             } else {
+                // Braces inside raw arguments can be literal pairs, e.g.
+                // local tag {cmd:sum}. Only split an unmatched final brace.
+                if closing == Some(TokenKind::Rbrace)
+                    && self
+                        .statement
+                        .last()
+                        .is_some_and(|t| t.kind() == TokenKind::Rbrace)
+                    && !self.statement.iter().any(|t| t.kind() == TokenKind::Lbrace)
+                    && (self.braces == Braces::Legacy || !self.raw_macro())
+                {
+                    let end = self.statement.pop().unwrap().range();
+                    if self.braces == Braces::Modern {
+                        self.error(ParseErrorType::InlineClosingBrace, end);
+                    }
+                    body.push(self.parse_statement(depth));
+                    return (body, Some(end));
+                }
                 body.push(self.parse_statement(depth));
             }
         }

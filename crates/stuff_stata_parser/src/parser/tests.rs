@@ -587,3 +587,60 @@ fn abbreviated_heads_and_local_option_spans() {
     assert_eq!(&source[dynamic.name], "qui`suffix'");
     assert!(sub.subcommand.is_none());
 }
+
+#[test]
+fn closing_brace_requires_a_boundary_since_version_8() {
+    for source in [
+        "if 1 { display 2 }",
+        "if 0 {exit}",
+        "if 1 {}",
+        "version 8: if 1 { display 2 }",
+        "program define demo\nversion 17\nif 1 {exit}\nend",
+        "version 7\nversion 18\nif 1 { exit }",
+        "if 1 {\ndisplay 2 }",
+        "program define demo\nversion 7\nif 1 {exit}\nend\nif 1 {exit}",
+    ] {
+        let error = parse_module(source).unwrap_err();
+        assert_eq!(error.error, ParseErrorType::InlineClosingBrace, "{source}");
+        assert_eq!(&source[error.range()], "}");
+    }
+    for source in [
+        "if 1 { display 2\n}",
+        "if 1 {display \"}\"\n}",
+        "version 7.0: if 1 { display 2 }",
+        "version 7\nif 1 {\ndisplay 2 }",
+        "program define demo\nversion 7\nif 1 {exit}\nend",
+        "#d ;\nif 1 {; display 2; };\n#d cr",
+        "if 1 {\nlocal raw {cmd:sum}\n}",
+        "if 1 {\nlocal r }\n}",
+        "program define helper\nif 1 {exit}\nend",
+    ] {
+        parse_module(source).unwrap();
+    }
+    assert_eq!(
+        parse_module("if 1 { display 2").unwrap_err().error,
+        ParseErrorType::ExpectedClosingBrace
+    );
+}
+
+#[test]
+fn unmatched_ticks_do_not_hide_nested_macros_or_string_ends() {
+    let source = format!(
+        "display \"{} `=word(\"a b\",1)'\"\r\ndisplay \"a`b\"\n",
+        "`α".repeat(8192)
+    );
+    let parsed = parse_module(&source).unwrap();
+    let strings: Vec<_> = parsed
+        .tokens()
+        .iter()
+        .filter(|t| t.kind() == TokenKind::String)
+        .map(|t| &source[t.range()])
+        .collect();
+    assert_eq!(strings.len(), 2);
+    assert!(strings[0].ends_with("`=word(\"a b\",1)'\""));
+    assert_eq!(strings[1], "\"a`b\"");
+    assert_eq!(
+        parse_module("display \"`a`b`c\r").unwrap_err().error,
+        ParseErrorType::UnterminatedString
+    );
+}

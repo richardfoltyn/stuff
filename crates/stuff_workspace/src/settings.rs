@@ -5,7 +5,20 @@ use stuff_linter::settings::{
 };
 use stuff_stata_formatter::StataFormatOptions;
 
-#[derive(Debug)]
+pub(crate) static EXCLUDE: &[FilePattern] = &[
+    FilePattern::Builtin(".git"),
+    FilePattern::Builtin(".hg"),
+    FilePattern::Builtin(".svn"),
+    FilePattern::Builtin(".venv"),
+    FilePattern::Builtin(".stuff_cache"),
+    FilePattern::Builtin("node_modules"),
+    FilePattern::Builtin("target"),
+    FilePattern::Builtin("venv"),
+    FilePattern::Builtin("build"),
+    FilePattern::Builtin("dist"),
+];
+
+#[derive(Debug, Clone)]
 pub struct Settings {
     pub cache_dir: PathBuf,
     pub fix: bool,
@@ -18,7 +31,7 @@ pub struct Settings {
     pub formatter: FormatterSettings,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct FileResolverSettings {
     pub project_root: PathBuf,
     pub exclude: Vec<FilePattern>,
@@ -33,7 +46,7 @@ impl FileResolverSettings {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct FormatterSettings {
     pub exclude: Vec<FilePattern>,
     pub options: StataFormatOptions,

@@ -23,6 +23,9 @@ use stuff_workspace::{
 
 pub(crate) const CACHE_DIR_NAME: &str = ".stuff_cache";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+// Bump when edits to parsing, linting or formatting can invalidate a clean
+// result without changing the package version or any configuration setting.
+const CACHE_REVISION: u32 = 1;
 const DAY: u64 = 24 * 60 * 60;
 
 fn hash(value: impl Hash) -> u64 {
@@ -37,6 +40,7 @@ fn hash(value: impl Hash) -> u64 {
 fn cache_key(settings: &Settings) -> u64 {
     let mut state = CacheKeyHasher::new();
     VERSION.cache_key(&mut state);
+    CACHE_REVISION.cache_key(&mut state);
     settings.file_resolver.project_root.cache_key(&mut state);
     settings.linter.rules.hash(&mut state);
     let options = &settings.formatter.options;

@@ -3,7 +3,7 @@ use anyhow::{Result, bail};
 use ruff_diagnostics::{Applicability, Fix};
 use ruff_source_file::LineIndex;
 use ruff_text_size::{Ranged, TextRange, TextSize};
-use serde::Serialize;
+use serde::{Serialize, Serializer, ser::SerializeSeq};
 use serde_json::{Value, json};
 use similar::{ChangeTag, TextDiff};
 use std::{cmp::Reverse, collections::BTreeMap, io::Write, path::Path};
@@ -110,33 +110,37 @@ impl Printer<'_> {
         }
         let format = self.settings.output_format;
         let show = !self.settings.fix_only && self.mode != FixMode::Diff;
-        if show || files.iter().any(|file| file.write_failed) {
-            let mut emitter = Emitter::new(format, self.color, writer);
-            for file in files
-                .iter()
-                .filter(|file| !file.inner.is_empty() && (show || file.write_failed))
-            {
-                let index = LineIndex::from_source_text(&file.source);
-                for diagnostic in &file.inner {
-                    emitter.write(
-                        &Report {
-                            path: &file.path,
-                            source: &file.source,
-                            index: &index,
-                            range: diagnostic.range(),
-                            code: diagnostic.code(),
-                            name: diagnostic.name(),
-                            has_source: diagnostic.kind != DiagnosticKind::IoError,
-                            message: &diagnostic.message,
-                            fix: diagnostic.fix.as_ref(),
-                            help: diagnostic.fix_title.as_deref(),
-                            formatted: None,
-                        },
-                        self.mode != FixMode::Apply && self.applicable(diagnostic),
-                    )?;
+        if show || files.iter().any(|file| file.failed) {
+            emit(format, self.color, writer, |emitter| {
+                for file in files
+                    .iter()
+                    .filter(|file| !file.inner.is_empty() && (show || file.failed))
+                {
+                    let index = LineIndex::from_source_text(&file.source);
+                    for diagnostic in &file.inner {
+                        emitter.write(
+                            &Report {
+                                path: &file.path,
+                                source: &file.source,
+                                index: &index,
+                                range: diagnostic.range(),
+                                code: diagnostic.code(),
+                                name: diagnostic.name(),
+                                has_source: matches!(
+                                    diagnostic.kind,
+                                    DiagnosticKind::Rule(_) | DiagnosticKind::InvalidSyntax
+                                ),
+                                message: &diagnostic.message,
+                                fix: diagnostic.fix.as_ref(),
+                                help: diagnostic.fix_title.as_deref(),
+                                formatted: None,
+                            },
+                            self.mode != FixMode::Apply && self.applicable(diagnostic),
+                        )?;
+                    }
                 }
-            }
-            emitter.finish()?;
+                Ok(())
+            })?;
         }
         if format.is_human_readable() {
             if self.settings.show_fixes {
@@ -267,37 +271,49 @@ pub(crate) struct Report<'a> {
     pub formatted: Option<&'a str>,
 }
 
-pub(crate) struct Emitter<'a> {
-    format: OutputFormat,
-    color: bool,
-    writer: &'a mut dyn Write,
-    records: Vec<Value>,
+pub(crate) enum Emitter<'a> {
+    Json(&'a mut dyn FnMut(&Value) -> serde_json::Result<()>),
+    JsonLines(&'a mut dyn Write),
+    Text(&'a mut dyn Write, OutputFormat, bool),
 }
 
-impl<'a> Emitter<'a> {
-    pub(crate) fn new(format: OutputFormat, color: bool, writer: &'a mut dyn Write) -> Self {
-        Self {
-            format,
-            color,
-            writer,
-            records: Vec::new(),
+/// Serialize a sorted stream one report at a time. Let serde own the array
+/// delimiters and indentation, including the empty-array case.
+pub(crate) fn emit(
+    format: OutputFormat,
+    color: bool,
+    writer: &mut dyn Write,
+    reports: impl FnOnce(&mut Emitter) -> Result<()>,
+) -> Result<()> {
+    match format {
+        OutputFormat::Json => {
+            let mut serializer = serde_json::Serializer::pretty(writer);
+            let mut records = serializer.serialize_seq(None)?;
+            reports(&mut Emitter::Json(&mut |record| {
+                records.serialize_element(record)
+            }))?;
+            records.end()?;
+            Ok(())
         }
+        OutputFormat::JsonLines => reports(&mut Emitter::JsonLines(writer)),
+        OutputFormat::Full | OutputFormat::Concise => {
+            reports(&mut Emitter::Text(writer, format, color))
+        }
+    }
+}
+
+impl Emitter<'_> {
+    pub(crate) fn machine_readable(&self) -> bool {
+        !matches!(self, Self::Text(..))
     }
 
     pub(crate) fn write(&mut self, report: &Report, fixable: bool) -> Result<()> {
-        match self.format {
-            OutputFormat::Json => self.records.push(json_record(report)),
-            OutputFormat::JsonLines => writeln!(self.writer, "{}", json_record(report))?,
-            OutputFormat::Full | OutputFormat::Concise => {
-                write_text(self.writer, report, fixable, self.format, self.color)?;
+        match self {
+            Self::Json(write) => write(&json_record(report))?,
+            Self::JsonLines(writer) => writeln!(writer, "{}", json_record(report))?,
+            Self::Text(writer, format, color) => {
+                write_text(*writer, report, fixable, *format, *color)?;
             }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn finish(self) -> Result<()> {
-        if self.format == OutputFormat::Json {
-            serde_json::to_writer_pretty(self.writer, &self.records)?;
         }
         Ok(())
     }
@@ -476,4 +492,40 @@ fn json_record(report: &Report) -> Value {
         "noqa_row":(report.has_source && report.name != report.code).then(||report.index.line_index(report.range.start()).get()),
         "severity":"error", "url":null,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stuff_workspace::configuration::Configuration;
+
+    #[test]
+    fn validation_failure_preserves_sibling_diagnostics() {
+        let mut settings = Configuration::default()
+            .into_settings(Path::new("."))
+            .unwrap();
+        settings.output_format = OutputFormat::Json;
+        let printer = Printer {
+            settings: &settings,
+            mode: FixMode::Apply,
+            level: LogLevel::Default,
+            color: false,
+        };
+        let error = anyhow::anyhow!("Fix changed the parsed operation");
+        let files = [
+            Diagnostics::internal_error("a.do".into(), &error),
+            Diagnostics::io_error("b.do".into(), "unreadable".into()),
+        ];
+        let mut bytes = Vec::new();
+        printer.write_once(&files, &mut bytes).unwrap();
+        let rows: Vec<Value> = serde_json::from_slice(&bytes).unwrap();
+        assert!(files[0].failed);
+        assert_eq!(rows[0]["code"], "internal-error");
+        assert!(rows[0]["location"].is_null() && rows[0]["fix"].is_null());
+        assert_eq!(rows[1]["code"], "E902");
+        assert_eq!(bytes, serde_json::to_vec_pretty(&rows).unwrap());
+        bytes.clear();
+        printer.write_once(&[], &mut bytes).unwrap();
+        assert_eq!(bytes, b"[]");
+    }
 }

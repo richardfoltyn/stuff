@@ -1,31 +1,34 @@
 use crate::{
+    args::ConfigArguments,
     diagnostics::{Diagnostics, lint_stdin},
-    stdin::{excluded, parrot_stdin, read_from_stdin},
+    stdin::{discovery_root, parrot_stdin, read_from_stdin, resolve_stdin},
 };
 use anyhow::Result;
 use std::path::Path;
 use stuff_linter::settings::flags::{FixMode, Noqa};
-use stuff_workspace::resolver::RootProject;
+use stuff_workspace::resolver::{Resolver, RootProject};
 
 pub(crate) fn check_stdin(
     path: Option<&Path>,
     root: &RootProject,
+    config: &ConfigArguments,
     noqa: Noqa,
     mode: FixMode,
 ) -> Result<Vec<Diagnostics>> {
-    let settings = &root.project.settings;
-    if excluded(path, root, &settings.linter.exclude) {
+    let fallback = discovery_root(path, root, config)?;
+    let mut resolver = Resolver::new(fallback.as_ref().unwrap_or(root));
+    let Some(file) = resolve_stdin(path, &mut resolver, config, |s| &s.linter.exclude)? else {
         if mode == FixMode::Apply {
             parrot_stdin()?;
         }
         return Ok(Vec::new());
-    }
+    };
     Ok(vec![lint_stdin(
-        path,
+        path.map(|_| file.path()),
         read_from_stdin()?,
-        &settings.linter,
+        &file.linter_settings(&resolver),
         noqa,
         mode,
-        settings.unsafe_fixes,
+        root.project.settings.unsafe_fixes,
     )?])
 }

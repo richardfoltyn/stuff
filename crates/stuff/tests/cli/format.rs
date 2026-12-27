@@ -339,3 +339,29 @@ fn format_check_diagnostics() {
         b"[]"
     );
 }
+
+#[test]
+fn quiet_logging_keeps_check_diagnostics() {
+    let test = CliTest::new();
+    for level in ["--quiet", "--silent"] {
+        for args in [
+            vec!["format", level, "-"],
+            vec!["format", level, "--check", "-"],
+            vec!["format", level, "--diff", "missing.do"],
+        ] {
+            let output = test.run(&args, b"if 1 {\n", 2);
+            assert!(
+                output.stdout.is_empty() && output.stderr.is_empty(),
+                "{output:?}"
+            );
+        }
+    }
+    test.write("bad.do", "if 1 {\n");
+    let output = test.run(&["format", "-q", "--check", "bad.do"], b"", 2);
+    assert_eq!(output.stderr, b"");
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("invalid-syntax")
+    );
+}

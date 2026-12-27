@@ -1,32 +1,19 @@
-use crate::{
-    AlwaysFixableViolation, ViolationMetadata, checkers::ast::LintContext, registry::Rule,
-};
+use crate::checkers::ast::LintContext;
 use ruff_text_size::TextRange;
 
-struct AbbreviatedCommand<'a> {
+pub(crate) struct AbbreviatedCommand<'a> {
     kind: &'static str,
     abbreviation: &'a str,
     target: &'a str,
 }
 
-impl ViolationMetadata for AbbreviatedCommand<'_> {
-    fn rule() -> Rule {
-        Rule::AbbreviatedCommand
-    }
-}
-
-impl AlwaysFixableViolation for AbbreviatedCommand<'_> {
-    fn message(&self) -> String {
-        format!(
-            "Use `{}` instead of abbreviated {} `{}`",
-            self.target, self.kind, self.abbreviation
-        )
-    }
-
-    fn fix_title(&self) -> String {
-        format!("Replace `{}` with `{}`", self.abbreviation, self.target)
-    }
-}
+abbreviation!(
+    AbbreviatedCommand,
+    "Use `{target}` instead of abbreviated {kind} `{abbreviation}`",
+    kind,
+    target,
+    abbreviation
+);
 
 /// ABR001
 pub(crate) fn abbreviated_command(

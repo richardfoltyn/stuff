@@ -10,6 +10,27 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn invalid_source_keeps_token_reports_without_fixes() {
+        let source = "* audit\n* suppressed // noqa: C001\nsum x\nif 1 {\n";
+        let result = lint_fix(
+            Path::new("-"),
+            Noqa::Enabled,
+            UnsafeFixes::Enabled,
+            &LinterSettings::default(),
+            source,
+        )
+        .unwrap();
+        assert_eq!(result.transformed, source);
+        assert!(result.fixed.is_empty());
+        assert!(result.result.has_invalid_syntax());
+        let diagnostics = result.result.diagnostics;
+        assert_eq!(diagnostics.len(), 2);
+        assert_eq!(diagnostics[0].code(), "C001");
+        assert!(diagnostics[0].fix.is_none());
+        assert_eq!(diagnostics[1].code(), "invalid-syntax");
+    }
+
+    #[test]
     fn star_comment_suppression_with_explanations() {
         let settings = LinterSettings::for_rule(Rule::StarComment);
         for (source, suppressed) in [

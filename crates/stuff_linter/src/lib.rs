@@ -13,4 +13,4 @@ pub mod settings;
 mod violation;
 
 pub use rule_selector::RuleSelector;
-pub use violation::{AlwaysFixableViolation, Violation, ViolationMetadata};
+pub use violation::{AlwaysFixableViolation, FixAvailability, Violation, ViolationMetadata};

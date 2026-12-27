@@ -307,7 +307,7 @@ pub struct FormatCommand {
 }
 
 #[derive(Clone, Debug, clap::Args)]
-pub(crate) struct FormatArguments {
+pub struct FormatArguments {
     /// Files or directories to format, or `-` to read from stdin [default: .]
     pub(crate) files: Vec<PathBuf>,
     /// Check formatting without writing.
@@ -330,7 +330,8 @@ pub enum HelpFormat {
     Json,
 }
 
-pub(crate) struct ConfigArguments {
+#[derive(Default)]
+pub struct ConfigArguments {
     pub(crate) isolated: bool,
     pub(crate) config_file: Option<PathBuf>,
     pub(crate) log_level: LogLevel,
@@ -340,6 +341,12 @@ pub(crate) struct ConfigArguments {
 }
 
 impl ConfigArguments {
+    pub(crate) fn log_error(&self, error: impl std::fmt::Display) {
+        if self.log_level >= LogLevel::Default {
+            eprintln!("error: {error}");
+        }
+    }
+
     pub(crate) fn report_discovery(&self, count: usize) {
         if count == 0 && self.log_level >= LogLevel::Default {
             eprintln!("warning: No Stata files found under the given path(s)");
@@ -447,10 +454,9 @@ impl CheckCommand {
 }
 
 impl FormatCommand {
-    pub(crate) fn partition(
-        self,
-        global: GlobalConfigArgs,
-    ) -> Result<(FormatArguments, ConfigArguments)> {
+    /// # Errors
+    /// Returns an error for invalid configuration or command-line overrides.
+    pub fn partition(self, global: GlobalConfigArgs) -> Result<(FormatArguments, ConfigArguments)> {
         let flags = Options {
             output_format: self.output_format,
             line_length: self.line_length.map(Into::into),

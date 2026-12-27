@@ -12,16 +12,20 @@ impl Rule {
 pub struct Linter {
     pub prefix: &'static str,
     pub name: &'static str,
+    #[serde(skip)]
+    pub fix_note: &'static str,
 }
 
 impl Linter {
     pub const ABBREVIATIONS: Self = Self {
         prefix: "ABR",
         name: "Abbreviations",
+        fix_note: " Reads of stored command text can make a fix unsafe.",
     };
     pub const COMMENTS: Self = Self {
         prefix: "C",
         name: "Comments",
+        fix_note: "",
     };
     pub const ALL: &[Self] = &[Self::ABBREVIATIONS, Self::COMMENTS];
 }
@@ -29,45 +33,26 @@ impl Linter {
 impl Rule {
     #[must_use]
     pub const fn linter(self) -> Linter {
-        match self {
-            Self::StarComment => Linter::COMMENTS,
-            Self::AbbreviatedCommand | Self::AbbreviatedOption | Self::AbbreviatedWeight => {
-                Linter::ABBREVIATIONS
-            }
-        }
+        self.metadata().linter
     }
 
     #[must_use]
     pub const fn summary(self) -> &'static str {
-        match self {
-            Self::StarComment => "Use `//` instead of a leading `*` comment",
-            Self::AbbreviatedCommand => {
-                "Use `{target}` instead of abbreviated {kind} `{abbreviation}`"
-            }
-            Self::AbbreviatedOption => {
-                "Use `{target}` instead of abbreviated option `{abbreviation}`"
-            }
-            Self::AbbreviatedWeight => {
-                "Use `{target}` instead of abbreviated weight type `{abbreviation}`"
-            }
-        }
+        self.message_formats()[0]
+    }
+
+    #[must_use]
+    pub const fn message_formats(self) -> &'static [&'static str] {
+        self.metadata().message_formats
+    }
+
+    #[must_use]
+    pub const fn fixable(self) -> crate::FixAvailability {
+        self.metadata().fix_availability
     }
 
     #[must_use]
     pub const fn explanation(self) -> &'static str {
-        match self {
-            Self::StarComment => {
-                "Use `//` for standalone comments. Only single-line stars in newline mode are eligible. Metadata beginning with `*!` is preserved."
-            }
-            Self::AbbreviatedCommand => {
-                "Expand recognized commands, prefixes and subcommands. For example, `qui sum x` becomes `quietly summarize x`. Calls that could refer to a local program are left alone."
-            }
-            Self::AbbreviatedOption => {
-                "Spell out recognized option names at call sites. For example, `summarize x, d` becomes `summarize x, detail`. The fix preserves arguments and option declarations."
-            }
-            Self::AbbreviatedWeight => {
-                "Expand weight types in weight specifications and syntax declarations. For example, `[pw=w]` becomes `[pweight=w]`. Generic weights and subscripts stay unchanged."
-            }
-        }
+        self.metadata().explanation
     }
 }

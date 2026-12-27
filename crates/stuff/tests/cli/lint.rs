@@ -190,6 +190,10 @@ fn noqa_with_reason() {
         ("noqa : ABR003 -- explanation", true),
         ("noqa: OTHER -- see ABR003", false),
         ("noqaABR003", false),
+        ("noqa-example", false),
+        ("noqaλ", false),
+        ("noqa.", false),
+        ("NOQA\u{2003}-- explanation", true),
         ("noqa--invalid", false),
     ] {
         let input = format!("summarize x [aw=w] // {marker}\n");
@@ -1340,4 +1344,92 @@ fn suppression_preflight_checks_every_input_before_writing() {
         fs::read_to_string(test.0.join("a.do")).unwrap(),
         "sum x  // noqa: ABR001\n"
     );
+}
+
+#[test]
+fn listings_retain_valid_inputs() {
+    let test = CliTest::new();
+    test.write("b.do", "sum x\n");
+    test.write("a.do", "sum y\n");
+    for flag in ["--show-files", "--show-settings"] {
+        let listing = |args: &[&str]| {
+            test.run(&[&["check", flag][..], args].concat(), b"", 0)
+                .stdout
+        };
+        let expected = listing(&["b.do", "a.do"]);
+        assert_ne!(expected, b"");
+        assert_eq!(listing(&["absent.do", "b.do", "a.do"]), expected);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn stdin_aliases_and_settings_use_target_restrictions() {
+    use std::os::unix::fs::symlink;
+    let test = CliTest::new();
+    let input = b"gen x=1+2\n";
+    test.write("target/a.do", input);
+    test.write(
+        "target/stuff.toml",
+        "[lint]\nunfixable=['ABR001']\n[format]\nexclude=['a.do']\n",
+    );
+    symlink("target/a.do", test.0.join("alias.do")).unwrap();
+    symlink("target", test.0.join("linked")).unwrap();
+    for path in ["alias.do", "linked/a.do"] {
+        let lint = test.run(&["check", "--fix", "--stdin-filename", path, "-"], input, 1);
+        assert_eq!(lint.stdout, input);
+        let format = test.run(&["format", "--stdin-filename", path, "-"], input, 0);
+        assert_eq!(format.stdout, input);
+        let report = test.run(&["check", "--show-settings", path], b"", 0);
+        let settings = String::from_utf8(report.stdout).unwrap();
+        assert!(
+            settings.contains("ABR001 = abbreviated-command (fixable = false)"),
+            "{settings}"
+        );
+        assert!(settings.contains("target/stuff.toml"));
+        assert!(settings.contains("formatter.excluded = true"));
+    }
+    let report = test.run(
+        &["check", "--show-settings", "target/a.do", "alias.do"],
+        b"",
+        0,
+    );
+    let settings = String::from_utf8(report.stdout).unwrap();
+    assert_eq!(settings.matches("target/a.do").count(), 1);
+    let lint = test.run(
+        &["check", "--fix", "--stdin-filename", "virtual.do", "-"],
+        input,
+        0,
+    );
+    assert_eq!(lint.stdout, b"generate x=1+2\n");
+    let format = test.run(&["format", "--stdin-filename", "virtual.do", "-"], input, 0);
+    assert_eq!(format.stdout, b"gen x = 1 + 2\n");
+    assert_eq!(fs::read(test.0.join("target/a.do")).unwrap(), input);
+}
+
+#[cfg(unix)]
+#[test]
+fn stdin_link_settings_do_not_leak_onto_an_unconfigured_target() {
+    use std::os::unix::fs::symlink;
+    let test = CliTest::new();
+    let input = b"gen x=1\n";
+    test.write("real/a.do", input);
+    test.write(
+        "view/stuff.toml",
+        "exclude=['*.do']\n[lint]\nexclude=['*.do']\n[format]\nexclude=['*.do']\n",
+    );
+    symlink("../real/a.do", test.0.join("view/link.do")).unwrap();
+    let lint = test.run(
+        &["check", "--fix", "--stdin-filename", "view/link.do", "-"],
+        input,
+        0,
+    );
+    assert_eq!(lint.stdout, b"generate x=1\n");
+    let format = test.run(
+        &["format", "--stdin-filename", "view/link.do", "-"],
+        input,
+        0,
+    );
+    assert_eq!(format.stdout, b"gen x = 1\n");
+    assert_eq!(fs::read(test.0.join("real/a.do")).unwrap(), input);
 }

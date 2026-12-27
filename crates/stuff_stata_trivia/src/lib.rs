@@ -8,3 +8,16 @@ pub fn format_directive(body: &str) -> Option<&str> {
     let action = body.trim().strip_prefix("fmt:")?.trim_start();
     matches!(action, "on" | "off" | "skip").then_some(action)
 }
+
+/// Return the optional code list and explanation after a complete marker.
+#[must_use]
+pub fn noqa_suffix(text: &str) -> Option<&str> {
+    let (marker, suffix) = text.trim_start().split_at_checked("noqa".len())?;
+    if marker.eq_ignore_ascii_case("noqa")
+        && (suffix.is_empty() || suffix.starts_with(':') || suffix.starts_with(char::is_whitespace))
+    {
+        Some(suffix.trim_start())
+    } else {
+        None
+    }
+}

@@ -11,6 +11,11 @@ pub(super) struct FormatStmtBlock;
 
 impl FormatNodeRule<StmtBlock> for FormatStmtBlock {
     fn fmt_fields(&self, node: &StmtBlock, f: &mut StataFormatter) -> FormatResult<()> {
+        if !f.context().source()[node.header].ends_with('{') {
+            // Never promote a possibly ignored opening-line tail to code.
+            piece(node.header, Separator::Keep, f)?;
+            return super::suite::block(&node.body, node.end.expect("checked block"), f);
+        }
         let header = format_with(|f: &mut StataFormatter| {
             let mut after_equal = false;
             for token in f.context().significant(node.header) {

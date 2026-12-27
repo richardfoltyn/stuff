@@ -9,7 +9,6 @@ use std::{
     path::{Path, PathBuf},
 };
 use stuff_linter::{
-    fs::normalize_path,
     logging::LogLevel,
     settings::flags::{FixMode, Noqa},
 };
@@ -21,7 +20,7 @@ mod commands;
 mod diagnostics;
 mod fs;
 mod printer;
-mod resolve;
+pub mod resolve;
 mod stdin;
 mod version;
 
@@ -95,7 +94,7 @@ fn is_stdin(
     level: LogLevel,
 ) -> Result<bool> {
     if let Some(path) = filename {
-        *path = normalize_path(&std::path::absolute(&path)?);
+        *path = std::path::absolute(&path)?;
         if level >= LogLevel::Default
             && let Some(file) = files.iter().find(|file| file.as_path() != Path::new("-"))
         {
@@ -130,7 +129,11 @@ fn format(args: FormatCommand, global: GlobalConfigArgs) -> Result<ExitStatus> {
     }
 }
 
-fn check(args: CheckCommand, global: GlobalConfigArgs) -> Result<ExitStatus> {
+/// Run a lint command with the global invocation options.
+///
+/// # Errors
+/// Returns an error for invalid settings, input discovery or reporting failures.
+pub fn check(args: CheckCommand, global: GlobalConfigArgs) -> Result<ExitStatus> {
     let (mut cli, config) = args.partition(global)?;
     let stdin = is_stdin(&mut cli.files, &mut cli.stdin_filename, config.log_level)?;
     let root = resolve::resolve(&config, cli.stdin_filename.as_deref())?;
@@ -213,9 +216,9 @@ fn run_check(
             commands::add_noqa::add_noqa(project, config, reason)?;
             return Ok(ExitStatus::Success);
         }
-        commands::check::check(project, root, config, noqa, mode)?
+        commands::check::check(project, root, config, noqa, mode)
     } else {
-        commands::check_stdin::check_stdin(cli.stdin_filename.as_deref(), root, noqa, mode)?
+        commands::check_stdin::check_stdin(cli.stdin_filename.as_deref(), root, config, noqa, mode)?
     };
 
     for patch in files.iter().filter_map(|file| file.diff.as_ref()) {
@@ -243,7 +246,7 @@ fn run_check(
         printer.write_once(&files, writer)?;
     }
     writer.flush()?;
-    if files.iter().any(|file| file.write_failed) {
+    if files.iter().any(|file| file.failed) {
         return Ok(ExitStatus::Error);
     }
     let changed = files.iter().any(|file| !file.fixed.is_empty());

@@ -2,7 +2,7 @@ use crate::args::HelpFormat;
 use anyhow::{Context, Result};
 use serde::Serialize;
 use std::io::{self, Write};
-use stuff_linter::registry::Rule;
+use stuff_linter::{FixAvailability, registry::Rule};
 
 #[derive(Serialize)]
 struct Explanation {
@@ -10,9 +10,9 @@ struct Explanation {
     code: &'static str,
     linter: &'static str,
     summary: &'static str,
-    message_formats: [&'static str; 1],
-    fix: &'static str,
-    fix_availability: &'static str,
+    message_formats: &'static [&'static str],
+    fix: String,
+    fix_availability: FixAvailability,
     #[expect(clippy::struct_field_names)]
     explanation: &'static str,
     preview: bool,
@@ -25,13 +25,9 @@ impl Explanation {
             code: rule.noqa_code(),
             linter: rule.linter().name,
             summary: rule.summary(),
-            message_formats: [rule.summary()],
-            fix: if rule == Rule::StarComment {
-                "Fix is always available."
-            } else {
-                "Fix is always available. Reads of stored command text can make a fix unsafe."
-            },
-            fix_availability: "Always",
+            message_formats: rule.message_formats(),
+            fix: format!("{}{}", rule.fixable(), rule.linter().fix_note),
+            fix_availability: rule.fixable(),
             explanation: rule.explanation(),
             preview: false,
         }

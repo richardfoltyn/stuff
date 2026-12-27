@@ -4,12 +4,6 @@ use ruff_text_size::{Ranged, TextRange, TextSize};
 use stuff_stata_ast::token::{TokenKind, Tokens};
 use stuff_stata_index::Indexer;
 
-pub(crate) fn is_noqa(body: &str) -> bool {
-    body.trim_start()
-        .get(..4)
-        .is_some_and(|s| s.eq_ignore_ascii_case("noqa"))
-}
-
 /// Statement interiors own all comments within their spans. Attach each
 /// remaining comment to its containing suite, including comment-only suites.
 #[derive(Debug)]
@@ -105,6 +99,10 @@ impl<'a> Comments<'a> {
     pub(crate) fn suppressed(&self, offset: TextSize) -> bool {
         let i = self.suppressed.partition_point(|r| r.end() <= offset);
         self.suppressed.get(i).is_some_and(|r| r.contains(offset))
+    }
+
+    pub(crate) fn intersects_noqa(&self, range: TextRange) -> bool {
+        self.index.intersects_noqa(range)
     }
 
     pub(crate) fn in_gap(&self, range: TextRange) -> &'a [TextRange] {

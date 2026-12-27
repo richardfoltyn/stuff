@@ -8,7 +8,7 @@ use std::{
 };
 use stuff_linter::{
     linter::{FixTable, lint_fix, lint_only},
-    message::Diagnostic,
+    message::{Diagnostic, DiagnosticKind},
     settings::{
         LinterSettings,
         flags::{FixMode, Noqa},
@@ -23,18 +23,33 @@ pub(crate) struct Diagnostics {
     pub(crate) inner: Vec<Diagnostic>,
     pub(crate) fixed: FixTable,
     pub(crate) diff: Option<String>,
-    pub(crate) write_failed: bool,
+    pub(crate) failed: bool,
 }
 
 impl Diagnostics {
     pub(crate) fn io_error(path: PathBuf, message: String) -> Self {
+        Self::error(path, Diagnostic::io_error(message), false)
+    }
+
+    pub(crate) fn internal_error(path: PathBuf, error: &anyhow::Error) -> Self {
+        let diagnostic = Diagnostic {
+            kind: DiagnosticKind::InternalError,
+            range: TextRange::default(),
+            message: format!("{error:#}"),
+            fix_title: None,
+            fix: None,
+        };
+        Self::error(path, diagnostic, true)
+    }
+
+    fn error(path: PathBuf, diagnostic: Diagnostic, failed: bool) -> Self {
         Self {
             path,
             source: String::new(),
-            inner: vec![Diagnostic::io_error(message)],
+            inner: vec![diagnostic],
             fixed: FixTable::new(),
             diff: None,
-            write_failed: false,
+            failed,
         }
     }
 }
@@ -74,7 +89,7 @@ pub(crate) fn lint_path(
             inner: Vec::new(),
             fixed: FixTable::new(),
             diff: None,
-            write_failed: false,
+            failed: false,
         });
     }
     let diagnostics = lint_source(
@@ -130,7 +145,7 @@ fn lint_source(
                 inner: vec![Diagnostic::invalid_syntax(range, "Invalid UTF-8".into())],
                 fixed: FixTable::new(),
                 diff: None,
-                write_failed: false,
+                failed: false,
             });
         }
     };
@@ -150,9 +165,11 @@ fn lint_source(
                 .write_all(fixed.transformed.as_bytes())?,
             (FixMode::Apply, Some(target)) if changed => {
                 if let Err(error) = write_if_unchanged(target, &source, &fixed.transformed) {
-                    let mut failure = Diagnostics::io_error(path, format!("{error:#}"));
-                    failure.write_failed = true;
-                    return Ok(failure);
+                    return Ok(Diagnostics::error(
+                        path,
+                        Diagnostic::io_error(format!("{error:#}")),
+                        true,
+                    ));
                 }
             }
             (FixMode::Diff, _) if changed => {
@@ -177,6 +194,6 @@ fn lint_source(
         inner: result.diagnostics,
         fixed,
         diff: diff_output,
-        write_failed: false,
+        failed: false,
     })
 }

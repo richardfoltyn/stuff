@@ -22,6 +22,12 @@ pub(crate) fn between(
     let tokens = f.context().tokens();
     let left = tokens.partition_point(|t| t.end() <= gap.start());
     let right = tokens.partition_point(|t| t.start() < gap.end());
+    // In `4//*note*/2` the first slash is division. Whitespace before
+    // it would turn the two slashes into a line comment.
+    if source[gap.end().to_usize()..].starts_with("//*") {
+        verbatim(gap, f);
+        return Ok(());
+    }
     let touches_macro = left
         .checked_sub(1)
         .is_some_and(|i| tokens[i].kind().is_macro())
@@ -65,7 +71,7 @@ fn comment(range: TextRange, f: &mut StataFormatter) -> FormatResult<()> {
     let raw = &f.context().source()[range];
     if let Some(body) = raw.strip_prefix("//").filter(|s| !s.starts_with('/')) {
         let body = body.trim_matches([' ', '\t']);
-        if !body.starts_with("fmt:") && !super::is_noqa(body) {
+        if !body.starts_with("fmt:") && stuff_stata_index::noqa_suffix(body).is_none() {
             token("//").fmt(f)?;
             if !body.is_empty() {
                 write!(f, [space(), text(body)])?;

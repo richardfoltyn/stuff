@@ -1,31 +1,17 @@
-use crate::{
-    AlwaysFixableViolation, ViolationMetadata, checkers::ast::LintContext, registry::Rule,
-};
+use crate::checkers::ast::LintContext;
 use ruff_text_size::TextRange;
 
-struct AbbreviatedWeight<'a> {
+pub(crate) struct AbbreviatedWeight<'a> {
     abbreviation: &'a str,
     target: &'a str,
 }
 
-impl ViolationMetadata for AbbreviatedWeight<'_> {
-    fn rule() -> Rule {
-        Rule::AbbreviatedWeight
-    }
-}
-
-impl AlwaysFixableViolation for AbbreviatedWeight<'_> {
-    fn message(&self) -> String {
-        format!(
-            "Use `{}` instead of abbreviated weight type `{}`",
-            self.target, self.abbreviation
-        )
-    }
-
-    fn fix_title(&self) -> String {
-        format!("Replace `{}` with `{}`", self.abbreviation, self.target)
-    }
-}
+abbreviation!(
+    AbbreviatedWeight,
+    "Use `{target}` instead of abbreviated weight type `{abbreviation}`",
+    target,
+    abbreviation
+);
 
 /// ABR003
 pub(crate) fn abbreviated_weight(

@@ -5,9 +5,11 @@ use ruff_diagnostics::{Edit, Fix};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use stuff_stata_ast::token::{TokenKind, Tokens};
 
-struct StarComment;
+pub(crate) struct StarComment;
 
 impl ViolationMetadata for StarComment {
+    const MESSAGE_FORMATS: &'static [&'static str] = &["Use `//` instead of a leading `*` comment"];
+
     fn rule() -> Rule {
         Rule::StarComment
     }
@@ -15,7 +17,7 @@ impl ViolationMetadata for StarComment {
 
 impl AlwaysFixableViolation for StarComment {
     fn message(&self) -> String {
-        Self::rule().summary().to_owned()
+        Self::MESSAGE_FORMATS[0].to_owned()
     }
 
     fn fix_title(&self) -> String {

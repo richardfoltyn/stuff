@@ -24,9 +24,13 @@ impl UnsafeFixes {
 
 /// A separator-free glob matches basenames at any depth.
 #[derive(Debug, Clone)]
-pub struct FilePattern {
-    matcher: GlobMatcher,
-    basename: bool,
+pub enum FilePattern {
+    /// Default exclusions are exact basenames, independent of the project root.
+    Builtin(&'static str),
+    User {
+        matcher: GlobMatcher,
+        basename: bool,
+    },
 }
 
 impl FilePattern {
@@ -43,7 +47,7 @@ impl FilePattern {
             let path = normalize_path(&Path::new(&root).join(pattern));
             Glob::new(&path.to_string_lossy())?
         };
-        Ok(Self {
+        Ok(Self::User {
             matcher: glob.compile_matcher(),
             basename,
         })
@@ -51,16 +55,24 @@ impl FilePattern {
 
     #[must_use]
     pub fn as_str(&self) -> &str {
-        self.matcher.glob().glob()
+        match self {
+            Self::Builtin(name) => name,
+            Self::User { matcher, .. } => matcher.glob().glob(),
+        }
     }
 
     #[must_use]
     pub fn is_match(&self, path: &Path) -> bool {
-        if self.basename {
-            path.file_name()
-                .is_some_and(|name| self.matcher.is_match(name))
-        } else {
-            self.matcher.is_match(path)
+        match self {
+            Self::Builtin(pattern) => path.file_name().is_some_and(|name| name == *pattern),
+            Self::User {
+                matcher,
+                basename: true,
+            } => path.file_name().is_some_and(|name| matcher.is_match(name)),
+            Self::User {
+                matcher,
+                basename: false,
+            } => matcher.is_match(path),
         }
     }
 }
