@@ -372,6 +372,10 @@ pub enum ProtectedKind {
     Input,
     Mata,
     Python,
+    /// Observation-wise update and score commands in an _byobs group.
+    Byobs,
+    /// Unread text after an unconditional top-level exit.
+    Exit,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Delimiter {

@@ -737,7 +737,7 @@ su x, d
 }
 
 #[test]
-fn data_and_mata_are_untouched_by_every_write_mode() {
+fn protected_source_is_untouched_by_every_write_mode() {
     let test = CliTest::new();
     for protected in [
         "set obs 1\nif 1 input str10 name\nsum\ndisplay name[1]\n",
@@ -746,6 +746,8 @@ fn data_and_mata_are_untouched_by_every_write_mode() {
         "if 1 mata: 1 + /*\n*/ 2\ndisplay \"REACHED\"\n",
         "mata {\nsum = 42\nsum\n}\n",
         "mata:\nsum = 42\nsum\n/* close */ end mata\n",
+        "quietly _byobs {\n   * note\n   update y = x+1\n} if x>1 in 2/4\n",
+        "program define demo\nend\nexit\n\n  * e(cmdline)\ngen y=1\nprogram notes\n}",
     ] {
         for (command, first, last) in [
             (

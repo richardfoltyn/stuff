@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 6C is complete. Phase 6C.1 is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [Phase 6 plan](#phase-6-expanded-testing), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
+**Phase 6C.1 is complete. Phase 6D is next. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [Phase 6 plan](#phase-6-expanded-testing), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -55,7 +55,7 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 6A.1. Parser corrections (complete) | Investigated the eight [Phase 6A refusals](#6a-offline-corpus) in Stata 18 and 19. | [Four more files now pass](#6a1-parser-corrections). Retained five diagnostics in four files where execution fails or depends on macro contents. |
 | 6B. Package execution in Stata (complete) | Ran [20 synthetic scenarios](#6b-package-execution-in-stata) on each of Stata SE 18 and 19. | Verified changed commands in 17 of 19 primary distributions, 142 matched comparisons and [explicit coverage limits](#6b-verification). |
 | 6C. Installed source sweep (complete) | Ran the [installed source sweep](#6c-installed-source-sweep) on Stata SE 18 and 19. | Verified all 7,966 paths, stable results on 7,608 accepted files and unchanged refused copies and originals. |
-| 6C.1. Installed source review | Investigate the [remaining refusals](#6c1-installed-source-review) by cause. | Reproduce each family, correct confirmed parser defects and verify both installed libraries and the SSC suite. |
+| 6C.1. Installed source review (complete) | Investigated the [remaining refusals](#6c1-installed-source-review) by cause in both Stata editions. | Verified 215 newly accepted sources, 143 justified refusals, and no new refusals. Both licensed suites passed. |
 | 6D. Generated tests | Add [property tests and fuzzing](#6d-generated-tests-and-verification). | Record seeds, minimized failures, fuzz budgets and results from clean offline and licensed environments. |
 
 ### Sequential work in phase 4
@@ -68,9 +68,11 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Current handoff
 
-Phase 6C on `main` follows `1fe294a`. The [installed source sweep](#6c-installed-source-sweep) runs independently of the [package suite](#6b-package-execution-in-stata). The two licensed tests are opt-in. All 169 ordinary tests passed offline. The sweep checked 3,872 files on Stata SE 18.5 and 4,094 on 19.5. The same 176 and 182 files as in 6A.1 produced syntax diagnostics. All other files passed structural, protected-byte and second-pass checks. No installed file changed. A deletion-only edit exposed a debug assertion in machine-readable formatter diagnostics. The CLI now constructs a deletion for that case.
+Phase 6C.1 on `main` follows `04ba1f6`. The [installed source review](#6c1-installed-source-review) accounted for all 216 original path and hash pairs. The parser now handles additional text literals, continued and legacy macros, prefix and observation-wise blocks, documentation after `exit`, and joined flags. The [refusal inventory](crates/stuff/tests/stata/installed/refusals.tsv) retains 82 pairs grouped by cause.
 
-Next start [Phase 6C.1](#6c1-installed-source-review). Use the [metadata baseline](crates/stuff/tests/stata/installed/refusals.tsv) and private reports to group failures across installations. Begin with unterminated strings, the most frequent first diagnostic. Keep Stata source and logs local and use original minimal examples in regressions. Preserve the [6B limits](#6b-verification) when reporting package coverage. Release preparation remains deferred.
+The debug and release sweeps agreed on both installations. Refusals fell from 176 to 70 on Stata SE 18.5 and from 182 to 73 on 19.5. No previously accepted file was refused. All 215 newly accepted copies preserved structure and protected bytes and converged under both edit orders. The [package suite](#6b-package-execution-in-stata) matched 71 comparisons per edition with the same nine blocked variants. All 180 offline tests, Rustfmt, and strict workspace Clippy passed.
+
+Next start [Phase 6D](#6d-generated-tests-and-verification). Use the parser regressions, SSC snapshots, and installed validation helpers as references for generated tests. Keep generated inputs offline, record seeds and budgets, and repeat the licensed suites separately. Release preparation remains deferred.
 
 ### Phase 5.2 corrections
 
@@ -695,20 +697,52 @@ The counts include files common to both releases. Together the installations con
 
 ### 6C.1. Installed source review
 
-The [refusal baseline](crates/stuff/tests/stata/installed/refusals.tsv) contains only relative paths, hashes and first diagnostic categories. There are 216 distinct path and hash pairs across 183 paths. Accept a refusal only if all three fields match. A previous refusal that now formats successfully must pass all checks for accepted files. Review any new or changed refusal individually before revising the baseline. Never refresh it from a failing run without reviewing the cause.
+At `04ba1f6`, 216 distinct path and hash pairs across 183 paths produced syntax diagnostics. The [reviewed baseline](crates/stuff/tests/stata/installed/refusals.tsv) groups the remaining 82 pairs across 73 paths by cause. The sweep still requires an exact match on the relative path, SHA-256, and first diagnostic. A previously refused source that now parses must pass every check for accepted files.
 
-| First diagnostic | Stata 18 | Stata 19 |
-| --- | ---: | ---: |
-| Unterminated string | 96 | 100 |
-| Unexpected closing brace | 25 | 27 |
-| Expected a command | 25 | 25 |
-| Unterminated macro reference | 11 | 11 |
-| Expected a closing brace | 7 | 7 |
-| Unbalanced parentheses or brackets | 7 | 7 |
-| Expected end | 3 | 3 |
-| Expected an expression | 2 | 2 |
+| First diagnostic | 18 before | 18 after | 19 before | 19 after |
+| --- | ---: | ---: | ---: | ---: |
+| Unterminated string | 96 | 30 | 100 | 30 |
+| Unexpected closing brace | 25 | 13 | 27 | 15 |
+| Expected a command | 25 | 1 | 25 | 2 |
+| Unterminated macro reference | 11 | 11 | 11 | 11 |
+| Expected a closing brace | 7 | 8 | 7 | 8 |
+| Unbalanced parentheses or brackets | 7 | 5 | 7 | 5 |
+| Expected end | 3 | 0 | 3 | 0 |
+| Expected an expression | 2 | 2 | 2 | 2 |
+| **Total refused** | **176** | **70** | **182** | **73** |
+| Total sources | 3,872 | 3,872 | 4,094 | 4,094 |
 
-Group the shared cases before investigating individual symptoms. Use small reviewed Stata 18 and 19 probes with completion markers, independently verified outputs and malformed controls. Check the actual execution path where possible. Add regressions and repeat both sweeps and the SSC checks for each corrected family. Retain justified refusals and record the evidence.
+No previously accepted file became a refusal. Six path and hash pairs now report a later diagnostic already present in the 6C parse. The two versions of `estimates` and the shared `mi_cmd_describe` now reach an incomplete macro. The other changes are a stray closing brace in `fc_describe`, a quoted condition in `finportfolio`, and an ambiguous closing brace in `glm`. The last case accounts for the increase in missing closing braces in both editions.
+
+**Method.** The review grouped all diagnostics by cause, including errors hidden by an earlier diagnostic in the CLI report. Original examples and malformed controls ran in Stata SE 18.5 and 19.5. Each investigation checked branch execution, return codes, observable results, and completion markers. Installed sources were only read or copied. Keep the private copies and logs out of Git.
+
+**Line endings.** In newline mode, a final text item in `display` and the label in `label variable` can end at the physical newline. Both editions printed the text after style changes, column instructions, formatted values, and prior strings. They stored the expected variable label. A raw local can also store an inner compound opener as data for a later command. The [statement parser](crates/stuff_stata_parser/src/parser/statement.rs) resolves only the matching lexical error. A display expression with a missing closing quote returned `r(132)`. A macro in place of the command or style could supply an equals sign and change the result. Unquoted words and misplaced SMCL tags produced `r(111)`, `r(132)`, or `r(198)`. An apparent continuation inside a string left the following line to run as a separate command, producing `r(199)` for a standalone string.
+
+**Macro boundaries.** The [lexer](crates/stuff_stata_parser/src/lexer.rs) keeps a continued evaluated or extended macro in one token, including the annotation after `///`. The branch selected by a continued function call ran and two continued extended references returned the expected values. A missing apostrophe still returned `r(198)`. The probes also extracted a backtick with `gettoken`, replaced one with `subinstr`, and located one inside an expression. A quote appended to a macro-supplied word list or matrix row name can survive in the last word. Check the stored value as well as the return code.
+
+An unclosed reference in a raw assignment or argument can leave a literal backtick in place of the intended value. Other uses failed with `r(7)`, `r(133)`, or `r(199)`. An inner reference can consume the apostrophe of a compound closing quote. Probes dropped arguments, lost suffixes, or failed with `r(198)`. A nested quoted condition tested a literal backtick even with an empty macro. A quoted list succeeded for one expansion and failed for another. Keep these cases conservative.
+
+**End of executable code.** All three missing-`end` reports came from text after a file had exited. The same cause produced apparent string, command, bracket and brace errors in other files. Both Stata editions loaded and ran a program that returned the expected output while skipping a deliberately malformed trailer. The control without the exit failed with `r(612)`. A conditional exit on an untaken branch and an exit in the program body also failed to protect the trailer.
+
+After a terminated program or a final Mata block following a program, a bare top-level `exit` in newline mode protects the remaining documentation. The parser records it with `ProtectedKind::Exit` and the formatter preserves it through EOF, including blank lines and a missing final newline. Prefixed exits and exits with arguments remain ordinary commands.
+
+**SSC review.** Seven [expectations](tests/fixtures/ssc/expectations.toml) changed for `ftab`, `seeout` and five files across the two `ivreg2` distributions. All changes to the transformed files were confined to the exit line and unread examples or change histories. Compared with 6A.1, the new protection removed 1,529 edits, leaving 16,989 default safe fixes. The original ten sources still account for 1,157. A reference to `e(cmdline)` in a change history must have no effect on earlier code. Conversely, an evaluated macro can read that result across a continuation. Both editions returned the actual command line. [Stored result analysis](crates/stuff_stata_semantic/src/cmdline.rs) now distinguishes these cases.
+
+**Prefix blocks.** `novarabbrev` disabled variable abbreviations inside a block and restored them afterward. `break` can precede another modifier in a chain ending in an opening brace. A macro can instead supply a modifier, a whole loop header, or an unrelated command. Changing its contents produced `r(198)` or `r(199)` in place of success. Keep those headers unresolved.
+
+**Observation-wise updates.** The `_byobs` group has its own `update` and `score` statements. A closing brace can carry `if` and `in` in either order. The probes verified the changed values and the untouched observations. Missing targets, equals signs, and expressions failed with `r(198)`. The parser checks the statement boundaries, assignments, and qualifiers, then protects the group from edits. It leaves score options and macro-supplied commands opaque.
+
+**Control flow and syntax versions.** A bare `else` was a no-op. A separate brace group executed for both values of the preceding condition. Compact loops executed in pre-8 syntax. Trailing text after the closing brace stayed on that line and did not execute. Modern Stata rejected the same closing lines with `r(198)` but ignored a stray double quote immediately after an opening brace. An extra closing brace returned `r(199)`. A missing close in an older program could return zero while skipping the remaining commands and their completion marker. Preserve missing closes and ambiguous raw locals in unversioned helpers.
+
+An indirect percent reference in a coefficient subscript resolved the variable and returned the expected slope under versions 2, 3, and 3.1. From version 3.2 the same spelling failed with `r(111)`. The parser uses the explicitly declared version and restores the caller's syntax before reading past the program's `end`.
+
+**Conditions and expressions.** A zero joined to a local macro at the end of a parenthesized condition can test an optional flag. Empty and populated flags selected the expected branches. The [expression parser](crates/stuff_stata_parser/src/parser/expression.rs) locates the following command and keeps the condition opaque. A missing assignment value, malformed comparison, and dangling operator each returned `r(198)`. The mismatched syntax bracket returned `r(197)` and the malformed string comparison returned `r(132)`. Four other path and hash pairs rely on macro text to supply opening parentheses. Supplying the expected text produced the correct values, while an empty expansion failed with `r(132)`.
+
+**Ruff alignment.** As in `ruff_python_parser/src/{lexer,token_source,parser/statement,parser/expression}.rs`, the token source retains trivia and the statement grammar determines expression boundaries. The Stata lexer also needs the version's macro convention and the literal separator context for `gettoken`. The public parse entry points are unchanged. `ProtectedKind::Byobs` and `ProtectedKind::Exit` extend the Stata AST. The counterpart of `ruff_python_formatter/src/statement/suite.rs` suppresses the final newline inside protected tails. `CACHE_REVISION` is 3. A cache warmed by the parent on an unclosed `novarabbrev` block no longer hides the error.
+
+**Verification.** Rustfmt, strict all-target workspace Clippy, and the locked offline release build passed. The offline suite passed 180 tests including the original 169. The two licensed tests ran separately. The [6B limits](#6b-verification) are unchanged. Each edition passed 20 scenarios with 51 package and 20 caller comparisons. The same nine package variants were blocked.
+
+The [installed sweep](#6c-installed-source-sweep) produced identical debug and release reports for each edition. Stata 18 took 48.10 s in debug and 5.74 s in release. Stata 19 took 51.41 s and 7.35 s. Formatting changed 3,799 files on Stata 18 and 4,018 on 19, with three already formatted on each. All original hashes matched. On the 106 and 109 newly accepted copies, default fixes changed 101 and 104 respectively. The original, formatted, fixed, and combined copies matched in nesting, opaque ranges, strings, macro adjacency, and protected bytes. Both edit orders converged to identical files on repeat passes. All 143 refused copies stayed unchanged under formatting, default fixes, and explicitly enabled unsafe fixes.
 
 ### 6D. Generated tests and verification
 

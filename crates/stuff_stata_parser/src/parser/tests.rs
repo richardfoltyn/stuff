@@ -1,7 +1,8 @@
 use crate::{ParseErrorType, ParseOptions, parse_module, parse_unchecked};
 use ruff_text_size::Ranged;
 use stuff_stata_ast::{
-    BlockKind, Delimiter, Expr, Operator, ProtectedKind, Stmt, token::TokenKind,
+    BlockKind, Delimiter, Expr, Operator, ProtectedKind, Stmt,
+    token::{Token, TokenKind},
 };
 use stuff_stata_index::Indexer;
 
@@ -268,6 +269,39 @@ fn subscript_in_single_line_if() {
 }
 
 #[test]
+fn zero_prefixed_flags_preserve_the_condition_and_expose_the_body() {
+    for (keyword, test) in [
+        ("if", "(0`flag')"),
+        ("else if", "(0`r(N)')"),
+        ("if", "(`done'  | 0`.`item'.ready')"),
+        ("if", "(0`which`step'')"),
+    ] {
+        let source = format!("{keyword} {test} ///\r\n    local value = 2+3\r\ncount");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::If(branch), next] = parsed.suite().as_slice() else {
+            panic!("{source}")
+        };
+        let Some(Expr::Opaque(condition)) = &branch.condition else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[condition.range], test);
+        assert_eq!(&source[branch.body.range()], "local value = 2+3");
+        assert_eq!(&source[next.range()], "count");
+    }
+
+    for invalid in [
+        "if (0`flag')",
+        "if (0`flag' count",
+        "if (0`flag' + ) count",
+        "if (0`flag') local value =",
+        "if (0`flag') generate score =",
+        "if (0`flag') display = \"unfinished",
+    ] {
+        assert!(parse_module(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn matrix_subscript_preserves_both_indices() {
     let source = "if A[rownumb(A, \"x\"), 2] == 1 local result 1";
     let parsed = parse_module(source).unwrap();
@@ -283,6 +317,133 @@ fn matrix_subscript_preserves_both_indices() {
     assert_eq!(&source[indexed.slice.range()], "rownumb(A, \"x\")");
     assert_eq!(&source[indexed.column.as_ref().unwrap().range()], "2");
     assert_eq!(&source[node.body.range()], "local result 1");
+}
+
+#[test]
+fn literal_prefixes_open_blocks_but_runtime_macros_might_not() {
+    let source = "novarabbrev {\ncapture break noisily {\ncount\n}\n}\n";
+    let parsed = parse_module(source).unwrap();
+    let [Stmt::Block(outer)] = parsed.suite().as_slice() else {
+        panic!()
+    };
+    let [Stmt::Block(inner)] = outer.body.as_slice() else {
+        panic!()
+    };
+    assert_eq!(outer.kind, BlockKind::Prefix);
+    assert_eq!(inner.kind, BlockKind::Prefix);
+    assert_eq!(&source[outer.prefixes[0].name], "novarabbrev");
+    assert_eq!(&source[inner.prefixes[1].name], "break");
+    assert_eq!(&source[inner.body[0].range()], "count");
+    for source in [
+        "novarabbrev {\ncount",
+        "capture break noisily {\ncount",
+        "capture `modifier' {\ncount\n}",
+        "`loop' {\ncount\n}",
+        "local text : word 1 of `list' {\ncount\n}",
+    ] {
+        assert!(parse_module(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn byobs_owns_the_closing_qualifiers_and_protects_its_body() {
+    let body =
+        "  * note\r\n  update y = x + ///\r\n    3\r\n  score z = b, missval(0)\r\n  `extra'\r\n";
+    for qualifier in [
+        "",
+        " if x > 2",
+        " in 2/3",
+        " if inrange(x, 1, 3) in 2/3",
+        " in 1/2 if x",
+    ] {
+        let source = format!("quietly _byobs {{\r\n{body}}}{qualifier}\r\ncount");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::Protected(group), next] = parsed.suite().as_slice() else {
+            panic!()
+        };
+        assert_eq!(group.kind, ProtectedKind::Byobs);
+        assert_eq!(&source[group.header], "quietly _byobs {");
+        assert_eq!(&source[group.body], body);
+        assert_eq!(&source[group.end.unwrap()], format!("}}{qualifier}"));
+        assert_eq!(&source[next.range()], "count");
+        let [token] = parsed.tokens().in_range(group.body) else {
+            panic!()
+        };
+        assert_eq!(token.kind(), TokenKind::Protected);
+        let reconstructed: String = parsed.tokens().iter().map(|t| &source[t.range()]).collect();
+        assert_eq!(reconstructed, source);
+    }
+    parse_module("_byobs {\nupdate y = L.x\n} if t > 1").unwrap();
+    for tail in [
+        "update y = x\n} invalid",
+        "update y = x\n} if",
+        "update y = x\n} if x >",
+        "update y = x\n} if (x",
+        "update y = x\n} in 2/",
+        "update y = x\n} if x if y",
+        "update y = x\n} if x, option",
+        "update y = x\n} if 1 display 3",
+        "update y = x\n} in 1 count",
+        "update y = x",
+        "update y =\n}",
+        "update = 6\n}",
+        "update y 6\n}",
+        "update y = 4 x\n}",
+        "score y =\n}",
+        "score = b\n}",
+        "score y b\n}",
+        "update y = `name\n}",
+        "generate z = 1\n}",
+    ] {
+        assert!(
+            parse_module(&format!("_byobs {{\n{tail}")).is_err(),
+            "{tail}"
+        );
+    }
+    assert!(parse_module("quietly {\ncount\n} if x").is_err());
+}
+
+#[test]
+fn program_documentation_after_exit_is_unread() {
+    let tail = "\r\n  program notes\r\n}\r\ndisplay \"unfinished\r\nEND";
+    let source = format!("program define example\r\nend\r\nexit // notes\r\n{tail}");
+    let parsed = parse_module(&source).unwrap();
+    let [Stmt::Program(_), Stmt::Protected(notes)] = parsed.suite().as_slice() else {
+        panic!()
+    };
+    assert_eq!(notes.kind, ProtectedKind::Exit);
+    assert_eq!(&source[notes.header], "exit");
+    assert_eq!(&source[notes.body], tail);
+    let token = parsed.tokens().last().unwrap();
+    assert_eq!(token.kind(), TokenKind::Protected);
+    assert_eq!(token.range(), notes.body);
+
+    let source = format!("program define helper\nend\nversion 17\nmata:\nx = 2\nend\nexit\n{tail}");
+    let parsed = parse_module(&source).unwrap();
+    let Some(Stmt::Protected(notes)) = parsed.suite().last() else {
+        panic!()
+    };
+    assert_eq!(notes.kind, ProtectedKind::Exit);
+    assert_eq!(&source[notes.body], tail);
+
+    let parsed = parse_module("program define helper\nend\nexit\n \n").unwrap();
+    assert!(matches!(parsed.suite().last(), Some(Stmt::Command(_))));
+
+    for source in [
+        "program define example\nexit\n}",
+        "program define example\nEND",
+        "program define example\nend\nif 0 exit\n}",
+        "program define example\nend\nif 0 {\nexit\n}\n}",
+        "program define example\nend\ncapture exit\n}",
+        "program define example\nend\nexit `status'\n}",
+        "program define example\nend\nexit ///\ninvalid\n}",
+        "program define example\nend\nexit_handler\n}",
+        "mata:\nx = 2\nend\nexit\n}",
+        "program define example\nend\nmata: x = 2\nexit\n}",
+        "display 1\nexit\n}",
+    ] {
+        assert!(parse_module(source).is_err(), "{source}");
+    }
 }
 
 #[test]
@@ -705,6 +866,105 @@ fn stray_program_brace_is_diagnosed_without_losing_the_next_program() {
 }
 
 #[test]
+fn legacy_percent_references_follow_the_program_version() {
+    let condition = "_b[%`_%_index] == 2";
+    let source = format!(
+        "program define demo\nversion 3.1\nif {condition} {{\ndisplay %_index\n}}\nend\ncount"
+    );
+    let parsed = parse_module(&source).unwrap();
+    let [Stmt::Program(program), next] = parsed.suite().as_slice() else {
+        panic!()
+    };
+    let Stmt::Block(block) = &program.body[1] else {
+        panic!()
+    };
+    assert_eq!(
+        &source[block.condition.as_ref().unwrap().range()],
+        condition
+    );
+    assert_eq!(&source[next.range()], "count");
+    let macros: Vec<_> = parsed
+        .tokens()
+        .iter()
+        .filter(|t| t.kind() == TokenKind::LocalMacro)
+        .map(|t| &source[t.range()])
+        .collect();
+    assert_eq!(macros, ["%`_%_index", "%_index"]);
+
+    for prefix in [
+        "version 3.2",
+        "version 7",
+        "version 3\nversion 18",
+        "program define earlier\nversion 3\nend",
+    ] {
+        let source = format!("{prefix}\ndisplay {condition}");
+        assert_eq!(
+            parse_module(&source).unwrap_err().error,
+            ParseErrorType::UnterminatedMacro
+        );
+    }
+    assert!(parse_module("version 3\ndisplay `missing").is_err());
+}
+
+#[test]
+fn compact_legacy_conditions_and_ignored_closing_text_stay_in_place() {
+    let source = "version 7\nwhile i < 3 { local i = `i' + 1 }\nif scalar(x`n') > 0 { display 10 }\nif 1 {\ndisplay 2\n} display 3\ncount";
+    let parsed = parse_module(source).unwrap();
+    let [
+        _,
+        Stmt::Command(loop_),
+        Stmt::Command(branch),
+        Stmt::Block(block),
+        next,
+    ] = parsed.suite().as_slice()
+    else {
+        panic!()
+    };
+    assert_eq!(loop_.opaque, [loop_.range]);
+    assert_eq!(branch.opaque, [branch.range]);
+    assert_eq!(&source[block.end.unwrap()], "} display 3");
+    assert_eq!(&source[next.range()], "count");
+    for invalid in [
+        "while i < 3 { display 3 }",
+        "if scalar(x`n') > 0 { display 3 }",
+        "version 7\nif scalar(x`n' > 0 { display 3 }",
+        "version 7\nif scalar(x`n') + { display 3 }",
+        "version 7\nif 1 {\ncount\n} }",
+        "version 8\nif 1 {\ncount\n} display 3",
+        "version 7\nif 1 {\ncount",
+    ] {
+        assert!(parse_module(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn separate_brace_line_is_independent_of_else() {
+    let source = "if 1 {\"\ndisplay 1\nelse\n}\nelse\n{\ndisplay 2\n}\n";
+    let parsed = parse_module(source).unwrap();
+    let [
+        Stmt::Block(first),
+        Stmt::Command(other),
+        Stmt::Block(second),
+    ] = parsed.suite().as_slice()
+    else {
+        panic!()
+    };
+    assert_eq!(&source[first.header], "if 1 {\"");
+    assert_eq!(&source[other.name], "else");
+    assert_eq!(&source[second.header], "{");
+    assert_eq!(&source[second.body[0].range()], "display 2");
+    for invalid in [
+        "if 1\n{\ncount\n}",
+        "else\ncount\n}",
+        "version 7\nif 1 {\"\ncount\n}",
+        "if 1 {\"oops\ncount\n}",
+        "if 1 {\"\ncount",
+    ] {
+        assert!(parse_module(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn closing_brace_requires_a_boundary_since_version_8() {
     for source in [
         "if 1 { display 2 }",
@@ -737,6 +997,47 @@ fn closing_brace_requires_a_boundary_since_version_8() {
         parse_module("if 1 { display 2").unwrap_err().error,
         ParseErrorType::ExpectedClosingBrace
     );
+}
+
+#[test]
+fn line_literals_require_a_complete_display_item_or_label_target() {
+    for source in [
+        "display in gr as smcl _n \"sample `count`j''",
+        "display as text _column(`x') \"abc\" ///\n    \"last item",
+        "display in green \"n=\" in ye `v'[`i'] in gr \" units",
+        "display as error /*\n*/ \"notice\"\"",
+        "display as result %9.0g `x' \"",
+        "display as text `\"including \"quotes\" at the end\"",
+        "lab var x`i'_j \"label `i'",
+        "label variable `name' \"hello",
+        "local line`i' `\"display `\"new text `name'\"'",
+    ] {
+        let input = format!("{source}\r\ncount\n");
+        let parsed = parse_module(&input).unwrap();
+        let [first, next] = parsed.suite().as_slice() else {
+            panic!("{source}")
+        };
+        assert_eq!(&input[first.range()], source);
+        assert_eq!(&input[next.range()], "count");
+    }
+
+    for source in [
+        "display as text _col(1) + \"x",
+        "display as text \"a\" stray\"",
+        "display `style' \"x",
+        "display as error \"bad `outer`inner'",
+        "display as text _col(2 \"x",
+        "display = `\"x\"",
+        "label define flag 1 \"x",
+        "label variable x y \"x",
+        "label variable x \"bad `name",
+        "local line `\"display `\"no closing pair\"",
+        "local line = `\"display `\"new text\"'",
+        "#delimit ;\ndisplay as smcl as text \"text;",
+    ] {
+        let error = parse_module(source).unwrap_err();
+        assert_eq!(error.error, ParseErrorType::UnterminatedString, "{source}");
+    }
 }
 
 #[test]
@@ -795,6 +1096,111 @@ fn capture_does_not_close_a_macro_reference() {
     assert_eq!(&source[error.range()], "`temp, exact");
     let stuff_stata_ast::Mod::Module(module) = parsed.syntax();
     assert_eq!(&source[module.body[1].range()], valid);
+}
+
+#[test]
+fn evaluated_and_extended_macros_preserve_continuation_bytes() {
+    let condition = "`=inlist(\"`kind'\", /// author's note\r\n    \"fruit\", \"nut\")'";
+    let value = "`: ///\n    display `index' + 1'";
+    let source = format!("if {condition} {{\nlocal result {value}\n}}\ncount\n");
+    let parsed = parse_module(&source).unwrap();
+    let [Stmt::Block(block), next] = parsed.suite().as_slice() else {
+        panic!()
+    };
+    assert_eq!(block.body.len(), 1);
+    assert_eq!(&source[next.range()], "count");
+    let references: Vec<_> = parsed
+        .tokens()
+        .iter()
+        .filter(|t| t.kind() == TokenKind::LocalMacro)
+        .map(|t| &source[t.range()])
+        .collect();
+    assert_eq!(references, [condition, value]);
+    for source in [
+        "display `=3 +///\n 4'",
+        "display `=3 + ///\n 4",
+        "display `=3 + // comment\n 4'",
+        "display `=length(\"bad ///\n text\")'",
+        "local x `unfinished ///\n next'",
+    ] {
+        assert_eq!(
+            parse_module(source).unwrap_err().error,
+            ParseErrorType::UnterminatedMacro,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn backtick_as_a_literal_or_token_separator() {
+    let source = "local t = \"`\" + `\"\"\"'\nlocal x : subinstr local t \"`\" \"'\", all\ngettoken head tail : t, parse(`) // split\nif strpos(\"`t'\", \"`\") count\n";
+    let parsed = parse_module(source).unwrap();
+    assert_eq!(parsed.suite().len(), 4);
+    let ticks: Vec<_> = parsed
+        .tokens()
+        .iter()
+        .filter(|t| matches!(&source[t.range()], "\"`\"" | "`"))
+        .map(Token::kind)
+        .collect();
+    assert_eq!(
+        ticks,
+        [
+            TokenKind::String,
+            TokenKind::String,
+            TokenKind::Other,
+            TokenKind::String
+        ]
+    );
+    for source in ["gettoken a b : t, parse(`x)", "display f(`)", "local x `"] {
+        assert_eq!(
+            parse_module(source).unwrap_err().error,
+            ParseErrorType::UnterminatedMacro,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn literal_closers_in_word_lists_and_raw_locals() {
+    let rows = "matrix rownames `target' = `names'\"";
+    let parsed = parse_module(rows).unwrap();
+    let [Stmt::Command(command)] = parsed.suite().as_slice() else {
+        panic!()
+    };
+    assert_eq!(
+        &rows[command.arguments.unwrap()],
+        "rownames `target' = `names'\""
+    );
+    for source in [
+        "local n : word count `items'\"",
+        "local end : word `i' of `items'\"",
+        "global PICK : word 3 of `items'\"",
+        "local text `\"`partial'\"'\"'",
+    ] {
+        let parsed = parse_module(source).unwrap();
+        let [Stmt::Macro(definition)] = parsed.suite().as_slice() else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[definition.range], source);
+        assert_eq!(definition.value.unwrap().end(), definition.end());
+    }
+    for source in [
+        "matrix rownames target = `names' \"",
+        "matrix target = `names'\"",
+        "local notes `notes' \"`\"gap\"'\" `tail'",
+        "local n : word count `items' \"",
+        "local n : word of `items'\"",
+        "local n : word count `items'\"oops",
+        "local text = `\"`partial'\"'\"'",
+        "local text `\"`partial\"'",
+        "display \"`\"nested\"'\"",
+    ] {
+        assert_eq!(
+            parse_module(source).unwrap_err().error,
+            ParseErrorType::UnterminatedString,
+            "{source}"
+        );
+    }
 }
 
 #[test]

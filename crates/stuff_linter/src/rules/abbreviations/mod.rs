@@ -67,6 +67,8 @@ reg y x [pw=w], nocons
             "local text `e(cmd/*x*/line)'",
             "local text = e( cmdline )",
             "local text = e( ///\n    cmdline)",
+            "local text `=e( ///\n    cmdline)'",
+            "local text `: display r( /// note )\n    cmdline)'",
             "display \"`e(cmdline)'\"",
             "local text `r(cmdline)'",
             "local field cmdline\nassert strpos(e(`field'), \"[pw=\") > 0",

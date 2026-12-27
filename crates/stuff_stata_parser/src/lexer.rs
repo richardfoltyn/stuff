@@ -134,9 +134,17 @@ impl<'src> Lexer<'src> {
         }
     }
 
-    pub(crate) fn next_token(&mut self) -> TokenKind {
+    pub(crate) fn next_token(&mut self, parse_characters: bool, percent_macros: bool) -> TokenKind {
         let start = self.cursor.offset();
-        let kind = self.lex_token(start);
+        let kind = if parse_characters && self.cursor.rest().starts_with("`)") {
+            // A bare backtick can itself be the delimiter in gettoken.
+            self.cursor.bump();
+            TokenKind::Other
+        } else if percent_macros && self.percent_macro() {
+            TokenKind::LocalMacro
+        } else {
+            self.lex_token(start)
+        };
         self.current = Token::new(kind, TextRange::new(start, self.cursor.offset()));
         if kind.is_boundary() {
             self.statement_start = true;
@@ -144,6 +152,22 @@ impl<'src> Lexer<'src> {
             self.statement_start = false;
         }
         kind
+    }
+
+    // Before version 3.2, %_n references a local and %`_%_n uses
+    // its value to select a numbered argument. Neither needs a closer.
+    fn percent_macro(&mut self) -> bool {
+        let mut cursor = self.cursor.clone();
+        if !(cursor.eat("%`_%_") || cursor.eat("%_")) {
+            return false;
+        }
+        if cursor.first().is_some_and(is_name) {
+            cursor.eat_while(is_name);
+        } else if !cursor.eat("*") {
+            return false;
+        }
+        self.cursor = cursor;
+        true
     }
     fn error(&mut self, error: ParseErrorType, start: TextSize) {
         self.errors.push(ParseError {
@@ -384,16 +408,34 @@ impl<'src> Lexer<'src> {
     }
 
     fn local_macro(&mut self, start: TextSize) {
-        if !self.scan_macro() {
+        let extended = self.cursor.rest().starts_with(['=', ':']);
+        if !self.scan_macro(extended) {
             self.error(ParseErrorType::UnterminatedMacro, start);
         }
     }
 
-    fn scan_macro(&mut self) -> bool {
+    fn scan_macro(&mut self, continued: bool) -> bool {
         let mut depth = 1;
+        let mut quoted = false;
         while let Some(c) = self.cursor.first().filter(|c| !is_newline(*c)) {
             self.cursor.bump();
             match c {
+                // Keep the entire reference, including its continuation
+                // and any annotation, in a single uneditable token. Never
+                // cross a newline during speculative scans inside strings.
+                '"' if continued => quoted = !quoted,
+                _ if continued
+                    && depth == 1
+                    && !quoted
+                    && is_space(c)
+                    && self.cursor.rest().starts_with("//") =>
+                {
+                    if !self.cursor.eat("///") {
+                        return false;
+                    }
+                    self.cursor.eat_while(|ch| !is_newline(ch));
+                    self.cursor.newline();
+                }
                 '`' => depth += 1,
                 '\'' => {
                     depth -= 1;
@@ -421,7 +463,7 @@ impl<'src> Lexer<'src> {
             return;
         }
         let saved = self.cursor.clone();
-        if self.scan_macro() {
+        if self.scan_macro(false) {
             return;
         }
         // A failed probe reaches the physical end of the line. Find all
@@ -446,6 +488,18 @@ impl<'src> Lexer<'src> {
     }
 
     fn string(&mut self, start: TextSize, compound: bool) {
+        // A quoted single backtick is literal data. Don't let it turn
+        // the closing quote into the start of a compound string.
+        if !compound
+            && self.cursor.rest().strip_prefix("`\"").is_some_and(|tail| {
+                tail.chars()
+                    .next()
+                    .is_none_or(|c| c.is_whitespace() || matches!(c, ',' | ')' | '+' | ';'))
+            })
+        {
+            self.cursor.advance(2);
+            return;
+        }
         let mut depth = usize::from(compound);
         while let Some(c) = self.cursor.first() {
             if is_newline(c) && self.delimiter == Delimiter::Cr {
@@ -474,6 +528,9 @@ impl<'src> Lexer<'src> {
     /// Embedded source is never lexed as Stata. Keep the closing marker for the parser.
     pub(crate) fn protected(&mut self, kind: ProtectedKind, braced: bool) -> (Token, bool) {
         let start = self.cursor.offset();
+        if kind == ProtectedKind::Exit {
+            self.cursor.advance(self.cursor.rest().len());
+        }
         let mut found = false;
         let mut depth = usize::from(braced);
         let mut continued = false;

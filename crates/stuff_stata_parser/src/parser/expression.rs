@@ -31,6 +31,7 @@ struct ExpressionParser<'a> {
     source: &'a str,
     tokens: &'a [Token],
     position: usize,
+    condition_boundary: bool,
 }
 
 impl ExpressionParser<'_> {
@@ -48,6 +49,21 @@ impl ExpressionParser<'_> {
 
     fn parse_literal(&mut self, token: Token) -> Expr {
         let mut range = token.range();
+        // (0`flag') is false when the flag expands to nothing. Only use
+        // the joined term to locate the command. The actual condition
+        // remains opaque so edits cannot split the zero from the macro.
+        if self.condition_boundary
+            && &self.source[range] == "0"
+            && let [flag, close, ..] = &self.tokens[self.position..]
+            && flag.kind() == K::LocalMacro
+            && flag.start() == token.end()
+            && close.kind() == K::Rpar
+        {
+            self.position += 1;
+            return Expr::Opaque(ExprOpaque {
+                range: range.cover(flag.range()),
+            });
+        }
         if token.kind() == K::Number
             && let Some(next) = self.current()
             && next.start() == token.end()
@@ -187,6 +203,7 @@ impl Parser<'_> {
             source: self.source,
             tokens,
             position: 0,
+            condition_boundary: false,
         };
         let expr = parser.parse_binary_expression_or_higher(1, 0)?;
         (parser.position == tokens.len()).then_some(expr)
@@ -216,6 +233,7 @@ pub(crate) fn condition_end(source: &str, tokens: &[Token]) -> usize {
         source,
         tokens,
         position: 0,
+        condition_boundary: tokens.first().is_some_and(|t| t.kind() == K::Lpar),
     };
     if parser.parse_binary_expression_or_higher(1, 0).is_none() {
         return tokens.len();

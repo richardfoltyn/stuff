@@ -1,7 +1,7 @@
 use crate::NameKind;
 use ruff_text_size::{Ranged, TextSize};
 use stuff_stata_ast::{
-    ModModule, Stmt,
+    ModModule, ProtectedKind, Stmt,
     token::{Token, TokenKind, Tokens},
 };
 
@@ -26,6 +26,14 @@ impl StoredResultReads {
             let text = &source[token.range()];
             let pos = if revisit { module.end() } else { token.start() };
             match token.kind() {
+                // Unlike embedded code, documentation after exit cannot
+                // inspect the spelling of earlier commands.
+                TokenKind::Protected
+                    if matches!(module.body.last(), Some(Stmt::Protected(p))
+                        if p.kind == ProtectedKind::Exit && p.body == token.range()) =>
+                {
+                    break;
+                }
                 TokenKind::Name if matches!(text, "e" | "r") => {
                     reads.argument(&tokens[index + 1..], source, pos);
                 }
@@ -92,7 +100,12 @@ impl StoredResultReads {
                 }
                 let tail = &text[index + marker.len()..];
                 let key = tail.split(')').next().unwrap_or_default().trim();
-                if let Some((prefix, _)) = key.split_once(['`', '$']) {
+                if kind == TokenKind::LocalMacro && key.contains("///") {
+                    // A continuation can hide the key, even behind an
+                    // annotation containing a closing parenthesis.
+                    self.cmdline = Some(pos);
+                    self.wexp = Some(pos);
+                } else if let Some((prefix, _)) = key.split_once(['`', '$']) {
                     self.key(prefix.trim_end(), true, pos);
                 } else {
                     self.key(key, false, pos);

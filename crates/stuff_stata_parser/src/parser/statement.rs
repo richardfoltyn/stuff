@@ -53,6 +53,39 @@ fn protected_command(word: &str, rest: &[Token]) -> Option<ProtectedKind> {
         .then_some(language)
 }
 
+// A literal at the end of the line must not hide an unfinished reference.
+// In particular, a nested reference can close before the surrounding one.
+fn complete_references(text: &str) -> bool {
+    let mut depth = 0usize;
+    for byte in text.bytes() {
+        match byte {
+            b'`' => depth += 1,
+            b'\'' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    depth == 0 && !text.contains("${")
+}
+
+fn display_style(style: &str, value: &str) -> bool {
+    match style {
+        "in" => {
+            value.len() >= 2
+                && ["smcl", "red", "blue", "green", "yellow", "white"]
+                    .iter()
+                    .any(|s| s.starts_with(value))
+        }
+        "as" => {
+            matches!(value, "text" | "txt" | "smcl")
+                || value.len() >= 3
+                    && ["error", "result", "input"]
+                        .iter()
+                        .any(|s| s.starts_with(value))
+        }
+        _ => false,
+    }
+}
+
 impl<'src> Parser<'src> {
     fn head(&self, tokens: &[Token]) -> Cow<'src, str> {
         if tokens.is_empty() || name_end(tokens) != 1 {
@@ -69,6 +102,10 @@ impl<'src> Parser<'src> {
             && !tokens.iter().any(|t| t.kind() == K::Colon)
         {
             self.braces = Braces::for_version(self.text(*number));
+            self.percent_macros = self
+                .text(*number)
+                .parse::<f64>()
+                .is_ok_and(|v| (1.0..3.2).contains(&v));
         }
         self.parse_statement_tokens(&tokens, depth)
     }
@@ -88,16 +125,21 @@ impl<'src> Parser<'src> {
             self.advance();
             return Stmt::Directive(StmtDirective { range, delimiter });
         }
+        if word == "_byobs" && rest.len() == 2 && rest[1].kind() == K::Lbrace {
+            return self.parse_byobs(range);
+        }
         let block = match word {
             "if" => Some(BlockKind::If),
             "else" if rest.get(1).is_some_and(|t| self.tokens.keyword(*t) == "if") => {
                 Some(BlockKind::ElseIf)
             }
-            "else" => Some(BlockKind::Else),
+            // A standalone else does nothing. A separate brace line
+            // starts an unconditional block even immediately after it.
+            "else" if rest.len() > 1 => Some(BlockKind::Else),
             "while" => Some(BlockKind::While),
             "foreach" => Some(BlockKind::Foreach),
             "forvalues" => Some(BlockKind::Forvalues),
-            "{" if !prefixes.is_empty() => Some(BlockKind::Prefix),
+            "{" if !prefixes.is_empty() || rest.len() == 1 => Some(BlockKind::Prefix),
             _ => None,
         };
         let program = word == "program"
@@ -140,6 +182,24 @@ impl<'src> Parser<'src> {
             && !rest.iter().any(|t| t.kind() == K::Equal)
     }
 
+    // Validate a compact condition containing a computed name such as
+    // e(stat_`i'). Merge only in this temporary view of the condition.
+    fn computed_condition(&self, condition: &[Token]) -> bool {
+        let mut joined: Vec<Token> = Vec::new();
+        for &token in condition {
+            if token.kind().is_macro()
+                && let Some(previous) = joined.last_mut()
+                && previous.kind() == K::Name
+                && previous.end() == token.start()
+            {
+                *previous = Token::new(K::Name, previous.range().cover(token.range()));
+            } else {
+                joined.push(token);
+            }
+        }
+        joined.len() < condition.len() && self.try_parse_expression(&joined).is_some()
+    }
+
     fn parse_block(
         &mut self,
         tokens: &[Token],
@@ -152,13 +212,22 @@ impl<'src> Parser<'src> {
         let condition_start = if kind == BlockKind::ElseIf { 2 } else { 1 };
         let mut brace =
             (rest.last().is_some_and(|t| t.kind() == K::Lbrace)).then_some(rest.len() - 1);
-        if matches!(kind, BlockKind::If | BlockKind::ElseIf | BlockKind::Else) {
+        if matches!(kind, BlockKind::If | BlockKind::ElseIf | BlockKind::Else)
+            || kind == BlockKind::While && rest.last().is_some_and(|t| t.kind() == K::Rbrace)
+        {
             let arguments = &rest[condition_start..];
-            let split = if kind == BlockKind::Else {
+            let mut split = if kind == BlockKind::Else {
                 0
             } else {
                 condition_end(self.source, arguments)
             };
+            if split == arguments.len()
+                && arguments.last().is_some_and(|t| t.kind() == K::Rbrace)
+                && let Some(open) = arguments.iter().position(|t| t.kind() == K::Lbrace)
+                && self.computed_condition(&arguments[..open])
+            {
+                split = open;
+            }
             let (condition, body) = arguments.split_at(split);
             if body.first().is_some_and(|t| t.kind() == K::Lbrace) {
                 if let Some(last) = body.last().filter(|t| t.kind() == K::Rbrace) {
@@ -170,8 +239,20 @@ impl<'src> Parser<'src> {
                     self.advance();
                     return self.parse_command(range, Vec::new(), rest);
                 }
+                // In modern syntax the opening line's suffix is ignored.
+                // A lone ordinary quote there cannot consume the next line.
+                if self.braces == Braces::Modern
+                    && let [open, quote] = body
+                    && open.end() == quote.start()
+                    && self.text(*quote) == "\""
+                {
+                    self.tokens.accept_line_literal(*quote);
+                }
                 brace = Some(condition_start + split);
-            } else if !body.is_empty() && (brace.is_none() || self.is_mata_block(body)) {
+            } else if kind != BlockKind::While
+                && !body.is_empty()
+                && (brace.is_none() || self.is_mata_block(body))
+            {
                 return self.parse_if(tokens, prefixes, condition, body, depth);
             }
         }
@@ -293,15 +374,21 @@ impl<'src> Parser<'src> {
             span(name)
         };
         let plugin = self.plugin_declaration(attributes);
-        self.advance();
         let (body, end) = if plugin {
             self.check_delimiters(attributes);
+            self.advance();
             (Vec::new(), None)
         } else {
             // Without an explicit version a program runs in its caller's mode.
             let outer = std::mem::replace(&mut self.braces, Braces::Inherited);
+            let percent_macros = std::mem::take(&mut self.percent_macros);
+            self.advance();
             let suite = self.parse_suite(Some(K::Name), depth + 1);
             self.braces = outer;
+            self.percent_macros = percent_macros;
+            if suite.1.is_some() {
+                self.advance();
+            }
             suite
         };
         if body.iter().any(|stmt| {
@@ -354,42 +441,136 @@ impl<'src> Parser<'src> {
         version.kind() == K::Number || version.kind().is_macro()
     }
 
-    // A standalone display string may end at the newline. Expressions such
-    // as display = "text still require the closing quote. Leave compound
-    // quotes and unbalanced macro references to the lexer.
+    // Recognize only complete display items before a final text literal.
+    // An operator or a free macro could put the quote inside an expression.
+    fn display_items(&self, mut args: &[Token]) -> bool {
+        while let [first, rest @ ..] = args {
+            let word = self.text(*first);
+            args = match rest {
+                _ if first.kind() == K::String
+                    && (word.ends_with('"')
+                        || word.starts_with("`\"") && word.ends_with("\"'")) =>
+                {
+                    rest
+                }
+                _ if matches!(word, "_n" | "_newline") => rest,
+                [value, tail @ ..] if display_style(word, self.text(*value)) => tail,
+                [open, pos, close, tail @ ..]
+                    if matches!(word, "_col" | "_column")
+                        && open.kind() == K::Lpar
+                        && (pos.kind() == K::Number || pos.kind().is_macro())
+                        && close.kind() == K::Rpar =>
+                {
+                    tail
+                }
+                [open, pos, close, tail @ ..]
+                    if (first.kind() == K::Name || first.kind().is_macro())
+                        && open.kind() == K::Lsqb
+                        && (pos.kind() == K::Number || pos.kind().is_macro())
+                        && close.kind() == K::Rsqb =>
+                {
+                    tail
+                }
+                [width, format, value, tail @ ..]
+                    if word == "%"
+                        && width.kind() == K::Number
+                        && first.end() == width.start()
+                        && width.end() == format.start()
+                        && matches!(self.text(*format), "g" | "f" | "e")
+                        && (value.kind() == K::Number || value.kind().is_macro()) =>
+                {
+                    tail
+                }
+                _ => return false,
+            };
+        }
+        true
+    }
+
+    fn compound_line_literal(&self, word: &str, args: &[Token], text: &str) -> bool {
+        // A raw local strips its outer quotes. An inner compound opener
+        // may be intentional data, e.g. part of a command being built.
+        if word == "local"
+            && args.first().is_some_and(|t| t.kind() == K::Name)
+            && name_end(args) == args.len()
+            && let Some(body) = text.strip_suffix("\"'")
+            && let Some((before, after)) = body.split_once("`\"")
+        {
+            return !body.contains("\"'")
+                && complete_references(before)
+                && complete_references(after);
+        }
+        // A plain final quote is printed as data by display.
+        word == "display"
+            && text.ends_with('"')
+            && !text.contains("`\"")
+            && complete_references(text)
+            && self.display_items(args)
+    }
+
+    // Word extraction tokenizes the supplied list as data. A quote
+    // appended to the list can be part of the last word.
+    fn word_list_quote(&self, args: &[Token], string: Token) -> bool {
+        let list = match args {
+            [count, list] if self.text(*count) == "count" => list,
+            [index, of, list]
+                if self.text(*of) == "of"
+                    && (index.kind().is_macro() || index.kind() == K::Number) =>
+            {
+                list
+            }
+            _ => return false,
+        };
+        list.kind().is_macro() && list.end() == string.start()
+    }
+
+    // In newline mode display and label variable read literal text through
+    // the end of the line. An expression such as display = "text cannot.
     fn line_literal(&self, word: &str, args: &[Token], string: Token) -> bool {
-        let Some(text) = self.text(string).strip_prefix('"') else {
+        let literal = self.text(string);
+        if let Some(text) = literal.strip_prefix("`\"") {
+            return self.compound_line_literal(word, args, text);
+        }
+        let Some(text) = literal.strip_prefix('"') else {
             return false;
         };
-        if text.contains('"')
-            || text.contains("${")
-            || text.split('`').skip(1).any(|part| !part.contains('\''))
-        {
+        if text.contains('"') || !complete_references(text) {
             return false;
         }
         let raw = match (word, args) {
-            ("display", []) => return true,
-            ("display", [style, color]) => {
-                let color = self.text(*color);
-                return match self.text(*style) {
-                    "in" => matches!(
-                        color,
-                        "smcl" | "red" | "blue" | "green" | "yellow" | "white"
-                    ),
-                    "as" => {
-                        matches!(color, "text" | "txt")
-                            || color.len() >= 3
-                                && ["error", "result", "input"]
-                                    .iter()
-                                    .any(|s| s.starts_with(color))
-                    }
-                    _ => false,
-                };
+            ("display", _) => return self.display_items(args),
+            ("label", [sub, name @ ..]) => {
+                return builtins::subcommand(word, self.text(*sub)) == Some("variable")
+                    && name
+                        .first()
+                        .is_some_and(|t| t.kind() == K::Name || t.kind().is_macro())
+                    && name_end(name) == name.len();
+            }
+            ("matrix", [sub, matrix, equal, list]) => {
+                // A trailing quote belongs to the final name in the list.
+                return self.text(*sub) == "rownames"
+                    && (matrix.kind() == K::Name || matrix.kind().is_macro())
+                    && equal.kind() == K::Equal
+                    && list.kind().is_macro()
+                    && list.end() == string.start()
+                    && text.is_empty();
             }
             ("local" | "global", [name, tail @ ..]) if name.kind() == K::Name => {
-                if let [colon, display] = tail
+                if let [colon, function, args @ ..] = tail
                     && colon.kind() == K::Colon
-                    && builtins::command(self.text(*display)) == Some("display")
+                {
+                    let name = self.text(*function);
+                    return args.is_empty() && builtins::command(name) == Some("display")
+                        || name == "word" && text.is_empty() && self.word_list_quote(args, string);
+                }
+                // A raw local can append a compound closing delimiter to
+                // the value being assembled, just as it can store an opener.
+                if word == "local"
+                    && text == "'"
+                    && let [value] = tail
+                    && value.kind() == K::String
+                    && self.text(*value).starts_with("`\"")
+                    && value.end() == string.start()
                 {
                     return true;
                 }
@@ -458,6 +639,120 @@ impl<'src> Parser<'src> {
         self.parse_command(range, prefixes, rest)
     }
 
+    // _byobs has its own update language. The closing line can select
+    // observations for the entire body. Neither part is a Stata command
+    // that the ordinary command grammar can safely rewrite.
+    fn parse_byobs(&mut self, header: TextRange) -> Stmt {
+        let start = self.boundary.end();
+        self.advance();
+        while let Some(&first) = self.statement.first() {
+            if first.kind() == K::Rbrace || self.tokens.keyword(first) == "end" {
+                break;
+            }
+            let line = std::mem::take(&mut self.statement);
+            self.check_byobs_line(&line);
+            self.advance();
+        }
+        let boundary = self.statement.first().copied().unwrap_or(self.boundary);
+        let body = TextRange::new(start, boundary.start());
+        self.tokens.protect_body(body);
+        let end = if boundary.kind() == K::Rbrace {
+            let line = std::mem::take(&mut self.statement);
+            self.check_byobs_line(&line);
+            self.advance();
+            Some(span(&line))
+        } else {
+            self.error(ParseErrorType::ExpectedClosingBrace, boundary.range());
+            None
+        };
+        Stmt::Protected(StmtProtected {
+            range: header.cover(end.unwrap_or(body)),
+            kind: ProtectedKind::Byobs,
+            header,
+            body,
+            end,
+        })
+    }
+
+    fn check_byobs_line(&mut self, line: &[Token]) {
+        let (first, args) = line.split_first().unwrap();
+        self.check_delimiters(args);
+        if let Some(brace) = args
+            .iter()
+            .find(|t| matches!(t.kind(), K::Lbrace | K::Rbrace))
+        {
+            self.error(ParseErrorType::ExpectedCommand, brace.range());
+            return;
+        }
+        let score = self.tokens.keyword(*first) == "score";
+        let mut tail = args;
+        if first.kind() != K::Rbrace {
+            if first.kind().is_macro() {
+                // Expansion can supply a whole command or comment it out.
+                return;
+            }
+            if !score && self.tokens.keyword(*first) != "update" {
+                self.error(ParseErrorType::ExpectedCommand, first.range());
+                return;
+            }
+            if !args
+                .first()
+                .is_some_and(|t| t.kind() == K::Name || t.kind().is_macro())
+            {
+                self.error(ParseErrorType::ExpectedName, first.range());
+                return;
+            }
+            let Some((equal, rhs)) = args[name_end(args)..]
+                .split_first()
+                .filter(|(equal, _)| equal.kind() == K::Equal)
+            else {
+                self.error(ParseErrorType::ExpectedAssignment, first.range());
+                return;
+            };
+            tail = self.byobs_expression(*equal, rhs);
+        }
+        let (mut condition, mut range) = (false, false);
+        while let [marker, rest @ ..] = tail {
+            match self.text(*marker) {
+                "if" if !condition => condition = true,
+                "in" if !range => range = true,
+                // Equation and missing-value options belong to score.
+                "," if score => return,
+                _ => {
+                    self.error(ParseErrorType::ExpectedCommand, marker.range());
+                    return;
+                }
+            }
+            tail = self.byobs_expression(*marker, rest);
+        }
+    }
+
+    fn byobs_expression<'a>(&mut self, marker: Token, tokens: &'a [Token]) -> &'a [Token] {
+        let mut pos = 0;
+        while pos < tokens.len() {
+            match tokens[pos].kind() {
+                K::Lpar | K::Lsqb => pos = group_end(tokens, pos),
+                K::Comma => break,
+                _ if matches!(self.text(tokens[pos]), "if" | "in") => break,
+                _ => pos += 1,
+            }
+        }
+        let (expr, tail) = tokens.split_at(pos);
+        if !expr.iter().any(|t| t.kind().is_macro()) {
+            // A separate word after a complete expression is invalid.
+            // Joined terms such as L.x may be time-series operators.
+            let (head, rest) = expr.split_at(condition_end(self.source, expr));
+            if let (Some(last), Some(extra)) = (head.last(), rest.first())
+                && last.end() < extra.start()
+            {
+                self.error(ParseErrorType::ExpectedCommand, extra.range());
+                return tail;
+            }
+        }
+        self.required_expression(expr, marker.range());
+        tail
+    }
+
     fn parse_protected(&mut self, tokens: &[Token], rest: &[Token], kind: ProtectedKind) -> Stmt {
         let header = span(tokens);
         if kind != ProtectedKind::Input && rest.len() > 2 {
@@ -520,7 +815,8 @@ impl<'src> Parser<'src> {
             let spelling = self.tokens.keyword(first);
             let word = builtins::prefix(&spelling).unwrap_or(&spelling);
             let simple = simple_prefix(word)
-                || word == "break" && tokens.get(1).is_some_and(|t| t.kind() == K::Lbrace);
+                || matches!(word, "break" | "novarabbrev")
+                    && tokens.last().is_some_and(|t| t.kind() == K::Lbrace);
             let mut end = if simple {
                 1
             } else if word == "frame"

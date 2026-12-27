@@ -26,12 +26,14 @@ impl FormatRule<Suite, StataFormatContext<'_>> for FormatSuite {
             leading(stmt.start(), blank, Position::Next, f)?;
             FormatStmt.fmt_fields(stmt, f)?;
         }
-        // The last input row can end at EOF. Even an added terminal newline
-        // would change the bytes in the protected range in that case.
+        // Both input data and text after exit can extend through EOF.
+        // Even a terminal newline would change their protected bytes.
         if statements
             .last()
             .and_then(super::protected)
-            .is_some_and(|p| p.kind == ProtectedKind::Input && p.end.is_none())
+            .is_some_and(|p| {
+                matches!(p.kind, ProtectedKind::Input | ProtectedKind::Exit) && p.end.is_none()
+            })
         {
             return Ok(());
         }

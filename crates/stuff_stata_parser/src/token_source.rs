@@ -3,7 +3,7 @@ use crate::{
     lexer::Lexer,
     parser::{condition_end, embedded_language, simple_prefix},
 };
-use ruff_text_size::{Ranged, TextSize};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 use std::borrow::Cow;
 use stuff_stata_ast::{
     Delimiter, ProtectedKind,
@@ -35,12 +35,19 @@ impl<'src> TokenSource<'src> {
         self.lexer.accept_line_literal(token.range());
     }
 
-    pub(crate) fn statement(&mut self, tokens: &mut Vec<Token>) -> Token {
+    pub(crate) fn statement(&mut self, tokens: &mut Vec<Token>, percent_macros: bool) -> Token {
         tokens.clear();
         let mut embedded = None;
         let mut separated = true;
         loop {
-            let kind = self.lexer.next_token();
+            let parse_characters = matches!(tokens.as_slice(),
+                [command, .., comma, option, open]
+                    if open.kind() == TokenKind::Lpar
+                        && comma.kind() == TokenKind::Comma
+                        && &self.source[option.range()] == "parse"
+                        && &self.source[command.range()] == "gettoken"
+            );
+            let kind = self.lexer.next_token(parse_characters, percent_macros);
             let token = self.lexer.current();
             if kind != TokenKind::EndOfFile {
                 self.tokens.push(token);
@@ -129,6 +136,16 @@ impl<'src> TokenSource<'src> {
             self.tokens.push(token);
         }
         (token, found)
+    }
+
+    /// Keep a validated _byobs body opaque to token-based edits too.
+    pub(crate) fn protect_body(&mut self, range: TextRange) {
+        if !range.is_empty() {
+            let start = self.tokens.partition_point(|t| t.end() <= range.start());
+            let end = self.tokens.partition_point(|t| t.start() < range.end());
+            self.tokens
+                .splice(start..end, [Token::new(TokenKind::Protected, range)]);
+        }
     }
 
     pub(crate) fn finish(self) -> (Tokens, Vec<ParseError>) {
