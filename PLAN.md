@@ -15,15 +15,9 @@ The first release targets `.do` and `.ado`. Treat inline data and embedded Mata 
 
 ### Local reference checkouts
 
-Use the existing clones under `~/repos/stuff/.references/` from every worktree. Treat these checkouts as read-only. This directory is Git-ignored and available only in the main working directory. Scope searches to the relevant subdirectory, for example `rg 'fn lint_fix' ~/repos/stuff/.references/ruff/crates/ruff_linter/src`. Cargo, tests and CI must work with a clean checkout of Stuff alone.
+The only local reference is [Ruff 0.17.7 at `68ee7e86`][baseline]. From any worktree, use the read-only checkout at `~/repos/stuff/.references/ruff/` in the main working directory. Start with `crates/ruff/src/lib.rs`, then the corresponding crate and fixtures. Cargo, tests and CI must work with a clean checkout of Stuff alone.
 
-| Directory | Revision | Start here |
-| --- | --- | --- |
-| `ruff` | `68ee7e86` | `crates/ruff/src/lib.rs`, then the corresponding crate and fixtures |
-| `sight` | `ba899317` | `src/lexer/`, `src/parser/`, `src/expression-parser/`, `src/command-database/` |
-| `rustata` | `fdb05e9f` | `crates/rustata-kernel/src/stata_parser/` and `src/runtime/source.rs` within the kernel crate |
-| `repkit` | `3eeeb1a8` | `src/ado/stata_linter_detect.py` |
-| `stata-linter` | `0f17f9b2` | `src/stata_linter_utils.py` and `test/test_detect.py` |
+The [Stata implementation notes](#findings-from-the-stata-implementations) link to the pinned revisions of Sight, Rustata, repkit and stata-linter.
 
 ## Phases and ownership
 
