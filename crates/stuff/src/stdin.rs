@@ -3,7 +3,10 @@ use std::{
     io::{self, Read, Write},
     path::Path,
 };
-use stuff_linter::settings::types::FilePattern;
+use stuff_linter::{
+    fs::{matches_target, normalize_path},
+    settings::types::FilePattern,
+};
 use stuff_workspace::{
     Settings,
     resolver::{ResolvedFile, Resolver, RootProject, StuffDiscoveryStrategy, project_file_at_path},
@@ -30,7 +33,7 @@ pub(crate) fn discovery_root(
     if root.strategy == StuffDiscoveryStrategy::Hierarchical
         && let Some(path) = path
         && let Ok(target) = path.canonicalize()
-        && target != stuff_linter::fs::normalize_path(path)
+        && !matches_target(&normalize_path(path), &target)
     {
         return crate::resolve::resolve(config, None).map(Some);
     }

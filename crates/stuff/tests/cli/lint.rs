@@ -1,5 +1,5 @@
 use super::command;
-use std::fs;
+use std::{fs, path::Path};
 
 #[test]
 fn check_explicit_files() -> anyhow::Result<()> {
@@ -228,25 +228,12 @@ fn discovery_and_config() {
     );
     let listing = test.run(&["check", "--show-files", ".", "a.do", "nested"], b"", 0);
     let names = String::from_utf8(listing.stdout).unwrap();
-    let paths: Vec<_> = names
-        .lines()
-        .map(|line| {
-            std::path::Path::new(line)
-                .strip_prefix(&test.0)
-                .unwrap()
-                .to_str()
-                .unwrap()
-        })
-        .collect();
-    assert_eq!(paths, ["a.do", "b.ado", "nested/c.do"]);
+    let paths: Vec<_> = names.lines().map(Path::new).collect();
+    let expected = ["a.do", "b.ado", "nested/c.do"].map(|name| test.0.join(name));
+    assert_eq!(paths, expected);
     let output = test.run(&["check", "--output-format", "json-lines"], b"", 1);
     let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(
-        record["filename"]
-            .as_str()
-            .unwrap()
-            .ends_with("nested/c.do")
-    );
+    assert_eq!(Path::new(record["filename"].as_str().unwrap()), expected[2]);
     test.run(&["check", "--config", "stuff.toml"], b"", 0);
     test.run(&["check", "--config", "lint.ignore=['ABR']"], b"", 0);
     test.run(&["check", "--isolated", "--config", "stuff.toml"], b"", 2);

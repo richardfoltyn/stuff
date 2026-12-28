@@ -12,7 +12,7 @@ use std::{
     sync::Mutex,
 };
 use stuff_linter::{
-    fs::normalize_path,
+    fs::{matches_target, normalize_path},
     registry::Rule,
     settings::{LinterSettings, types::FilePattern},
 };
@@ -192,7 +192,7 @@ impl<'a> Resolver<'a> {
         target: &Path,
         transformer: &dyn ConfigurationTransformer,
     ) -> Result<bool> {
-        if path == target {
+        if matches_target(path, target) {
             return Ok(false);
         }
         self.discover(target, true, transformer)?;
@@ -251,7 +251,7 @@ impl ResolvedFile {
         let mut paths: Vec<_> = paths.into_iter().collect();
         paths.sort_by_key(|(_, root)| !root);
         let (path, root) = paths.remove(0);
-        if path == target && paths.is_empty() {
+        if paths.is_empty() && matches_target(&path, &target) {
             if root {
                 Self::Root(path)
             } else {
