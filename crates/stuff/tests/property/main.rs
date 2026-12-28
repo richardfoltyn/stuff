@@ -1,7 +1,9 @@
 //! Bounded offline campaigns with deterministic generation and shrinking.
+mod boundaries;
 pub mod checks;
 mod generation;
 
+use checks::{FORMAT_OPTIONS, formatter_validity};
 use generation::{choice, newline};
 use proptest::{
     prelude::*,
@@ -65,6 +67,25 @@ fn structured_modules() {
 }
 
 #[test]
+fn wrapping_after_fix() {
+    // The abbreviation fits exactly in both narrow profiles. Expanding it
+    // must move the option to a continuation indented one level further.
+    let source = "if 1 {\nreg price weight, robust\n}\n";
+    let fixed = checks::fix_validity(source);
+    for (options, indent) in FORMAT_OPTIONS[1..].iter().zip(["\t", "  "]) {
+        assert_eq!(
+            formatter_validity(source, options),
+            format!("if 1 {{\n{indent}reg price weight, robust\n}}\n")
+        );
+        assert_eq!(
+            formatter_validity(&fixed, options),
+            format!("if 1 {{\n{indent}regress price weight, ///\n{indent}{indent}robust\n}}\n")
+        );
+    }
+    checks::combined(source);
+}
+
+#[test]
 fn recovery() {
     run(61003, generation::malformed(), |source| {
         let parsed = parse_unchecked(source, ParseOptions::default());
@@ -98,9 +119,11 @@ fn suppressions() {
         });
     run(61005, inputs, |source| {
         let frozen = source.split_once("sum x").unwrap().0;
-        let formatted = checks::formatter_validity(source);
-        assert!(formatted.starts_with(frozen));
-        assert!(formatted.contains("generate z = 1"));
+        for options in FORMAT_OPTIONS.iter() {
+            let formatted = formatter_validity(source, options);
+            assert!(formatted.starts_with(frozen));
+            assert!(formatted.contains("generate z = 1"));
+        }
         assert_eq!(
             checks::fix_validity(source),
             source.replace("sum y", "summarize y")

@@ -80,6 +80,10 @@ impl Runner {
     fn new() -> Result<Self> {
         let executable =
             env::var_os("STUFF_STATA").context("set STUFF_STATA to a licensed batch executable")?;
+        Self::with_executable(Path::new(&executable))
+    }
+
+    fn with_executable(executable: &Path) -> Result<Self> {
         let executable = fs::canonicalize(executable)?;
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let work = env::temp_dir().join(format!("stuff-stata-{}-{stamp}", std::process::id()));
@@ -251,7 +255,7 @@ impl Runner {
 
     fn case(&mut self, id: &str, case: &Case, manifest: &Manifest) -> Result<bool> {
         let driver = fs::read_to_string(fixtures().join("cases").join(format!("{id}.do")))?;
-        let tree = Tree::load(case, manifest)?;
+        let tree = Tree::load(case, manifest, &root().join("target/ssc"))?;
         let original = self
             .run(id, case, &tree, Variant::Original, &driver)
             .context("Original")?;
@@ -296,6 +300,23 @@ fn complete(dir: &Path, marker: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn successful_exit_without_startup_evidence() -> Result<()> {
+    let mut runner = Runner::with_executable(Path::new("/usr/bin/true"))?;
+    let dir = runner.work.clone();
+    let result = runner.batch(&dir, "exit 0");
+    fs::remove_dir_all(dir)?;
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("did not initialize")
+    );
+    assert!(runner.build.is_none());
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires a licensed Stata installation with vendor source files"]
 fn installed_sources() -> Result<()> {
@@ -309,13 +330,7 @@ fn packages() -> Result<()> {
     let manifest = Manifest::load()?;
     let mut cases = cases::load(&manifest)?;
     let total = cases.len();
-    if let Ok(filter) = env::var("STUFF_STATA_CASE") {
-        let selected: BTreeSet<_> = filter.split(',').collect();
-        for id in &selected {
-            ensure!(cases.contains_key(*id), "unknown or empty case {id:?}");
-        }
-        cases.retain(|id, _| selected.contains(id.as_str()));
-    }
+    cases::select(&mut cases, env::var_os("STUFF_STATA_CASE").as_deref())?;
     let mut blocked = Vec::new();
     let mut refused = BTreeSet::new();
     let mut exercised = BTreeSet::new();

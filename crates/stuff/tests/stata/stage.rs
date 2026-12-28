@@ -117,7 +117,7 @@ impl Manifest {
 }
 
 impl Tree {
-    pub(super) fn load(case: &Case, manifest: &Manifest) -> Result<Self> {
+    pub(super) fn load(case: &Case, manifest: &Manifest, assets: &Path) -> Result<Self> {
         let ssc = root().join("tests/fixtures/ssc");
         let mut files = BTreeMap::new();
         let mut target = BTreeSet::new();
@@ -140,11 +140,7 @@ impl Tree {
                 }
                 let path = Path::new(&name).join(&file.install);
                 ensure!(clean(&path), "invalid install path {}", path.display());
-                let src = if file.local {
-                    root().join("target/ssc")
-                } else {
-                    ssc.clone()
-                };
+                let src = if file.local { assets } else { &ssc };
                 let bytes = fs::read(src.join(&path)).with_context(|| {
                     format!(
                         "missing {}. Prepare local assets with scripts/prepare_ssc.py",
@@ -309,6 +305,22 @@ impl Tree {
         fs::write(dir.join("resolved.sha256"), digests)?;
         Ok(Resolution { expected, changed })
     }
+}
+
+#[test]
+fn missing_runtime_asset() -> Result<()> {
+    let manifest = Manifest::load()?;
+    let cases = super::cases::load(&manifest)?;
+    // The driver fixtures contain no local SSC assets, even on licensed hosts.
+    let Err(error) = Tree::load(&cases["asdoc"], &manifest, &super::fixtures()) else {
+        anyhow::bail!("staged asdoc without its required library");
+    };
+    assert!(error.to_string().contains("lasdoc.mlib"));
+    assert_eq!(
+        error.downcast_ref::<std::io::Error>().unwrap().kind(),
+        std::io::ErrorKind::NotFound
+    );
+    Ok(())
 }
 
 pub(super) struct Resolution {

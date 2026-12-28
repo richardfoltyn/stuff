@@ -2,4 +2,4 @@
 #[path = "../../crates/stuff/tests/property/checks.rs"]
 mod checks;
 
-pub use checks::{combined, fix_validity, formatter_validity, parse_simple};
+pub use checks::{FORMAT_OPTIONS, combined, fix_validity, formatter_validity, parse_simple};

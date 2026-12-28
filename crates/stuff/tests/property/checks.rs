@@ -11,13 +11,29 @@ use stuff_stata_ast::{
     token::{TokenKind as K, Tokens},
     visitor::Visitor,
 };
-use stuff_stata_formatter::{FormatModuleError, StataFormatOptions, format_module_source};
+use stuff_stata_formatter::{
+    FormatModuleError, StataFormatOptions, format_module_source,
+    options::{IndentStyle, IndentWidth, LineWidth},
+};
 use stuff_stata_parser::{ParseOptions, Parsed, parse_module, parse_unchecked};
 
 #[path = "../../../stuff_stata_parser/tests/validation/mod.rs"]
 mod validation;
 
 static SETTINGS: LazyLock<LinterSettings> = LazyLock::new(LinterSettings::default);
+
+// Both narrow profiles leave 24 columns for a command one level inside a block.
+pub static FORMAT_OPTIONS: LazyLock<[StataFormatOptions; 3]> = LazyLock::new(|| {
+    [
+        StataFormatOptions::default(),
+        StataFormatOptions::default()
+            .with_indent_style(IndentStyle::Tab)
+            .with_line_width(LineWidth::try_from(28).unwrap()),
+        StataFormatOptions::default()
+            .with_indent_width(IndentWidth::try_from(2).unwrap())
+            .with_line_width(LineWidth::try_from(26).unwrap()),
+    ]
+});
 
 fn parse(source: &str) -> Parsed<Mod> {
     parse_unchecked(source, ParseOptions::default())
@@ -184,8 +200,8 @@ fn layout(source: &str) -> Vec<LayoutToken<'_>> {
 /// # Panics
 /// If formatting changes structure, diagnostics or the second pass.
 #[must_use]
-pub fn formatter_validity(source: &str) -> String {
-    let format = |code: &str| format_module_source(code, StataFormatOptions::default());
+pub fn formatter_validity(source: &str, options: &StataFormatOptions) -> String {
+    let format = |code: &str| format_module_source(code, options.clone());
     if let Err(error) = parse_module(source) {
         assert_eq!(
             format(source).unwrap_err(),
@@ -251,11 +267,17 @@ pub fn fix_validity(source: &str) -> String {
 /// # Panics
 /// If either workflow fails its individual checks or the final buffers differ.
 pub fn combined(source: &str) {
-    let formatted = formatter_validity(source);
     let fixed = fix_validity(source);
-    let fix_first = formatter_validity(&fixed);
-    let format_first = fix_validity(&formatted);
-    // Expanding a name may push a line over the width limit.
-    assert_eq!(formatter_validity(&format_first), fix_first);
-    assert_eq!(fix_validity(&fix_first), fix_first);
+    for options in FORMAT_OPTIONS.iter() {
+        let formatted = formatter_validity(source, options);
+        let fix_first = formatter_validity(&fixed, options);
+        let format_first = fix_validity(&formatted);
+        // Expanding a name may push a line over the width limit.
+        assert_eq!(
+            formatter_validity(&format_first, options),
+            fix_first,
+            "{options:?}"
+        );
+        assert_eq!(fix_validity(&fix_first), fix_first, "{options:?}");
+    }
 }

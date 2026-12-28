@@ -27,7 +27,7 @@ Use the existing clones under `~/repos/stuff/.references/` from every worktree. 
 
 ## Phases and ownership
 
-**Phase 6D is in progress. The generated-test checkpoint is complete. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [Phase 6 plan](#phase-6-expanded-testing), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
+**Phase 6D is complete. Release preparation is postponed.** Start with the [current handoff](#current-handoff), [Phase 6 results](#phase-6d-verification), [test suite](#test-suite), [CLI matrix](#phase-4c-cli-parity) and [shared interfaces](#phase-3-interfaces).
 
 Treat each phase as a separate task with a fresh context. One integration owner maintains shared APIs, root Cargo files, the CLI and the current handoff.
 
@@ -56,7 +56,7 @@ Treat each phase as a separate task with a fresh context. One integration owner 
 | 6B. Package execution in Stata (complete) | Ran [20 synthetic scenarios](#6b-package-execution-in-stata) on each of Stata SE 18 and 19. | Verified changed commands in 17 of 19 primary distributions, 142 matched comparisons and [explicit coverage limits](#6b-verification). |
 | 6C. Installed source sweep (complete) | Ran the [installed source sweep](#6c-installed-source-sweep) on Stata SE 18 and 19. | Verified all 7,966 paths, stable results on 7,608 accepted files and unchanged refused copies and originals. |
 | 6C.1. Installed source review (complete) | Investigated the [remaining refusals](#6c1-installed-source-review) by cause in both Stata editions. | Verified 215 newly accepted sources, 143 justified refusals, and no new refusals. Both licensed suites passed. |
-| 6D. Generated tests (in progress) | Added [property tests and fuzzing](#6d-generated-tests-and-verification). | Initial campaigns and targeted regressions passed. [Phase verification](#remaining-phase-6d-work) remains open. |
+| 6D. Generated tests (complete) | Added [property tests and fuzzing](#6d-generated-tests-and-verification), checked recursion limits and fixed two formatter failures. | [Final verification](#phase-6d-verification) passed 192 offline tests, 80,000 fuzz runs and both licensed suites on Stata SE 18 and 19. |
 
 ### Sequential work in phase 4
 
@@ -68,9 +68,9 @@ Read the implementation contract, the current handoff and the row for the assign
 
 ### Current handoff
 
-Phase 6D paused on `main` after the generated-test checkpoint following `c701139`. Five seeded properties passed 1,280 cases. Four separate libFuzzer targets completed 20,000 runs each, including successful reruns after correcting two formatter failures. The shared parser checks passed all ten parser fixture tests including the SSC corpus. The targeted formatter regression, Rustfmt and strict workspace Clippy passed. See the [campaign record](#6d-generated-tests-and-verification).
+Phase 6D is complete on `main`. The [final verification](#phase-6d-verification) extends the generated tests from `282fdb9` with recursion boundaries, narrow formatter layouts and Stata runner failure cases. The shipped CLI and Rust APIs are unchanged since that checkpoint. Rustfmt, strict Clippy and the locked offline release build passed. The workspace and clean export each passed 192 tests. All 126 SSC snapshots matched. Four final fuzz campaigns completed 20,000 runs each. Keep generated inputs offline.
 
-Resume with [remaining Phase 6D work](#remaining-phase-6d-work). The last full offline, holdout and licensed results are still the [Phase 6C.1 baseline](#6c1-installed-source-review). No Stata process ran for this checkpoint. Keep generated inputs offline. Do not start release preparation.
+Stata SE 18.5 and 19.5 matched the [6C.1 installed-source reports](#6c1-installed-source-review) in debug and release. On each edition all 20 scenarios ran and 71 comparisons matched. The [6B coverage limits](#6b-verification) remain. Nine package variants are blocked across `asdoc`, `fcollapse` and `outreg2`. Stop for review. Release preparation remains deferred.
 
 ### Phase 5.2 corrections
 
@@ -787,13 +787,30 @@ Both failures were `InvalidOutput` refusals. Deletion minimization distinguished
 
 **Ruff alignment.** As in [Ruff 0.17.7][ruff-fuzz], use an isolated Cargo workspace with UTF-8 libFuzzer targets. The locked registry release of `libfuzzer-sys` permits offline builds. Stuff checks lossless reconstruction and recovery in place of Python code generation, joins formatter validity and idempotence in one target, and adds a combined workflow. The integration tests use Proptest as a development dependency for fixed seeds and shrinking in the default suite. Ruff's `ty_python_semantic/src/types/property_tests.rs` uses opt-in QuickCheck. Shared checks live in the test tree so neither framework enters the shipped CLI.
 
-#### Remaining Phase 6D work
+#### Phase 6D verification
 
-- Review remaining coverage limits, including recursion boundaries. Repeat the final campaigns after any changes and minimize, correct and retest any failures. Keep generated inputs offline.
-- Delegate the final strict Clippy, release build and complete locked offline suite. Verify the 180 existing tests plus new cases in the workspace and a clean export without Git metadata, references, optional assets, Stata or Python on the path. Repeat Rustfmt checks. Report SSC outcomes and safe fixes, with `coefplot` and `winsor2` separately.
-- Repeat the [installed sweeps](#6c-installed-source-sweep) in debug and release on both editions. Compare per-file reports against 6C.1 and investigate any changed refusal. Repeat the [licensed package suite](#6b-package-execution-in-stata) on both editions. Account for all 19 distributions, unchanged sources, refusals and unexecuted cases. Separate transformed packages, callers and blocked variants.
-- Explicit licensed runs must fail on an unusable license, missing required assets or zero cases. Claim full transformation coverage only if every package passes original and formatted comparisons. If all loaded sources are already formatted, exercise a reviewed layout variation in a temporary copy and verify it against the original.
-- Record final results and limitations, update the handoff, review the staged diff and make the phase completion commit. Stop for review.
+**Parser limits.** The [boundary tests](crates/stuff/tests/property/boundaries.rs) exercise 24 cases on the default thread stack. Blocks, single-line conditionals and program definitions accept 128 levels. At level 129 the parser reports `NestingLimit` at the offending statement and recovers at a trailing `count`. Grouping, calls, subscripts and unary operators remain modeled through 127 levels. Deeper expressions stay opaque. Binary expressions ending at token positions 511 and 512 remain modeled, while the case ending at 513 stays opaque. Both edit orders preserve opaque bytes. Files with syntax errors remain unchanged under either fix policy.
+
+**Formatter settings.** All five properties and the formatter and combined fuzz targets now check the defaults, 28 columns with tabs and 26 columns with two-space indentation. A [regression](crates/stuff/tests/property/main.rs) checks that expanding `reg` to `regress` moves the option to an indented continuation in both narrow layouts. As in Ruff's `ruff_python_formatter/tests/fixtures.rs`, the second pass uses the same settings. Stuff also compares both edit orders under each setting. All 1,280 seeded cases passed. Each of the four final fuzz campaigns completed 20,000 runs with seed 61006 and fresh copies of the 24 inputs above. Generated inputs stayed offline.
+
+**Runner controls.** Three offline tests check the [Stata runner](crates/stuff/tests/stata/main.rs). A Unix process returning success without Stata startup evidence fails the initialization check. Staging `asdoc` without `lasdoc.mlib` fails before execution. The [case selector](crates/stuff/tests/stata/cases.rs) rejects zero cases, empty or unknown identifiers and non-Unicode filters. Previously a non-Unicode filter silently selected every case.
+
+Six explicit invocations in the clean export also failed for the expected reasons. With `/usr/bin/true` standing in for Stata, both licensed suites rejected missing startup evidence. The package suite also rejected a missing library, an empty filter, an unknown case and a trailing comma.
+
+**Offline suite.** Rustfmt, strict all-target Clippy and the locked offline release build passed. The workspace and a clean export passed the same 192 tests, including the 180 from 6C.1. Only the two licensed tests were ignored. The export had no Git metadata, reference checkouts or optional assets and no Stata or Python on its toolchain path.
+
+All 382 SSC input hashes and all 126 [snapshot rows](tests/fixtures/ssc/expectations.toml) matched. Direct formatting changed 119 files, left three unchanged and refused four without writing. Default fixes applied 16,989 edits across 120 files, including 1,157 edits in the original ten. All 122 accepted files converged with empty second diffs. The two holdouts both changed and converged, with 151 fixes in `coefplot` and 66 in `winsor2`.
+
+**Installed sources.** The debug and release reports matched the [6C.1 baseline](#6c1-installed-source-review) byte for byte on both editions. All original hashes matched and no batches failed.
+
+| Stata SE | Paths | Reformatted | Already formatted | Refused | Debug | Release |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 18.5 | 3,872 | 3,799 | 3 | 70 | 44.56 s | 5.49 s |
+| 19.5 | 4,094 | 4,018 | 3 | 73 | 48.76 s | 6.97 s |
+
+**Package execution.** Stata SE 18.5 and 19.5 each ran 20 original scenarios across 19 distributions. On each edition 51 package variants and 20 formatted callers matched their originals. All 71 observation pairs and 10 export pairs matched byte for byte. Every successful formatted case changed at least one loaded command. Formatting changed 24 of 25 command files and safe fixes changed all 25. Only `csdid_stats.ado` was already formatted. The fixtures, runtime assets, both BASE trees and PLUS retained their original hashes.
+
+Transformation coverage remains at 17 of 19 distributions. The [four SSC refusals](#6a1-parser-corrections) block all three package variants for `asdoc`, `outreg2` and `fcollapse` and exclude the legacy `csdid_plot.ado` helper. The three callers matched, and `fsort` exercised transformed `ftools` code. If all loaded sources in a future case are already formatted, exercise a reviewed layout variation in a temporary copy and verify it against the original.
 
 ## Release criteria
 

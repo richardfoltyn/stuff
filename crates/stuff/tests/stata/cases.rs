@@ -5,6 +5,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
     fs,
     path::Path,
 };
@@ -182,6 +183,40 @@ pub(super) fn load(manifest: &Manifest) -> Result<BTreeMap<String, Case>> {
         covered.symmetric_difference(&primary).collect::<Vec<_>>()
     );
     Ok(cases)
+}
+
+pub(super) fn select(cases: &mut BTreeMap<String, Case>, filter: Option<&OsStr>) -> Result<()> {
+    if let Some(filter) = filter {
+        let filter = filter.to_str().context("invalid STUFF_STATA_CASE")?;
+        let selected: BTreeSet<_> = filter.split(',').collect();
+        for id in &selected {
+            ensure!(cases.contains_key(*id), "unknown or empty case {id:?}");
+        }
+        cases.retain(|id, _| selected.contains(id.as_str()));
+    }
+    ensure!(!cases.is_empty(), "zero cases selected");
+    Ok(())
+}
+
+#[test]
+fn case_selection() -> Result<()> {
+    let mut cases = BTreeMap::new();
+    assert!(select(&mut cases, None).is_err());
+    cases.insert("estout".to_owned(), Case::default());
+    cases.insert("asdoc".to_owned(), Case::default());
+    for filter in ["", "unknown", "estout,", "asdoc,unknown"] {
+        assert!(select(&mut cases, Some(OsStr::new(filter))).is_err());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        assert!(select(&mut cases, Some(OsStr::from_bytes(b"\xff"))).is_err());
+    }
+    select(&mut cases, None)?;
+    assert_eq!(cases.len(), 2);
+    select(&mut cases, Some(OsStr::new("estout")))?;
+    assert_eq!(cases.keys().collect::<Vec<_>>(), ["estout"]);
+    Ok(())
 }
 
 #[test]
