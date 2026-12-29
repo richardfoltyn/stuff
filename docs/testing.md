@@ -1,0 +1,196 @@
+# Testing Stuff
+
+The examples assume Rust 1.98 or later and the repository root as the working directory. They work in Bash and Fish unless labeled otherwise. The default suite needs only the Rust toolchain, the checked-in fixtures, and the dependencies listed in `Cargo.lock`.
+
+## Offline suite
+
+On a fresh checkout, `cargo fetch` downloads the locked dependencies into Cargo's local cache. This step requires network access if the cache is incomplete.
+
+```sh
+cargo fetch --locked
+```
+
+The full workspace suite covers unit tests, integration tests, and doctests. The `--offline` flag limits Cargo to cached dependencies.
+
+```sh
+cargo test --workspace --locked --offline
+```
+
+The default suite runs without Stata. Cargo skips the two licensed tests in the `stata` target. The remaining tests in that target check the runner itself, including fixture validation and failure handling.
+
+---
+
+## Unit tests
+
+Unit tests live in each crate's `src/` tree. The `--lib` flag selects library targets across the workspace. The `stuff` executable has a separate binary target with no unit tests of its own.
+
+```sh
+cargo test --workspace --lib --locked --offline
+```
+
+The `-p` (`--package`) flag limits the run to one crate. For example, this command runs the linter's unit tests.
+
+```sh
+cargo test -p stuff_linter --lib --locked --offline
+```
+
+The parser's unit tests run together with this command.
+
+```sh
+cargo test -p stuff_stata_parser --lib --locked --offline
+```
+
+The `--list` flag prints their names.
+
+```sh
+cargo test -p stuff_stata_parser --lib --locked --offline -- --list
+```
+
+The `--exact` flag matches the full test name. A successful run of this example reports `1 passed`. A filter that matches zero tests can also exit successfully.
+
+```sh
+cargo test -p stuff_stata_parser --lib --locked --offline parser::tests::expression_precedence -- --exact
+```
+
+---
+
+## Integration tests
+
+Each command runs one integration test target. The parser and formatter both have a target named `fixtures`, so `-p` identifies the crate.
+
+| Coverage | Command |
+| --- | --- |
+| Parser fixtures, token reconstruction, and protected ranges | `cargo test -p stuff_stata_parser --test fixtures --locked --offline` |
+| Formatter fixtures and second-pass stability | `cargo test -p stuff_stata_formatter --test fixtures --locked --offline` |
+| CLI arguments, configuration, linting, fixes, formatting, and caching | `cargo test -p stuff --test cli --locked --offline` |
+| Generated inputs, parser limits, and recovery | `cargo test -p stuff --test property --locked --offline` |
+| Pinned SSC package inventory and hashes | `cargo test -p stuff --test ssc --locked --offline` |
+| Offline checks of the Stata runner | `cargo test -p stuff --test stata --locked --offline` |
+
+The CLI target also supports `--list` for discovering test names.
+
+```sh
+cargo test -p stuff --test cli --locked --offline -- --list
+```
+
+The `lint` filter runs CLI tests whose names contain that substring.
+
+```sh
+cargo test -p stuff --test cli --locked --offline lint
+```
+
+The combined workflow runs the CLI on temporary copies of the SSC fixtures. The `--nocapture` flag shows output as the test runs.
+
+```sh
+cargo test -p stuff --test cli --locked --offline ssc::combined_workflow -- --exact --nocapture
+```
+
+When a property test fails, the report includes the seed and minimized input for reproducing the failure.
+
+---
+
+## Licensed Stata tests
+
+The licensed suite consists of two independent tests, `installed_sources` and `packages`. The examples below run them separately on Stata SE 19.
+
+Each run uses one licensed Stata batch executable. The examples set `STUFF_STATA` to its absolute path for each command. The runner records the version, edition, and build date and checks that every batch uses the same build.
+
+The runner applies no version filter. An older installation can fail a case that needs a newer command. The `version` field in a case file identifies the package release.
+
+### Installed sources
+
+- The test finds Stata's own `.do` and `.ado` files, excluding user and site directories.
+- It compares selected parts of Stuff's abstract syntax tree (AST) before and after formatting copies. A second formatting pass must leave every byte unchanged.
+- Any file Stuff cannot parse must match a known case and stay untouched.
+
+The comparison can miss a parsing error shared by both versions. The test never runs the vendor code, so it cannot confirm that Stata would produce the same results.
+
+```sh
+env STUFF_STATA=/opt/stata/19/stata-se \
+    cargo test --release -p stuff --test stata --locked --offline \
+    -- --ignored --exact installed_sources --nocapture
+```
+
+### SSC packages
+
+The test runs private copies of SSC packages and their dependencies. Some packages require compiled Mata libraries stored outside Git. The test takes these libraries from `target/ssc/` even when the packages are already installed in Stata.
+
+Run `prepare_ssc.py` before the first package test. The script requires Python 3.11 or later. It downloads missing files into `target/ssc/` and verifies their SHA-256 hashes against the [manifest](../tests/fixtures/ssc/manifest.toml).
+
+```sh
+python3 scripts/prepare_ssc.py
+```
+
+The optional `--verify` flag checks the existing cache offline.
+
+```sh
+python3 scripts/prepare_ssc.py --verify
+```
+
+For each [case](../tests/fixtures/stata/cases/), the test runs Stata on the same simulated data throughout.
+
+- The runner records the original package's results.
+- Where possible, it repeats the run with formatting, safe fixes, and both together.
+- The results must match the original, including when only the script calling the package is formatted.
+
+`STUFF_STATA_CASE` selects one case or a comma-separated list such as `estout,csdid`. The `packages` test runs the selected cases one at a time.
+
+**Optional setup check**
+
+Running just `estout` can help verify the setup. It also checks that the runner detects a changed result, a package loaded from the wrong location and an early exit.
+
+```sh
+env STUFF_STATA=/opt/stata/19/stata-se STUFF_STATA_CASE=estout \
+    cargo test -p stuff --test stata --locked --offline \
+    -- --ignored --exact packages --nocapture
+```
+
+**Full package suite**
+
+This command runs every case, even if `STUFF_STATA_CASE` is set in the shell.
+
+```sh
+env -u STUFF_STATA_CASE STUFF_STATA=/opt/stata/19/stata-se \
+    cargo test -p stuff --test stata --locked --offline \
+    -- --ignored --exact packages --nocapture
+```
+
+### Multiple Stata installations
+
+Each loop runs the full licensed suite on Stata SE 18 and 19 and stops at the first failure. The two commands run in sequence for each installation.
+
+- `installed_sources` uses the release build to check formatting on copies of Stata's own files without executing them.
+- `packages` uses the default test build to run every SSC case in Stata and compare results before and after formatting and fixes. It requires the prepared SSC files.
+
+**Bash**
+
+```bash
+for stata_bin in /opt/stata/18/stata-se /opt/stata/19/stata-se; do
+    env STUFF_STATA="$stata_bin" \
+        cargo test --release -p stuff --test stata --locked --offline \
+        -- --ignored --exact installed_sources --nocapture || break
+    env -u STUFF_STATA_CASE STUFF_STATA="$stata_bin" \
+        cargo test -p stuff --test stata --locked --offline \
+        -- --ignored --exact packages --nocapture || break
+done
+```
+
+**Fish**
+
+```fish
+for stata_bin in /opt/stata/18/stata-se /opt/stata/19/stata-se
+    env STUFF_STATA="$stata_bin" \
+        cargo test --release -p stuff --test stata --locked --offline \
+        -- --ignored --exact installed_sources --nocapture; or break
+    env -u STUFF_STATA_CASE STUFF_STATA="$stata_bin" \
+        cargo test -p stuff --test stata --locked --offline \
+        -- --ignored --exact packages --nocapture; or break
+end
+```
+
+### Reports
+
+Each run prints the path to a private temporary directory after `Stata logs:`. Keep its contents local because the logs may contain license details and vendor source.
+
+- For `packages`, `summary.txt` lists completed comparisons, blocked variants, and refused files. If a case fails before the summary is written, its variant directory may contain `run.log`, `paths.txt`, and `observations.txt`.
+- For `installed_sources`, `installed-summary.json` gives totals and `installed.jsonl` records each file's outcome. A known parser refusal must match the reviewed path, SHA-256 hash, and diagnostic. A new refusal fails the test.

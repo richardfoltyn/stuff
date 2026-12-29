@@ -27,6 +27,10 @@ stuff format --check .           # Check formatting without writing files
 
 See the [lint rules and examples](docs/rules.md) or run `stuff rule --all`.
 
+## Testing
+
+The [testing guide](docs/testing.md) covers the offline Rust suite, individual tests and integration tests with licensed Stata.
+
 ## License
 
 Stuff uses the [MIT License](LICENSE.txt). Portions adapted from Ruff retain [Ruff's MIT notice](LICENSE-RUFF). [SSC test fixtures](tests/fixtures/ssc/) retain their own licenses.
