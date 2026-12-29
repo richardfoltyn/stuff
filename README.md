@@ -2,7 +2,32 @@
 
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
 
-Stuff is a port of [Ruff](https://github.com/astral-sh/ruff) to Stata. It lints and formats `.do` and `.ado` files without requiring Stata or Python.
+Stuff is a port of [Ruff](https://github.com/astral-sh/ruff) to Stata. It lints and formats `.do` and `.ado` files without requiring Stata.
+
+**Before**
+
+```stata
+* compare prices by origin for large cars
+sysuse auto,clear
+gen byte large=weight>3000&length>180&displacement>200 if !missing(weight,length,displacement)
+bys foreign: su price if large==1,d
+```
+
+**After `stuff format` and `stuff check --fix`**
+
+```stata
+// compare prices by origin for large cars
+sysuse auto, clear
+generate byte large = weight > 3000 & length > 180 & displacement > 200 ///
+    if !missing(weight, length, displacement)
+bysort foreign: summarize price if large == 1, detail
+```
+
+## Why Stuff?
+
+- Stuff uses Rust for speed and memory safety. It checks files in parallel and skips unchanged files on repeat runs.
+- GPT-6.3 Astra wrote Stuff.
+- Integration tests compare syntax trees before and after formatting for 26 popular SSC packages (`estout`, `reghdfe`, `ivreghdfe`, etc.) and the `.do` and `.ado` files shipped with Stata 18 and 19. For SSC packages, the tests also compare results in Stata before and after formatting and safe fixes.
 
 ## Install from source
 
