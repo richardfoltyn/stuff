@@ -301,6 +301,64 @@ fn logical_qualifier_breaks() {
 }
 
 #[test]
+fn single_option_break_savings() {
+    let command =
+        r#"        graph export "${GRAPH_DIR}/`prefix'_by_model_`complexity_value'.pdf","#;
+    let block = |body: &str| format!("if 1 {{\n    if 1 {{\n{command} {body}\n    }}\n}}\n");
+    for width in [80, 81, 84, 85] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        assert_format(
+            &block("///\n            replace"),
+            &block("replace"),
+            &options,
+        );
+    }
+
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(81).unwrap());
+    assert_format(&block("name(  g  )"), &block("name(g)"), &options);
+    assert_format(
+        &block("name(g1)"),
+        &block("///\n            name(g1)"),
+        &options,
+    );
+    assert_format(
+        &block("replace as(pdf)"),
+        &block("///\n            replace as(pdf)"),
+        &options,
+    );
+    let annotated = block("/// keep\n            replace");
+    assert_format(&annotated, &annotated, &options);
+
+    let narrow = options.with_line_width(LineWidth::try_from(26).unwrap());
+    assert_format(
+        "marksample touse, novar  // long trailing comment\n",
+        "marksample touse, ///\n    novar  // long trailing comment\n",
+        &narrow,
+    );
+    assert_format(
+        "#d ;\nlogit probability_outcome, or;  // note\n#d cr\n",
+        "#d ;\nlogit probability_outcome,\n    or;  // note\n#d cr\n",
+        &narrow,
+    );
+    assert_format(
+        "#d ;\nlogit probability_outcome, or\n; gen x=1;\n#d cr\n",
+        "#d ;\nlogit probability_outcome,\n    or; gen x = 1;\n#d cr\n",
+        &narrow,
+    );
+    assert_format(
+        "if flag graph export \"demo.pdf\", replace\n",
+        "if flag ///\n    graph export \"demo.pdf\", ///\n    replace\n",
+        &narrow,
+    );
+    assert_format(
+        "#d ;\nlogit probability_outcome, or;\nregress probability_outcome, noc;\n#d cr\n",
+        "#d ;\nlogit probability_outcome, or;\nregress probability_outcome,\n    noc;\n#d cr\n",
+        &narrow,
+    );
+}
+
+#[test]
 fn first_option_after_wrapped_arguments() {
     let head = "    tabulate model_id_name treatment";
     let qualifier = r#"if system_prompt_id_name == "`prt'" & valid_response,"#;
