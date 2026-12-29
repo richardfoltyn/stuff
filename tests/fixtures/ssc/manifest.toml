@@ -22,7 +22,9 @@ file = [
     { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
     { install = "NOTICE", role = "notice", sha256 = "ae3f93440e96c337a1e5a0798a5732ab6e6e7ad819d79496bf429a8eac9a46d0" },
     { path = "a/apc.pkg", install = "apc.pkg", role = "record", sha256 = "c2c8abca9dad06d01464f74165987c1af5c9657c6dc34e18c68fb9711411531b" },
+    { path = "a/apc_cglim.ado", install = "apc_cglim.ado", role = "source", sha256 = "8178160362f8a9a16aa2c9f32a8c73f4db185b2353fd2397779d2621ed1f29ea" },
     { path = "a/apc_example.do", install = "apc_example.do", role = "example", baseline = true, sha256 = "6fa9e8f08786d3ee78ad89e6fed94b037d673ab24b8d9a389f7ca449bf46da83" },
+    { path = "a/apc_example_data.dta", install = "apc_example_data.dta", role = "data", local = true, provenance = "Schulhofer-Wohl and Yang (2006), SSC APC example replicating Yang, Fu and Land (2004), https://doi.org/10.1111/j.0081-1750.2004.00148.x. US female deaths and exposure, 1960–1999, Human Mortality Database. Yang et al. (2008) describe the source on pp. 1699–1700, https://yangclaireyang.web.unc.edu/wp-content/uploads/sites/5145/2013/07/Yang_etal_AJS.pdf", usage = "Local replication of apc_example.do. No separate redistribution grant identified for the SSC file.", sha256 = "2f6bb9c5fc0cae427faa58da8358beaaa3881946587d40a4879b0cc428e72396" },
     { path = "a/apc_ie.ado", install = "apc_ie.ado", role = "source", baseline = true, sha256 = "24206e5037defc4d08f664de9936b5ba186a12434c21307b9b9c4c641b46aea4" },
 ]
 

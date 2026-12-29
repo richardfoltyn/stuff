@@ -1,0 +1,33 @@
+package = "apc"
+version = "2006-08-04"
+input = "apc/apc_example_data.dta"
+commands = ["apc_ie", "apc_cglim"]
+scalars = [
+    "dev_ie_nr", "phi_ie_nr", "scale_ie_nr",
+    "dev_age_nr", "phi_age_nr", "scale_age_nr",
+    "dev_period_nr", "phi_period_nr", "scale_period_nr",
+    "dev_cohort_nr", "phi_cohort_nr", "scale_cohort_nr",
+    "dev_ie_irls", "phi_ie_irls", "scale_ie_irls",
+    "dev_age_irls", "phi_age_irls", "scale_age_irls",
+    "dev_period_irls", "phi_period_irls", "scale_period_irls",
+    "dev_cohort_irls", "phi_cohort_irls", "scale_cohort_irls",
+]
+matrices = [
+    "b_ie_nr", "v_ie_nr", "b_age_nr", "v_age_nr",
+    "b_period_nr", "v_period_nr", "b_cohort_nr", "v_cohort_nr",
+    "b_ie_irls", "v_ie_irls", "b_age_irls", "v_age_irls",
+    "b_period_irls", "v_period_irls", "b_cohort_irls", "v_cohort_irls",
+]
+variables = [
+    "age", "year", "cohort",
+    "sample_ie_nr", "sample_age_nr", "sample_period_nr", "sample_cohort_nr",
+    "sample_ie_irls", "sample_age_irls", "sample_period_irls", "sample_cohort_irls",
+    "mu_ie_nr", "mu_age_nr", "mu_period_nr", "mu_cohort_nr",
+    "mu_ie_irls", "mu_age_irls", "mu_period_irls", "mu_cohort_irls",
+]
+approximate = [
+    "mu_ie_nr", "mu_age_nr", "mu_period_nr", "mu_cohort_nr",
+    "mu_ie_irls", "mu_age_irls", "mu_period_irls", "mu_cohort_irls",
+]
+absolute = 1e-10
+relative = 1e-10

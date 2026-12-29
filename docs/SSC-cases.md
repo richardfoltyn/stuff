@@ -19,6 +19,10 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 
 ## Packages
 
+### apc
+
+- [apc](../tests/fixtures/stata/cases/apc.do) uses female death counts (`death_f`) and exposure (`exp_f`) from `apc/apc_example_data.dta`. The sample covers 152 age and period combinations through age 90. It compares Poisson models fitted with `apc_ie` and `apc_cglim` using Newton–Raphson and iteratively reweighted least squares. It checks the age, period and cohort constraints, fitted means and deviance.
+
 ### asdoc
 
 - [asdoc](../tests/fixtures/stata/cases/asdoc.do) fits `y` on `x` using six of the seven rows in the `regression` fixture and exports a Word-compatible table. It checks the estimation sample size, slope, and table entries for the coefficient, standard error, and constant.

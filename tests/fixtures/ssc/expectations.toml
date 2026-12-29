@@ -6,6 +6,7 @@
 # format describes formatting pristine source. combined describes formatting
 # after default fixes. sha256 pins the final bytes of the combined workflow.
 # Refusals give the error count and the first diagnostic in the original file.
+"apc/apc_cglim.ado" = { statements = 146, opaque = 5, protected = 0, protected_bytes = 139, rules = [19, 0, 4, 0], safe = 23, format = "changed", combined = "changed", sha256 = "4c1ddf117bc2fd354e8b90512cab532fd550422a11e7b51f1da5e27cec48e5e6" }
 "apc/apc_example.do" = { statements = 22, opaque = 0, protected = 0, protected_bytes = 0, rules = [0, 0, 0, 17], safe = 17, format = "changed", combined = "changed", sha256 = "8d576c4566ee382cfe8857c8ffee585c7052ee4374882df8a2098910fc3b3e66" }
 "apc/apc_ie.ado" = { statements = 238, opaque = 3, protected = 0, protected_bytes = 149, rules = [25, 0, 4, 0], safe = 29, format = "changed", combined = "changed", sha256 = "ba55286bad4d710552bf97d306de82a64158cae69493a2e2aeea3ab3fa19265c" }
 # Quotes depend on macro values. A plain or empty title fails at 1812 (r(132)),
