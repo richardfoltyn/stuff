@@ -1,0 +1,18 @@
+package = "drdid"
+version = "1.91"
+input = "two_period"
+commands = ["drdid"]
+matrices = [
+    "panel_all_b", "panel_all_v", "panel_drimp_b", "panel_drimp_v",
+    "panel_dripw_b", "panel_dripw_v", "panel_reg_b", "panel_reg_v",
+    "rcs_all_b", "rcs_all_v", "rcs_drimp_b", "rcs_drimp_v",
+    "rcs_dripw_b", "rcs_dripw_v", "rcs_reg_b", "rcs_reg_v",
+    "boot_b", "boot_v", "boot_ci",
+]
+variables = [
+    "id", "person", "period", "group", "x", "panel_y", "rcs_y",
+    "panel_drimp_sample", "panel_dripw_sample", "panel_reg_sample",
+    "rcs_drimp_sample", "rcs_dripw_sample", "rcs_reg_sample",
+]
+absolute = 1e-10
+relative = 1e-10

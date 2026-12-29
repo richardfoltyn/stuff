@@ -59,6 +59,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### drdid
 
 - [drdid](../tests/fixtures/stata/cases/drdid.do) uses the 240-row `two_period` simulation. Panel regression uses `y` for 120 people observed twice. Doubly robust inverse probability weighting uses `outcome` for 240 distinct people in repeated cross-sections. Both designs must recover the effect of 2 with positive variance.
+- [drdid_cov](../tests/fixtures/stata/cases/drdid_cov.do) adds a binary baseline covariate and seeded, centered shocks to the 240 rows of `two_period`. The covariate predicts treatment and untreated growth. Panel and repeated cross-section fits with `drimp`, `dripw` and `reg` must recover the effect of 2 and agree with `all`. The case repeats a seeded panel bootstrap.
 
 ### estout
 
