@@ -70,16 +70,16 @@ fn structured_modules() {
 fn wrapping_after_fix() {
     // The abbreviation fits exactly in both narrow profiles. Expanding it
     // must move the option to a continuation indented one level further.
-    let source = "if 1 {\nreg price weight, robust\n}\n";
+    let source = "if 1 {\nreg y price, level(99.9)\n}\n";
     let fixed = checks::fix_validity(source);
     for (options, indent) in FORMAT_OPTIONS[1..].iter().zip(["\t", "  "]) {
         assert_eq!(
             formatter_validity(source, options),
-            format!("if 1 {{\n{indent}reg price weight, robust\n}}\n")
+            format!("if 1 {{\n{indent}reg y price, level(99.9)\n}}\n")
         );
         assert_eq!(
             formatter_validity(&fixed, options),
-            format!("if 1 {{\n{indent}regress price weight, ///\n{indent}{indent}robust\n}}\n")
+            format!("if 1 {{\n{indent}regress y price, ///\n{indent}{indent}level(99.9)\n}}\n")
         );
     }
     checks::combined(source);

@@ -158,7 +158,7 @@ fn egen_preserves_varlists_and_derived_labels() {
     }
     assert_format(
         "egen z=rowtotal(x* ///\n    other) if x>0\n",
-        "egen z = rowtotal(x* ///\n    other) ///\n    if x > 0\n",
+        "egen z = rowtotal(x* ///\n    other) if x > 0\n",
         &options,
     );
 }
@@ -247,8 +247,8 @@ fn function_arguments_fill_continuation_lines() {
     let wrapped = format!("{head} \"_\"), ///\n    \"_$\", \"\")\n");
     for (width, expected) in [
         (78, format!("{head} ///\n    \"_\"), \"_$\", \"\")\n")),
-        (79, wrapped.clone()),
-        (80, wrapped),
+        (79, wrapped),
+        (80, input.clone()),
         (85, input.clone()),
     ] {
         let options =
@@ -301,27 +301,25 @@ fn logical_qualifier_breaks() {
 }
 
 #[test]
-fn single_option_break_savings() {
+fn short_final_options() {
     let command =
         r#"        graph export "${GRAPH_DIR}/`prefix'_by_model_`complexity_value'.pdf","#;
     let block = |body: &str| format!("if 1 {{\n    if 1 {{\n{command} {body}\n    }}\n}}\n");
+    let wrapped = block("///\n            replace");
+    assert_format(
+        &block("replace"),
+        &wrapped,
+        &StataFormatOptions::default().with_line_width(LineWidth::try_from(79).unwrap()),
+    );
     for width in [80, 81, 84, 85] {
         let options =
             StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
-        assert_format(
-            &block("///\n            replace"),
-            &block("replace"),
-            &options,
-        );
+        assert_format(&wrapped, &block("replace"), &options);
     }
 
     let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(81).unwrap());
     assert_format(&block("name(  g  )"), &block("name(g)"), &options);
-    assert_format(
-        &block("name(g1)"),
-        &block("///\n            name(g1)"),
-        &options,
-    );
+    assert_format(&block("name(g1)"), &block("name(g1)"), &options);
     assert_format(
         &block("replace as(pdf)"),
         &block("///\n            replace as(pdf)"),
@@ -359,6 +357,59 @@ fn single_option_break_savings() {
 }
 
 #[test]
+fn short_final_continuations() {
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(22).unwrap());
+    // Both would overflow by four. The closing parenthesis counts.
+    assert_format(
+        "local x = max(a, bbbbbbbb, cccccccc)\n",
+        "local x = max(a, ///\n    bbbbbbbb, cccccccc)\n",
+        &options
+            .clone()
+            .with_line_width(LineWidth::try_from(19).unwrap()),
+    );
+    assert_format(
+        "local x = max(a, bbbbbbbb, ccccccccc)\n",
+        "local x = max(a, ///\n    bbbbbbbb, ///\n    ccccccccc)\n",
+        &options
+            .clone()
+            .with_line_width(LineWidth::try_from(20).unwrap()),
+    );
+    assert_format(
+        "gen x = abcdef + ghijkl + mnopqr + s\n",
+        "gen x = abcdef ///\n    + ghijkl + mnopqr + s\n",
+        &options,
+    );
+    for line in [
+        "regress y x, aa bb cc\n",
+        "gen x = abcdefg * 123\n",
+        "gen x = 1 if flag\n",
+    ] {
+        assert_format(
+            line,
+            line,
+            &options
+                .clone()
+                .with_line_width(LineWidth::try_from(16).unwrap()),
+        );
+    }
+    let tabbed = options.clone().with_indent_style(IndentStyle::Tab);
+    let nested = "if 1 {\r\n\tgen x = abcdefgh + 123\r\n}\r\n";
+    assert_format(nested, nested, &tabbed);
+    let semi = "#d ;\nregress price weight, robust;\n#d cr\n";
+    assert_format(
+        semi,
+        semi,
+        &options
+            .clone()
+            .with_line_width(LineWidth::try_from(24).unwrap()),
+    );
+    let authored = "#d ;\ngen x = 1\n    + 2\n    ;\n#d cr\n";
+    assert_format(authored, authored, &options);
+    let raw = "// fmt: off\ngen x=1 ///\n  +2\n// fmt: on\n";
+    assert_format(raw, raw, &options);
+}
+
+#[test]
 fn first_option_after_wrapped_arguments() {
     let head = "    tabulate model_id_name treatment";
     let qualifier = r#"if system_prompt_id_name == "`prt'" & valid_response,"#;
@@ -367,9 +418,7 @@ fn first_option_after_wrapped_arguments() {
     for (width, expected) in [
         (
             68,
-            block(&format!(
-                "{head} ///\n        {qualifier} ///\n        missing"
-            )),
+            block(&format!("{head} ///\n        {qualifier} missing")),
         ),
         (
             69,
@@ -379,10 +428,7 @@ fn first_option_after_wrapped_arguments() {
             88,
             block(&format!("{head} ///\n        {qualifier} missing")),
         ),
-        (
-            94,
-            block(&format!("{head} {qualifier} ///\n        missing")),
-        ),
+        (94, input.clone()),
         (98, input.clone()),
     ] {
         let options =
@@ -423,21 +469,21 @@ fn first_option_with_semicolon_reflow() {
     );
     assert_format(
         &input,
-        &format!("{cr}\n#d ;\n{semi}\n    robust\n    ;\n#d cr\n"),
+        &format!("{cr}\n#d ;\n{semi}\n    robust;\n#d cr\n"),
         &options.with_magic_trailing_semicolon(MagicTrailingSemicolon::Ignore),
     );
 }
 
 #[test]
 fn target_width() {
-    for width in [87, 88, 89] {
+    for width in [87, 88, 89, 93, 94] {
         let start = format!(
             "regress outcome {},",
             "x".repeat(width - "regress outcome , level(95)".len())
         );
         let input = format!("{start} level(95)\n");
         assert_eq!(input.trim_end().len(), width);
-        let expected = if width > 88 {
+        let expected = if width > 93 {
             format!("{start} ///\n    level(95)\n")
         } else {
             input.clone()
@@ -447,7 +493,7 @@ fn target_width() {
     let narrow = StataFormatOptions::default().with_line_width(LineWidth::try_from(26).unwrap());
     assert_format(
         "regress price weight, robust",
-        "regress price weight, ///\n    robust\n",
+        "regress price weight, robust\n",
         &narrow,
     );
     assert_format(
@@ -677,8 +723,7 @@ fn comment_joins_and_terminators() {
     for (input, expected) in [
         ("if 1 {gen x=1+2\n}", "if 1 {gen x=1+2\n}\n"),
         ("gen x=4//*note*/2", "gen x = 4//*note*/2\n"),
-        // The multiline comment forces the enclosing addition group to break.
-        ("gen x=4//*a\n*/2+3", "gen x = 4//*a\n*/2 ///\n    + 3\n"),
+        ("gen x=4//*a\n*/2+3", "gen x = 4//*a\n*/2 + 3\n"),
         ("#d ;\ngen x=`y'   ;\n#d cr", "#d ;\ngen x=`y';\n#d cr\n"),
         (
             "#d ;\ngen y=1; *! note;\n#d cr",
@@ -717,8 +762,11 @@ fn new_breaks_use_the_first_surviving_line_ending() {
         &StataFormatOptions::default(),
     );
     let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(12).unwrap());
-    for source in ["\r\nassert 1\ngen x=1+2", "assert ///\r\n 1\ngen x=1+2"] {
-        assert_format(source, "assert 1\ngen x = 1 ///\n    + 2\n", &options);
+    for source in [
+        "\r\nassert 1\ngen x=1+123456",
+        "assert ///\r\n 1\ngen x=1+123456",
+    ] {
+        assert_format(source, "assert 1\ngen x = 1 ///\n    + 123456\n", &options);
     }
 }
 

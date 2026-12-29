@@ -18,6 +18,8 @@ impl Format<StataFormatContext<'_>> for Separator {
         match self {
             Self::Space => space().fmt(f),
             Self::Soft => {
+                // Only record a break when the printer chooses the expanded layout.
+                if_group_breaks(&source_position(f.context().line_end)).fmt(f)?;
                 if f.context().delimiter == Delimiter::Cr {
                     if_group_breaks(&token(" ///")).fmt(f)?;
                 }

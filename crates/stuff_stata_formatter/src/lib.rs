@@ -1,6 +1,7 @@
 mod builders;
 mod comments;
 pub mod context;
+mod continuations;
 mod expression;
 mod module;
 pub mod options;
@@ -70,6 +71,8 @@ pub fn format_module_source(
     let formatted = format_module_ast(&parsed, &trivia, source, options)
         .map_err(FormatModuleError::FormatError)?;
     let printed = formatted.print().map_err(FormatModuleError::PrintError)?;
+    let printed =
+        continuations::join(printed, formatted.context()).map_err(FormatModuleError::PrintError)?;
     let output = printed.as_code();
     if source != output {
         let reparsed = parse_module(output).map_err(|_| FormatModuleError::InvalidOutput)?;

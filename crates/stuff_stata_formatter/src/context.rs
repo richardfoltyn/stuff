@@ -19,6 +19,8 @@ pub struct StataFormatContext<'a> {
     pub(crate) reads: StoredResultReads,
     pub(crate) delimiter: Delimiter,
     pub(crate) indent_level: usize,
+    /// Source offset shared by the soft breaks of one logical line.
+    pub(crate) line_end: TextSize,
     pub(crate) preserve_line_breaks: bool,
     /// End of the last source slice emitted in document order.
     pub(crate) cursor: TextSize,
@@ -63,6 +65,7 @@ impl<'a> StataFormatContext<'a> {
             reads: StoredResultReads::from_tokens(parsed.syntax(), tokens, contents),
             delimiter: Delimiter::Cr,
             indent_level: 0,
+            line_end: TextSize::default(),
             preserve_line_breaks: false,
             cursor: TextSize::default(),
             newline,

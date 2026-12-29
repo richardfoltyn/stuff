@@ -153,6 +153,7 @@ fn logical_line<'a>(
                     .iter()
                     .any(|e| matches!(e, FormatElement::Line(_)))
             {
+                if_group_breaks(&source_position(end)).fmt(f)?;
                 if f.context().newline == "\r\n" {
                     if_group_breaks(&CarriageReturn).fmt(f)?;
                 }
@@ -163,8 +164,10 @@ fn logical_line<'a>(
         }
         Ok(())
     });
+    f.context_mut().line_end = end;
     f.context_mut().preserve_line_breaks = preserve;
     let result = group(&indent(&line)).fmt(f);
     f.context_mut().preserve_line_breaks = false;
-    result
+    result?;
+    source_position(end).fmt(f)
 }

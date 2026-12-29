@@ -12,10 +12,7 @@ use crate::{
 };
 use ruff_formatter::{format_args, prelude::*};
 use ruff_text_size::{Ranged, TextRange};
-use stuff_stata_ast::{
-    Delimiter, Expr, Operator, StmtCommand,
-    token::{Token, TokenKind as K},
-};
+use stuff_stata_ast::{Delimiter, Expr, Operator, StmtCommand, token::TokenKind as K};
 
 pub(super) struct FormatStmtCommand;
 
@@ -66,21 +63,6 @@ impl FormatNodeRule<StmtCommand> for FormatStmtCommand {
             // they wrap, measure the first option against the remaining space.
             let args_id = f.group_id("command_arguments");
             group(&head).with_id(Some(args_id)).fmt(f)?;
-            if let [item] = node.options.as_slice()
-                && !f.context().preserve_line_breaks
-                && !can_break_before_option(f)
-                && option_ends_line(node, f)
-            {
-                let snapshot = f.state_snapshot();
-                let cursor = f.context().cursor;
-                let start = f.elements().len();
-                FormatOptionArgument(Separator::Space).fmt_fields(item, f)?;
-                if keep_inline(&f.elements()[start..], f.context().delimiter) {
-                    return Ok(());
-                }
-                f.restore_state_snapshot(snapshot);
-                f.context_mut().cursor = cursor;
-            }
             if f.context().delimiter == Delimiter::Semicolon
                 && f.options().magic_trailing_semicolon() == MagicTrailingSemicolon::Ignore
             {
@@ -111,58 +93,6 @@ impl FormatNodeRule<StmtCommand> for FormatStmtCommand {
         }
         options(items, Separator::Soft, f)
     }
-}
-
-/// The indent created by `logical_line` also encloses any leading `if` command.
-fn can_break_before_option(f: &StataFormatter) -> bool {
-    f.elements()
-        .iter()
-        .rev()
-        .take_while(|element| !matches!(element, FormatElement::Tag(Tag::StartIndent)))
-        .any(|element| {
-            matches!(
-                element,
-                FormatElement::Line(_) | FormatElement::BestFitting { .. }
-            ) || element.will_break()
-        })
-}
-
-/// A trailing comment or another command would also move with the option.
-fn option_ends_line(node: &StmtCommand, f: &StataFormatter) -> bool {
-    let tokens = f.context().tokens();
-    let after = tokens.partition_point(|token| token.start() < node.end());
-    let mut following = tokens[after..]
-        .iter()
-        .map(Token::kind)
-        .filter(|kind| *kind != K::Whitespace);
-    // Reflow can pull a terminator up from the next physical line.
-    if f.context().delimiter == Delimiter::Semicolon
-        && following.find(|kind| *kind != K::NonLogicalNewline) != Some(K::Semicolon)
-    {
-        return false;
-    }
-    matches!(
-        following.next(),
-        None | Some(K::Newline | K::NonLogicalNewline | K::EndOfFile)
-    )
-}
-
-/// The formatted command and indentation are common to both layouts. Compare
-/// only the inline gap and option with the cost of the continuation.
-fn keep_inline(option: &[FormatElement], delimiter: Delimiter) -> bool {
-    let width = option.iter().try_fold(0_u32, |width, element| {
-        let extra = match element {
-            FormatElement::Space => 1,
-            FormatElement::SourceCodeSlice { text_width, .. } => text_width.width()?.value(),
-            _ => return None,
-        };
-        width.checked_add(extra)
-    });
-    let (terminator, marker) = match delimiter {
-        Delimiter::Cr => (0, 4),        // " ///" stays on the first line.
-        Delimiter::Semicolon => (1, 0), // The semicolon moves with the option.
-    };
-    width.is_some_and(|width| width.saturating_add(terminator) <= marker + 4)
 }
 
 fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> FormatResult<()> {
