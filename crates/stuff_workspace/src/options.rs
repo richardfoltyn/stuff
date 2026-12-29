@@ -78,6 +78,7 @@ options!(LintOptions {
 });
 
 options!(FormatOptions {
+    skip_magic_trailing_semicolon: Option<bool> => ("Reflow statements even when the terminating semicolon is on its own line.", "false", "bool", "true"),
     exclude: Option<Vec<String>> => ("Skip additional paths when formatting.", "[]", "list[str]", "['generated']"),
     indent_style: Option<IndentStyle> => ("Indent with spaces or one tab per level.", "'space'", "space | tab", "'tab'"),
 });

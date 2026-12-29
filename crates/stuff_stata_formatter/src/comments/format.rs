@@ -15,6 +15,9 @@ pub(crate) fn between(
     f: &mut StataFormatter,
 ) -> FormatResult<()> {
     let source = f.context().source();
+    if f.context().preserve_line_breaks && source[gap].contains(['\n', '\r']) {
+        return leading(gap.end(), false, Position::Next, f);
+    }
     if separator == Separator::Keep {
         verbatim(gap, f);
         return Ok(());
@@ -64,6 +67,9 @@ pub(crate) fn between(
             return Ok(());
         }
     }
+    if f.context().preserve_line_breaks && separator == Separator::Soft {
+        return space().fmt(f);
+    }
     separator.fmt(f)
 }
 
@@ -111,8 +117,13 @@ fn line_gap(
     let first = breaks.next();
     if !start {
         if let Some(first) = first {
-            verbatim(first.range(), f);
-            if !eof {
+            if f.context().preserve_line_breaks {
+                let last = breaks.next_back().unwrap_or(first);
+                verbatim(TextRange::new(first.start(), last.end()), f);
+            } else {
+                verbatim(first.range(), f);
+            }
+            if !eof && !f.context().preserve_line_breaks {
                 if let Some(next) = breaks.next() {
                     // Do not fuse CR + a blank LF line into one CRLF.
                     if &source[first.range()] == "\r" && &source[next.range()] == "\n" {

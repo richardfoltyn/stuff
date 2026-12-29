@@ -120,6 +120,29 @@ fn format_cache_and_settings() {
 }
 
 #[test]
+fn magic_trailing_semicolon_inheritance_override_and_cache() {
+    let test = CliTest::new();
+    test.write(
+        "base.toml",
+        "[format]\nskip-magic-trailing-semicolon=true\n",
+    );
+    test.write("stuff.toml", "extend='base.toml'\n");
+    test.write("file.do", "#d ;\ngen x = 1\n    ;\n#d cr\n");
+    let args = [
+        "format",
+        "--check",
+        "-v",
+        "--config",
+        "format.skip-magic-trailing-semicolon=false",
+    ];
+    test.run(&args, b"", 0);
+    let cached = test.run(&args, b"", 0);
+    assert!(String::from_utf8_lossy(&cached.stderr).contains("Cache hits: 1"));
+    // The inherited opt-out must not reuse the clean result of the override.
+    test.run(&["format", "--check"], b"", 1);
+}
+
+#[test]
 fn cache_environment_and_clean() {
     let test = CliTest::new();
     test.write("ok.do", "display 1\n");

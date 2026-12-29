@@ -8,6 +8,8 @@ pub(crate) mod suite;
 use crate::{
     FormatNodeRule, StataFormatContext, StataFormatter,
     builders::{CarriageReturn, Separator, piece},
+    comments::{Position, leading},
+    options::MagicTrailingSemicolon,
     verbatim::verbatim,
 };
 use ruff_formatter::prelude::*;
@@ -87,19 +89,31 @@ fn logical_line<'a>(
     let context = f.context();
     let tokens = context.tokens();
     let after = tokens.partition_point(|t| t.start() < range.end());
+    let mut following = tokens[after..].iter();
     let semicolon = (context.delimiter == Delimiter::Semicolon)
-        .then(|| {
-            tokens[after..]
+        .then(|| following.find(|t| !t.kind().is_trivia()))
+        .flatten()
+        .filter(|t| t.kind() == TokenKind::Semicolon);
+    let respect = f.options().magic_trailing_semicolon() == MagicTrailingSemicolon::Respect;
+    // Comments on either side of the terminator are fine, but a second
+    // command on its line means this isn't a standalone semicolon.
+    let preserve = respect
+        && semicolon.is_some_and(|semi| {
+            tokens
+                .in_range(TextRange::new(range.end(), semi.start()))
                 .iter()
-                .find(|t| {
-                    !matches!(
-                        t.kind(),
-                        TokenKind::Whitespace | TokenKind::NonLogicalNewline
-                    )
-                })
-                .filter(|t| t.kind() == TokenKind::Semicolon)
-        })
-        .flatten();
+                .any(|t| t.kind() == TokenKind::NonLogicalNewline)
+                && following
+                    .take_while(|t| {
+                        !matches!(
+                            t.kind(),
+                            TokenKind::Newline
+                                | TokenKind::NonLogicalNewline
+                                | TokenKind::EndOfFile
+                        )
+                    })
+                    .all(|t| t.kind().is_trivia())
+        });
     // A noqa applies to its physical line. A statement may span a noqa,
     // share its line with another command, or end on a separate `; // noqa`
     // line. Reflowing any of these can add or remove a suppression.
@@ -124,11 +138,20 @@ fn logical_line<'a>(
             ));
         }
         if let Some(semi) = semicolon {
-            // A long following statement on the same physical line can
-            // expand this group too. Keep single-line terminators attached.
-            if f.elements()[start..]
-                .iter()
-                .any(|e| matches!(e, FormatElement::Line(_)))
+            if preserve {
+                leading(semi.start(), false, Position::Next, f)?;
+            } else if !f
+                .context()
+                .comments
+                .in_gap(TextRange::new(range.end(), semi.start()))
+                .is_empty()
+            {
+                // Leave the comments and terminator to the surrounding suite.
+                return Ok(());
+            } else if !respect
+                && f.elements()[start..]
+                    .iter()
+                    .any(|e| matches!(e, FormatElement::Line(_)))
             {
                 if f.context().newline == "\r\n" {
                     if_group_breaks(&CarriageReturn).fmt(f)?;
@@ -140,5 +163,8 @@ fn logical_line<'a>(
         }
         Ok(())
     });
-    group(&indent(&line)).fmt(f)
+    f.context_mut().preserve_line_breaks = preserve;
+    let result = group(&indent(&line)).fmt(f);
+    f.context_mut().preserve_line_breaks = false;
+    result
 }

@@ -23,7 +23,7 @@ foreach method in nr irls {
                 age(age) period(year) cohort(cohort)
                 family(poisson) link(log) exposure(exp_f)
                 `options_`method''  // Pearson or deviance scaling
-            ;
+                ;
 
             // -apc_ie- posts the effects in the original coordinates.
             generate double mu_`fit' = exp_f *
@@ -42,7 +42,7 @@ foreach method in nr irls {
                 family(poisson) link(log) exposure(exp_f)
                 `options_`method''
                 constraint("``model''")  // One equality per fit
-            ;
+                ;
             #delimit cr
             predict double mu_`fit' if e(sample), mu
 

@@ -148,6 +148,18 @@ fn varlist(range: TextRange, f: &mut StataFormatter) -> FormatResult<()> {
         return piece(range, Separator::Space, f);
     }
 
+    if f.context().preserve_line_breaks {
+        for token in f.context().significant(range) {
+            let separator = if token.start() == f.context().cursor {
+                Separator::Tight
+            } else {
+                Separator::Space
+            };
+            piece(token.range(), separator, f)?;
+        }
+        return Ok(());
+    }
+
     // Let the gap formatter keep annotated breaks and indent the following
     // term. Bare continuations can reflow within each run of terms.
     let source = f.context().source();

@@ -104,6 +104,11 @@ impl std::fmt::Display for Settings {
         )?;
         writeln!(f, "formatter.indent_style = {}", format.indent_style())?;
         writeln!(f, "formatter.indent_width = {}", format.indent_width())?;
-        writeln!(f, "formatter.line_width = {}", format.line_width())
+        writeln!(f, "formatter.line_width = {}", format.line_width())?;
+        writeln!(
+            f,
+            "formatter.magic_trailing_semicolon = {}",
+            format.magic_trailing_semicolon()
+        )
     }
 }

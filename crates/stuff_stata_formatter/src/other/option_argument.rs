@@ -52,11 +52,12 @@ pub(crate) fn options(
         return Ok(());
     };
     let source = f.context().source();
-    if f.context()
-        .comments
-        .in_gap(head.range.cover(items.last().unwrap().range))
-        .iter()
-        .any(|&r| source[r].trim_end() != "///")
+    if f.context().preserve_line_breaks
+        || f.context()
+            .comments
+            .in_gap(head.range.cover(items.last().unwrap().range))
+            .iter()
+            .any(|&r| source[r].trim_end() != "///")
     {
         for (i, item) in items.iter().enumerate() {
             FormatOptionArgument(if i == 0 { first } else { Separator::Soft })

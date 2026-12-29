@@ -1,7 +1,7 @@
 use ruff_formatter::FormatOptions;
 use stuff_stata_formatter::{
     StataFormatOptions, format_module_source,
-    options::{IndentStyle, IndentWidth, LineWidth},
+    options::{IndentStyle, IndentWidth, LineWidth, MagicTrailingSemicolon},
 };
 
 fn assert_format(source: &str, expected: &str, options: &StataFormatOptions) {
@@ -325,6 +325,85 @@ fn skip_follows_multiline_block_trivia() {
     assert_format(
         detached,
         &detached.replace("gen x=1", "gen x = 1"),
+        &options,
+    );
+}
+
+#[test]
+fn magic_trailing_semicolon_preserves_option_groups() {
+    let source = r#"#delimit ;
+esttab q04 q04_int q04p q04p_int q08_btc q08_btc_int
+    using "${TABLE_DIR}/tbl_main.tex", replace
+    b(3) se(3)
+    label
+    order(1.female *female#*model_vendor)
+    nodepvars
+    numbers
+    nonotes
+    compress
+    nor2
+    noobs
+    noomitted
+    nobaselevels
+    mgroups("S\&P 500 (Q1)" "S\&P 500 (Q1, all models)" "Bitcoin (Q2)",
+        pattern(1 0 1 0 1 0)
+        prefix(\multicolumn{@span}{c}{) suffix(}) span
+        erepeat(\cmidrule(lr){@span})
+    )
+    nomtitles
+    booktabs
+    star(* 0.10 ** 0.05 *** 0.01)
+    ;
+#delimit cr
+"#;
+    let options = StataFormatOptions::default();
+    assert_format(source, source, &options);
+    let short = "#d ;\nregress y x,\n robust   level( 90 )\n; // note\n#d cr\n";
+    assert_format(
+        short,
+        "#d ;\nregress y x,\n    robust level(90)\n    ;  // note\n#d cr\n",
+        &options,
+    );
+    assert_format(
+        short,
+        "#d ;\nregress y x, robust level(90);  // note\n#d cr\n",
+        &options.with_magic_trailing_semicolon(MagicTrailingSemicolon::Ignore),
+    );
+}
+
+#[test]
+fn magic_trailing_semicolon_indents_authored_breaks_only() {
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(20).unwrap());
+    for (options, indent) in [
+        (options.clone().with_indent_style(IndentStyle::Tab), "\t"),
+        (
+            options
+                .clone()
+                .with_indent_width(IndentWidth::try_from(2).unwrap()),
+            "  ",
+        ),
+    ] {
+        assert_format(
+            "#d ;\nif 1 {;\nregress y x\n z w, robust level(90)\n;\n};\n#d cr\n",
+            &format!(
+                "#d ;\nif 1 {{;\n{indent}regress y x\n{indent}{indent}z w, robust level(90)\n{indent}{indent};\n}};\n#d cr\n"
+            ),
+            &options,
+        );
+    }
+    assert_format(
+        "#d ;\ngen x=1\n+ 2 // ok\n;\n#d cr\n",
+        "#d ;\ngen x = 1\n    + 2  // ok\n    ;\n#d cr\n",
+        &options,
+    );
+    assert_format(
+        "#d ;\ngen x=1\n; gen y=2;\n#d cr\n",
+        "#d ;\ngen x = 1; gen y = 2;\n#d cr\n",
+        &StataFormatOptions::default(),
+    );
+    assert_format(
+        "#d ;\nregress y x, level(95);\n#d cr\n",
+        "#d ;\nregress y x,\n    level(95);\n#d cr\n",
         &options,
     );
 }

@@ -47,6 +47,7 @@ fn cache_key(settings: &Settings) -> u64 {
     options.line_width().cache_key(&mut state);
     options.indent_width().cache_key(&mut state);
     options.indent_style().cache_key(&mut state);
+    options.magic_trailing_semicolon().hash(&mut state);
     state.finish()
 }
 

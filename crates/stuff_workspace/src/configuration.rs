@@ -15,7 +15,7 @@ use stuff_linter::{
 };
 use stuff_stata_formatter::{
     StataFormatOptions,
-    options::{IndentStyle, IndentWidth, LineWidth},
+    options::{IndentStyle, IndentWidth, LineWidth, MagicTrailingSemicolon},
 };
 
 #[derive(Clone, Debug, Default)]
@@ -44,6 +44,7 @@ pub struct Configuration {
     line_length: Option<LineWidth>,
     indent_width: Option<IndentWidth>,
     indent_style: Option<IndentStyle>,
+    magic_trailing_semicolon: Option<MagicTrailingSemicolon>,
     lint_exclude: Option<Vec<FilePattern>>,
     format_exclude: Option<Vec<FilePattern>>,
     per_file_ignores: Option<Vec<PerFileIgnore>>,
@@ -109,6 +110,13 @@ impl Configuration {
             line_length: options.line_length,
             indent_width: options.indent_width,
             indent_style: options.format.indent_style,
+            magic_trailing_semicolon: options.format.skip_magic_trailing_semicolon.map(|skip| {
+                if skip {
+                    MagicTrailingSemicolon::Ignore
+                } else {
+                    MagicTrailingSemicolon::Respect
+                }
+            }),
             lint_exclude: lint.exclude.map(patterns).transpose()?,
             format_exclude: options.format.exclude.map(patterns).transpose()?,
             per_file_ignores: lint
@@ -141,6 +149,9 @@ impl Configuration {
             line_length: self.line_length.or(base.line_length),
             indent_width: self.indent_width.or(base.indent_width),
             indent_style: self.indent_style.or(base.indent_style),
+            magic_trailing_semicolon: self
+                .magic_trailing_semicolon
+                .or(base.magic_trailing_semicolon),
             lint_exclude: self.lint_exclude.or(base.lint_exclude),
             format_exclude: self.format_exclude.or(base.format_exclude),
             per_file_ignores: self.per_file_ignores.or(base.per_file_ignores),
@@ -164,6 +175,9 @@ impl Configuration {
         }
         if let Some(style) = self.indent_style {
             options = options.with_indent_style(style);
+        }
+        if let Some(setting) = self.magic_trailing_semicolon {
+            options = options.with_magic_trailing_semicolon(setting);
         }
         Ok(Settings {
             cache_dir: self
