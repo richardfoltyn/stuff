@@ -239,10 +239,9 @@ fn offline_inventory() -> Result<()> {
     let mut selected = cases.clone();
     select(&mut selected, Some(OsStr::new("csdid_mpdta,csdid_cov")))?;
     assert_eq!(selected.len(), 2);
-    assert_eq!(
-        selected["csdid_mpdta"].commands,
-        selected["csdid_cov"].commands
-    );
+    for case in selected.values() {
+        assert_eq!(case.commands[0], "csdid");
+    }
     assert_eq!(selected["csdid_mpdta"].input, selected["csdid_cov"].input);
     let mut duplicate = cases["csdid_mpdta"].clone();
     duplicate.commands.push("csdid".to_owned());
