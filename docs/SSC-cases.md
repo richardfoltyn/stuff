@@ -28,6 +28,10 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 - [asdoc](../tests/fixtures/stata/cases/asdoc.do) fits `y` on `x` using six of the seven rows in the `regression` fixture and exports a Word-compatible table. It checks the estimation sample size, slope, and table entries for the coefficient, standard error, and constant.
 - A parser refusal blocks package variants. The caller comparison still runs.
 
+### byperron
+
+- [byperron](../tests/fixtures/stata/cases/byperron.do) uses a [seeded quarterly series](../tests/fixtures/stata/data/structural_break.do) with 96 observations and a slope change in 2011q1. It compares the full-spectrum break date with an independent least-squares search. It checks all three methods’ statistics and critical values, plus rejection of reversed band limits.
+
 ### coefplot
 
 - [coefplot](../tests/fixtures/stata/cases/coefplot.do) fits `y` on `x` using the six complete rows in the seven-row `regression` fixture. It generates plotting variables without drawing a graph. It checks the slope, standard error, and 95% confidence limits against the fitted model.

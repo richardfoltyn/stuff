@@ -1,0 +1,13 @@
+package = "byperron"
+version = "2026-07-22"
+input = "structural_break"
+commands = ["byperron"]
+scalars = ["best_rss", "full_mseq", "trun_mseq", "band_mseq"]
+matrices = [
+    "full_supf", "full_datevec", "full_glb", "full_cv_supf", "full_cv_seq", "full_cv_dmax",
+    "trun_supf", "trun_datevec", "trun_glb", "trun_cv_supf", "trun_cv_seq", "trun_cv_dmax",
+    "band_supf", "band_datevec", "band_glb", "band_cv_supf", "band_cv_seq", "band_cv_dmax",
+]
+variables = ["quarter", "sample_full", "sample_trun", "sample_band"]
+absolute = 1e-10
+relative = 1e-10
