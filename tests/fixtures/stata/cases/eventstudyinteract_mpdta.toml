@@ -1,0 +1,20 @@
+package = "eventstudyinteract"
+version = "0.1"
+input = "csdid/mpdta.dta"
+commands = ["eventstudyinteract"]
+helpers = [
+    "avar.ado", "reghdfe.ado", "reghdfe.mata", "ftools.ado", "require.ado",
+    "livreg2.mlib",
+]
+matrices = [
+    "b_never", "v_never", "effects_never", "shares_never",
+    "b_cov", "v_cov", "effects_cov", "shares_cov",
+    "b_last", "v_last", "effects_last", "shares_last",
+]
+variables = [
+    "countyreal", "year", "first", "never", "last", "relative",
+    "lead3", "lead2", "onset", "lag1", "lag2",
+    "sample_never", "sample_cov", "sample_last",
+]
+absolute = 1e-10
+relative = 1e-10

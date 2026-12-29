@@ -69,6 +69,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### eventstudyinteract
 
 - [eventstudyinteract](../tests/fixtures/stata/cases/eventstudyinteract.do) estimates interaction-weighted effects on `y` in the simulated `panel` with unit and period fixed effects. It checks cohort shares using all 960 rows with never-treated controls and 540 rows with last-treated controls.
+- [eventstudyinteract_mpdta](../tests/fixtures/stata/cases/eventstudyinteract_mpdta.do) uses log employment from `csdid/mpdta.dta` with county and year effects and county clustering. It reconstructs five event estimates from cohort effects and shares. The never-treated comparison uses 2,500 county-years with and without `lpop`. The last-treated comparison uses 764 county-years before 2007.
 
 ### eventstudyweights
 
