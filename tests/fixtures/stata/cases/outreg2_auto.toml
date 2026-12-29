@@ -1,0 +1,10 @@
+package = "outreg2"
+version = "2.3.2"
+input = "sysuse:auto"
+commands = ["outreg2"]
+refused = ["outreg2.ado"]
+absolute = 0
+relative = 0
+
+[exports]
+"table.txt" = ["VARIABLES\tFull\tReduced", "Observations\t74\t74", "Log Lik"]

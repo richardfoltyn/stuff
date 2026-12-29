@@ -118,6 +118,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### outreg2
 
 - [outreg2](../tests/fixtures/stata/cases/outreg2.do) exports a plain text table for the regression of `y` on `x` using the six complete rows in the seven-row `regression` fixture. It checks the slope, standard error, intercept, and observation count.
+- [outreg2_auto](../tests/fixtures/stata/cases/outreg2_auto.do) fits two `mpg` regressions on all 74 cars in `sysuse:auto`. Both include origin, weight and headroom. The full model adds trunk, length, turn and displacement. It checks the appended columns, blank cells, coefficients, standard errors, sample sizes, R² and log likelihood.
 - A parser refusal blocks package variants. The caller comparison still runs.
 
 ### ppmlhdfe
