@@ -100,6 +100,7 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
     let mut weights = node.weights.iter().peekable();
     let mut plots = node.plots.iter().peekable();
     let first_option = node.options.first().map(Ranged::start);
+    let mut assignment = None;
     for token in f.context().significant(args) {
         let start = token.start();
         if start < f.context().cursor {
@@ -111,17 +112,41 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
             FormatPlot.fmt_fields(plot, f)?;
         } else if Some(start) == first_option {
             break;
+        } else if let Some(rhs) = &node.assignment
+            && rhs.start() == start
+            && node.qualifier.is_some()
+            && !f.context().preserve_line_breaks
+        {
+            let id = f.group_id("assignment");
+            group(&format_with(|f| {
+                FormatExpr(Separator::Space).fmt_fields(rhs, f)
+            }))
+            .with_id(Some(id))
+            .fmt(f)?;
+            assignment = Some(id);
         } else if token.kind() == K::Name
             && &source[token.range()] == "if"
-            && let Some(expr @ Expr::BinOp(binary)) = &node.qualifier
-            && matches!(binary.op, Operator::And | Operator::Or)
+            && let Some(expr) = &node.qualifier
             && !f.context().preserve_line_breaks
             && f.context()
                 .significant(TextRange::new(token.end(), args.end()))
                 .next()
                 .is_some_and(|next| next.start() == expr.start())
         {
-            qualifier(token.range(), expr, f)?;
+            if matches!(expr, Expr::BinOp(binary) if matches!(binary.op, Operator::And | Operator::Or))
+            {
+                qualifier(token.range(), expr, f)?;
+            } else if let Some(id) = assignment {
+                // Prefer breaking before if. Once the assignment wraps, try
+                // the entire qualifier against its last line.
+                let condition = format_with(|f| {
+                    piece(token.range(), Separator::Soft, f)?;
+                    FormatExpr(Separator::Space).fmt_fields(expr, f)
+                });
+                conditional_group(&condition, tag::Condition::if_group_breaks(id)).fmt(f)?;
+            } else {
+                piece(token.range(), Separator::Soft, f)?;
+            }
         } else if let Some(expr) = [&node.assignment, &node.expression, &node.qualifier]
             .into_iter()
             .flatten()

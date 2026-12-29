@@ -25,7 +25,7 @@ pub(crate) const CACHE_DIR_NAME: &str = ".stuff_cache";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 // Bump when edits to parsing, linting or formatting can invalidate a clean
 // result without changing the package version or any configuration setting.
-const CACHE_REVISION: u32 = 7;
+const CACHE_REVISION: u32 = 8;
 const DAY: u64 = 24 * 60 * 60;
 
 fn hash(value: impl Hash) -> u64 {

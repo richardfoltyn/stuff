@@ -276,6 +276,42 @@ fn function_arguments_fill_continuation_lines() {
 }
 
 #[test]
+fn qualifier_after_wrapped_assignment() {
+    let head = "        by model_vendor, sort: replace `generate' = `generate'";
+    let divisor = "/ `sum_vendor'";
+    let condition = "if `touse'";
+    let block = |body: &str| format!("if 1 {{\n    if 1 {{\n{body}\n    }}\n}}\n");
+    let input = block(&format!("{head} {divisor} {condition}"));
+    let wrapped = format!("{head} ///\n            {divisor}");
+    for (width, expected) in [
+        (80, block(&format!("{wrapped} {condition}"))),
+        (
+            81,
+            block(&format!("{head} {divisor} ///\n            {condition}")),
+        ),
+        (88, input.clone()),
+    ] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        assert_format(&input, &expected, &options);
+    }
+
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(80).unwrap());
+    let long = r#"if model_vendor == "a long description of the current vendor""#;
+    assert_format(
+        &block(&format!("{head} {divisor} {long}")),
+        &block(&format!("{wrapped} ///\n            {long}")),
+        &options,
+    );
+    let annotated = format!("/// keep\n            {condition}");
+    assert_format(
+        &block(&format!("{head} {divisor} {annotated}")),
+        &block(&format!("{wrapped} {annotated}")),
+        &options,
+    );
+}
+
+#[test]
 fn logical_qualifier_breaks() {
     let head = "replace model_main = 1";
     let first = r#"if model_id_name_lower == "deepseek-v3-3.2""#;
