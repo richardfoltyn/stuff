@@ -1,9 +1,13 @@
 package = "csdid"
 version = "2.0.3"
 input = "csdid/mpdta.dta"
-commands = ["csdid"]
-helpers = ["_csdid_engine_load.ado", "lcsdid_v2.mlib"]
+commands = ["csdid", "csdid_estat", "csdid_stats", "csdid_plot"]
+helpers = ["_csdid_engine_load.ado", "_csdid_post.ado", "lcsdid_v2.mlib"]
 scalars = ["obs"]
-matrices = ["attgt", "coef", "cov"]
+matrices = [
+    "attgt", "coef", "cov", "groups", "dynamic", "plot_data",
+    "saved_groups", "saved_dynamic",
+]
+variables = ["countyreal", "year", "first_treat", "sample"]
 absolute = 1e-10
 relative = 1e-10

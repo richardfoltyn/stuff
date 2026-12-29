@@ -6,6 +6,8 @@ The runner compares each case's original results with those from formatting the 
 
 The offline [SSC source tests](../crates/stuff/tests/ssc.rs) also cover packages without a licensed case. These include the source-only fixtures `apc`, `byperron`, `freduse`, `ipfraking`, and `oaxaca`.
 
+The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC datasets into `target/ssc/` on demand. It checks each file against the [manifest](../tests/fixtures/ssc/manifest.toml). The datasets stay out of Git.
+
 ## Shared inputs
 
 - [cross_section](../tests/fixtures/stata/data/cross_section.do) is a nine-row fixture with two labeled groups, ties, outliers, and one extended missing value.
@@ -29,8 +31,8 @@ The offline [SSC source tests](../crates/stuff/tests/ssc.rs) also cover packages
 ### csdid
 
 - [csdid](../tests/fixtures/stata/cases/csdid.do) estimates group-time effects on `y` in the simulated `panel` (120 units over eight periods). It checks overall, cohort, and event-time summaries. It verifies the estimates and intervals in the dataset saved by `csdid_plot`.
-- [csdid_mpdta](../tests/fixtures/stata/cases/csdid_mpdta.do) uses the SSC county panel `csdid/mpdta.dta` (2,500 county-years) to estimate effects on log teen employment (`lemp`) without covariates.
-- [csdid_cov](../tests/fixtures/stata/cases/csdid_cov.do) uses the same 2,500 county-years in `csdid/mpdta.dta` and adds log population (`lpop`) as a control. Both county cases check 2,500 observations and 15 group-time rows and compare coefficients and covariance matrices.
+- [csdid_mpdta](../tests/fixtures/stata/cases/csdid_mpdta.do) checks the panel keys and cohort sizes in `csdid/mpdta.dta` (2,500 county-years). It compares the 2004 cohort’s first treatment effect on log teen employment (`lemp`) with the change in county means from 2003 to 2004, using not-yet-treated and never-treated controls separately.
+- [csdid_cov](../tests/fixtures/stata/cases/csdid_cov.do) adds log population (`lpop`) to the county model. It compares cohort and event-time summaries with those reconstructed from saved influence functions and checks the exported event plot data. Both county cases compare estimation samples, coefficients and covariance matrices.
 
 ### csdid-1
 

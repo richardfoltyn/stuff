@@ -3,7 +3,11 @@ version = "2.0.3"
 input = "csdid/mpdta.dta"
 commands = ["csdid"]
 helpers = ["_csdid_engine_load.ado", "lcsdid_v2.mlib"]
-scalars = ["obs"]
-matrices = ["attgt", "coef", "cov"]
+scalars = ["did_notyet", "did_nevertreated"]
+matrices = [
+    "attgt_notyet", "coef_notyet", "cov_notyet",
+    "attgt_nevertreated", "coef_nevertreated", "cov_nevertreated",
+]
+variables = ["countyreal", "year", "first_treat", "sample_notyet", "sample_nevertreated"]
 absolute = 1e-10
 relative = 1e-10
