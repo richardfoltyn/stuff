@@ -1,0 +1,11 @@
+package = "asdoc"
+version = "2.3.9.5"
+input = "sysuse:auto"
+commands = ["asdoc"]
+helpers = ["lasdoc.mlib"]
+refused = ["asdoc.ado"]
+absolute = 0
+relative = 0
+
+[exports]
+"summary.doc" = ["Cars above 4000", "All cars", "{Obs}", "{Mean}", "{Std. Dev.}"]

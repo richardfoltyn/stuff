@@ -27,6 +27,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### asdoc
 
 - [asdoc](../tests/fixtures/stata/cases/asdoc.do) fits `y` on `x` using six of the seven rows in the `regression` fixture and exports a Word-compatible table. It checks the estimation sample size, slope, and table entries for the coefficient, standard error, and constant.
+- [asdoc_auto](../tests/fixtures/stata/cases/asdoc_auto.do) summarizes price, `mpg`, repair rating, headroom and trunk for the 63 cars priced above 4,000 in `sysuse:auto`, then appends all 74 cars. It checks both table titles and their order, labels, nonmissing counts and two-decimal statistics.
 - A parser refusal blocks package variants. The caller comparison still runs.
 
 ### byperron
