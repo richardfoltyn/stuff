@@ -59,6 +59,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### estout
 
 - [estout](../tests/fixtures/stata/cases/estout.do) checks that six of the seven rows in the `regression` fixture enter the fit of `y` on `x`. It exports the model with `estout` (TSV) and `esttab` (CSV). Both tables must contain the expected slope and intercept.
+- [estout_auto](../tests/fixtures/stata/cases/estout_auto.do) stores two regressions on the 74 cars in `sysuse:auto`, price on weight and turn on weight and origin. It checks row and model order, four-decimal coefficients and standard errors, blank cells and counts in the returned matrices and exported TSV and CSV tables. It verifies that `eststo clear` removes both models.
 - The runner also checks that it detects a changed table cell, a command resolved outside the staged package, and an early driver exit.
 
 ### eventstudyinteract

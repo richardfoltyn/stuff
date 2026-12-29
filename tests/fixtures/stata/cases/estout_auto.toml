@@ -1,0 +1,11 @@
+package = "estout"
+version = "3.34"
+input = "sysuse:auto"
+commands = ["eststo", "estout", "esttab"]
+matrices = ["tsv", "n_tsv", "csv", "n_csv"]
+absolute = 1e-12
+relative = 1e-12
+
+[exports]
+"table.tsv" = ["\tmodel1\tmodel2", "Car origin\t\t-1.8098", "Observations\t74\t74"]
+"table.csv" = ['"","model1","model2"', '"Car origin","","-1.8098"', '"Observations","74","74"']
