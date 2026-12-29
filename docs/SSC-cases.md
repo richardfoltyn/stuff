@@ -88,6 +88,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### ivreg2
 
 - [ivreg2](../tests/fixtures/stata/cases/ivreg2.do) uses all 960 rows of the simulated `panel` to regress `y` on `endog` and `x`, with `z` as the instrument for `endog`. It checks the first stage, instrument strength, and an estimated coefficient between 1.8 and 2.2.
+- [ivreg2_auto](../tests/fixtures/stata/cases/ivreg2_auto.do) instruments `mpg` with `turn` and `trunk` in a price regression on all 74 cars in `sysuse:auto`. It checks the `foreign` and `mpg` coefficients before and after partialling out `gear_ratio` with no weights and with four types of weights. It checks the unweighted first stage and records the Sargan statistic.
 
 ### ivreg210
 

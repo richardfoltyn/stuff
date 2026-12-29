@@ -1,0 +1,19 @@
+package = "ivreg2"
+version = "4.1.12"
+input = "sysuse:auto"
+commands = ["ivreg2"]
+helpers = ["ranktest.ado"]
+scalars = ["sargan"]
+matrices = [
+    "first",
+    "coef_plain", "cov_plain", "partial_coef_plain", "partial_cov_plain",
+    "coef_aw", "cov_aw", "partial_coef_aw", "partial_cov_aw",
+    "coef_fw", "cov_fw", "partial_coef_fw", "partial_cov_fw",
+    "coef_pw", "cov_pw", "partial_coef_pw", "partial_cov_pw",
+    "coef_iw", "cov_iw", "partial_coef_iw", "partial_cov_iw",
+]
+variables = [
+    "make", "sample_plain", "sample_aw", "sample_fw", "sample_pw", "sample_iw",
+]
+absolute = 1e-10
+relative = 1e-10
