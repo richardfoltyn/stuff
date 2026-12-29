@@ -68,6 +68,10 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 
 - [eventstudyweights](../tests/fixtures/stata/cases/eventstudyweights.do) uses the simulated `panel` (120 units over eight periods) to recover weights for the 24 treated cohort-period cells. It checks that the weights sum to one within each lead, onset, and lag category.
 
+### freduse
+
+- [freduse_local](../tests/fixtures/stata/cases/freduse_local.do) writes two invented series as local text files in the HTML format read by `_freduse2`. The import clears the runner’s initial `cross_section` fixture. It checks dates, names, values, missing observations, the union of dates after merging on `daten` and rejection of malformed input. The case uses the staged Mata library and makes no live FRED requests.
+
 ### ftools
 
 - [fcollapse](../tests/fixtures/stata/cases/fcollapse.do) aggregates `value` by `group` in the nine-row `cross_section` fixture. It checks that North and South each have four nonmissing values and that their sums are −92 and 121, respectively. A parser refusal blocks package variants for this case.

@@ -1,0 +1,9 @@
+package = "freduse"
+version = "2024-09-26"
+input = "cross_section"
+commands = ["freduse", "_freduse", "_freduse2"]
+helpers = ["lfreduse.mlib"]
+scalars = ["malformed_rc"]
+variables = ["date", "daten", "SPRUCE", "LARCH"]
+absolute = 0
+relative = 0

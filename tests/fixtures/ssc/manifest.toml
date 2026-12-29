@@ -60,8 +60,12 @@ dependencies = []
 file = [
     { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
     { install = "NOTICE", role = "notice", sha256 = "61da7abfe9e86648dd89bdc936108c49f0e1a4979ada7eab137c85de4344629b" },
+    { path = "_/_freduse.ado", install = "_freduse.ado", role = "source", sha256 = "3eeeecb866d493ac8fd8024bff8d396cb26dd1181b57a8d90e346a0296cb5ae1" },
+    { path = "_/_freduse2.ado", install = "_freduse2.ado", role = "source", sha256 = "7a2db4458abdde77500d2a9bd886181ca42f3e23ff7e3c6851180d30f36abc02" },
     { path = "_/_fredweb.ado", install = "_fredweb.ado", role = "source", baseline = true, sha256 = "9812b0e61e4257830e9ac1a6bc538ef20c9833f1107c89857737a9b58a35d0c8" },
+    { path = "f/freduse.ado", install = "freduse.ado", role = "source", sha256 = "af5d64d129dca98a6200d8576bae0e1d268595f92d26ec9da70d19c3ae418e67" },
     { path = "f/freduse.pkg", install = "freduse.pkg", role = "record", sha256 = "4c9ec2155e2c95d36b62e1b421b06378ee939d5077299b278f9ec0fba5a42d29" },
+    { path = "l/lfreduse.mlib", install = "lfreduse.mlib", role = "runtime", local = true, sha256 = "253b263aab6bfaf3488c907c31555c21c32fbfcfc9e6910f470d4b458a1285cd" },
 ]
 
 [[package]]
