@@ -1,0 +1,15 @@
+package = "hdfe"
+version = "3.2.9"
+input = "sysuse:auto"
+commands = ["hdfe"]
+also = ["reghdfe"]
+helpers = ["reghdfe.ado", "require.ado", "ftools.ado", "reghdfe.mata"]
+scalars = ["df_a"]
+matrices = ["coef"]
+variables = [
+    "make", "turn", "trunk", "retained",
+    "RESID_price", "RESID_weight", "RESID_length",
+]
+approximate = ["RESID_price", "RESID_weight", "RESID_length"]
+absolute = 1e-10
+relative = 1e-10
