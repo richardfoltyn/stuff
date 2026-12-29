@@ -1,3 +1,4 @@
-/.references/
+/.references/*
+!/.references/ruff/
 /.ruff_cache/
 /target/

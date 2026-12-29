@@ -15,7 +15,7 @@ The first release targets `.do` and `.ado`. Treat inline data and embedded Mata 
 
 ### Local reference checkouts
 
-The only local reference is [Ruff 0.17.7 at `68ee7e86`][baseline]. From any worktree, use the read-only checkout at `~/repos/stuff/.references/ruff/` in the main working directory. Start with `crates/ruff/src/lib.rs`, then the corresponding crate and fixtures. Cargo, tests and CI must work with a clean checkout of Stuff alone.
+The only local reference is [Ruff 0.17.7 at `68ee7e86`][baseline]. From the root of the main working directory, run `git submodule update --init -- .references/ruff` to check out the pinned revision. From any worktree, use that checkout at `~/repos/stuff/.references/ruff/` as a read-only reference. Start with `crates/ruff/src/lib.rs`, then the corresponding crate and fixtures. Cargo, tests and CI must work with a clean checkout of Stuff alone.
 
 The [Stata implementation notes](#findings-from-the-stata-implementations) link to the pinned revisions of Sight, Rustata, repkit and stata-linter.
 
