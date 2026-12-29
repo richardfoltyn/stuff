@@ -37,11 +37,15 @@ fn unique(names: &[String], valid: fn(&str) -> bool) -> bool {
 
 impl Case {
     pub(super) fn inputs(&self) -> impl Iterator<Item = (&str, &str)> {
-        std::iter::once(("input", self.input.as_str())).chain(
-            self.inputs
-                .iter()
-                .map(|(name, source)| (name.as_str(), source.as_str())),
-        )
+        self.input
+            .as_deref()
+            .map(|name| ("input", name))
+            .into_iter()
+            .chain(
+                self.inputs
+                    .iter()
+                    .map(|(name, source)| (name.as_str(), source.as_str())),
+            )
     }
 
     // The reviewed drivers put direct calls at the start of a physical line.
@@ -243,6 +247,9 @@ fn offline_inventory() -> Result<()> {
         assert_eq!(case.commands[0], "csdid");
     }
     assert_eq!(selected["csdid_mpdta"].input, selected["csdid_cov"].input);
+    for id in ["require", "require_file", "freduse_local"] {
+        assert!(cases[id].inputs().next().is_none(), "{id}");
+    }
     let mut duplicate = cases["csdid_mpdta"].clone();
     duplicate.commands.push("csdid".to_owned());
     assert!(duplicate.validate(&manifest, &BTreeMap::new()).is_err());

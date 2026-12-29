@@ -74,7 +74,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 
 ### freduse
 
-- [freduse_local](../tests/fixtures/stata/cases/freduse_local.do) writes two invented series as local text files in the HTML format read by `_freduse2`. The import clears the runner’s initial `cross_section` fixture. It checks dates, names, values, missing observations, the union of dates after merging on `daten` and rejection of malformed input. The case uses the staged Mata library and makes no live FRED requests.
+- [freduse_local](../tests/fixtures/stata/cases/freduse_local.do) writes two invented series as local text files in the HTML format read by `_freduse2`. It checks dates, names, values, missing observations, the union of dates after merging on `daten` and rejection of malformed input. The case uses the staged Mata library and makes no live FRED requests.
 
 ### ftools
 
@@ -132,7 +132,8 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 
 ### require
 
-- [require](../tests/fixtures/stata/cases/require.do) checks the staged `ftools` version. It expects success for a minimum of 2.50.0 and return code 2226 for 2.50.1. The runner loads `cross_section`, but the version check uses no observations.
+- [require](../tests/fixtures/stata/cases/require.do) checks the staged `ftools` version. It expects success for a minimum of 2.50.0 and return code 2226 for 2.50.1. It uses no dataset.
+- [require_file](../tests/fixtures/stata/cases/require_file.do) writes local requirements for `ftools` and `reghdfe` without loading data. It compares versions and failure codes with direct checks, exercises strict mode with the unversioned `ftab` helper and verifies that the private package tree stays unchanged.
 
 ### staggered
 

@@ -26,9 +26,11 @@ mod stage;
 struct Case {
     package: String,
     version: String,
-    input: String,
+    input: Option<String>,
     #[serde(default)]
     inputs: BTreeMap<String, String>,
+    #[serde(default)]
+    readonly_ado: bool,
     #[serde(default)]
     commands: Vec<String>,
     mata: Option<Mata>,
@@ -226,6 +228,44 @@ impl Runner {
         Ok(())
     }
 
+    fn run_driver(&mut self, dir: &Path, case: &Case, marker: &str) -> Result<()> {
+        let mut script = String::new();
+        if case.input.is_some() {
+            script.push_str("use input.dta\n");
+        }
+        script.push_str("do resolve.do\ndo driver.do\n");
+        if let Some(mata) = &case.mata {
+            writeln!(
+                script,
+                "log using mata.log, text name(mata_entry)\nmata: mata which {}()\nlog close mata_entry",
+                mata.function
+            )?;
+        }
+        for command in &case.commands {
+            writeln!(script, "quietly program list {command}")?;
+        }
+        writeln!(
+            script,
+            "do observe.do\nmata: stuff_collect(\"{}\", \"{}\", \"{}\")",
+            case.scalars.join(" "),
+            case.matrices.join(" "),
+            case.variables.join(" ")
+        )?;
+        writeln!(
+            script,
+            "file open done using batch.done, write text\nfile write done \"{marker}\"\nfile close done"
+        )?;
+        let before = case
+            .readonly_ado
+            .then(|| stage::ado_tree(dir))
+            .transpose()?;
+        self.batch(dir, &script)?;
+        if let Some(before) = before {
+            ensure!(stage::ado_tree(dir)? == before, "private ado tree changed");
+        }
+        complete(dir, marker)
+    }
+
     fn run(
         &mut self,
         id: &str,
@@ -258,30 +298,7 @@ impl Runner {
             "\nfile open done using driver.done, write text\nfile write done \"{marker}\"\nfile close done"
         )?;
         fs::write(path, source)?;
-        let mut script = String::from("use input.dta\ndo resolve.do\ndo driver.do\n");
-        if let Some(mata) = &case.mata {
-            writeln!(
-                script,
-                "log using mata.log, text name(mata_entry)\nmata: mata which {}()\nlog close mata_entry",
-                mata.function
-            )?;
-        }
-        for command in &case.commands {
-            writeln!(script, "quietly program list {command}")?;
-        }
-        writeln!(
-            script,
-            "do observe.do\nmata: stuff_collect(\"{}\", \"{}\", \"{}\")",
-            case.scalars.join(" "),
-            case.matrices.join(" "),
-            case.variables.join(" ")
-        )?;
-        writeln!(
-            script,
-            "file open done using batch.done, write text\nfile write done \"{marker}\"\nfile close done"
-        )?;
-        self.batch(&dir, &script)?;
-        complete(&dir, &marker)?;
+        self.run_driver(&dir, case, &marker)?;
         let paths = fs::read_to_string(dir.join("paths.txt"))?;
         resolution.verify(&paths)?;
         if let Some(mata) = &case.mata {

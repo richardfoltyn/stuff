@@ -11,6 +11,7 @@ use std::{
     path::{Component, Path, PathBuf},
     process::Command,
 };
+use walkdir::WalkDir;
 
 #[derive(Deserialize)]
 pub(super) struct Manifest {
@@ -86,6 +87,28 @@ pub(super) struct Tree {
 
 fn clean(path: &Path) -> bool {
     path.file_name().is_some() && path.components().all(|c| matches!(c, Component::Normal(_)))
+}
+
+// Include directories and files that -findfile- never resolves, such as a
+// newly installed package. The baseline includes any CLI transformations.
+pub(super) fn ado_tree(dir: &Path) -> Result<BTreeMap<PathBuf, Option<[u8; 32]>>> {
+    let mut tree = BTreeMap::new();
+    for entry in WalkDir::new(dir.join("ado")).follow_root_links(false) {
+        let entry = entry?;
+        let path = entry.path();
+        let hash = if entry.file_type().is_dir() {
+            None
+        } else {
+            ensure!(
+                entry.file_type().is_file(),
+                "invalid entry {}",
+                path.display()
+            );
+            Some(Sha256::digest(fs::read(path)?).into())
+        };
+        tree.insert(entry.into_path(), hash);
+    }
+    Ok(tree)
 }
 
 pub(super) fn cli(dir: &Path) -> Command {
