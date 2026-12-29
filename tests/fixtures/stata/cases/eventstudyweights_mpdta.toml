@@ -1,0 +1,11 @@
+package = "eventstudyweights"
+version = "0.2"
+input = "csdid/mpdta.dta"
+commands = ["eventstudyweights"]
+helpers = ["hdfe.ado"]
+matrices = ["weights", "exported"]
+variables = [
+    "countyreal", "year", "first", "relative", "lead", "onset", "lag1", "lag2",
+]
+absolute = 1e-10
+relative = 1e-10

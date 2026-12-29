@@ -74,6 +74,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### eventstudyweights
 
 - [eventstudyweights](../tests/fixtures/stata/cases/eventstudyweights.do) uses the simulated `panel` (120 units over eight periods) to recover weights for the 24 treated cohort-period cells. It checks that the weights sum to one within each lead, onset, and lag category.
+- [eventstudyweights_mpdta](../tests/fixtures/stata/cases/eventstudyweights_mpdta.do) derives four event bins from `csdid/mpdta.dta`, omitting the year before treatment. It checks all 15 treated cohort and time combinations against independent fixed-effects regressions, verifies sums across bins and reads back the spreadsheet headers and weights.
 
 ### freduse
 
