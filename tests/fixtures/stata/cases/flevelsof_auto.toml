@@ -1,0 +1,9 @@
+package = "ftools"
+version = "2.50.0"
+input = "sysuse:auto"
+commands = ["flevelsof", "fsort"]
+helpers = ["ftools.mata"]
+refused = ["fcollapse.ado"]
+variables = ["rep78", "make"]
+absolute = 0
+relative = 0

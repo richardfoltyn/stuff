@@ -1,0 +1,9 @@
+package = "ftools"
+version = "2.50.0"
+input = "sysuse:nlsw88"
+commands = ["fcollapse"]
+helpers = ["ftools.mata", "fcollapse_main.mata", "fcollapse_functions.mata"]
+refused = ["fcollapse.ado"]
+variables = ["industry", "total_hours", "valid_hours", "mean_hours"]
+absolute = 0
+relative = 0

@@ -76,7 +76,9 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### ftools
 
 - [fcollapse](../tests/fixtures/stata/cases/fcollapse.do) aggregates `value` by `group` in the nine-row `cross_section` fixture. It checks that North and South each have four nonmissing values and that their sums are −92 and 121, respectively. A parser refusal blocks package variants for this case.
+- [fcollapse_nlsw88](../tests/fixtures/stata/cases/fcollapse_nlsw88.do) compares sums, nonmissing counts and means of hours worked in `sysuse:nlsw88` with `collapse` across 13 industry groups, including the missing group. The refusal of `fcollapse.ado` limits this case to the caller comparison.
 - [fsort](../tests/fixtures/stata/cases/fsort.do) sorts the nine rows of the `cross_section` fixture by `value` and `id`. It checks tie order and the position of the extended missing value. Package variants exclude `fcollapse.ado`.
+- [flevelsof_auto](../tests/fixtures/stata/cases/flevelsof_auto.do) compares repair-rating levels in `sysuse:auto` with `levelsof`, with and without missing values. It checks all 74 rows against `sort rep78 make`. `fsort` requires keys of one type, so the case encodes make in alphabetical order.
 
 ### hdfe
 
