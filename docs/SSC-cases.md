@@ -142,7 +142,8 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 
 ### staggered
 
-- [staggered](../tests/fixtures/stata/cases/staggered.do) uses the simulated `panel` (120 units over eight periods) to estimate event-study effects on `y` with the `cs` and `sa` methods. It compares estimates and covariance matrices and checks the full sample and event times 0 and 1.
+- [staggered](../tests/fixtures/stata/cases/staggered.do) uses the simulated `panel` (120 units over eight periods) to estimate event-study effects on `y` with the `cs` and `sa` methods. It compares estimates and covariance matrices and checks the full sample and event times 0 and 1. The same panel supports the help example’s longer window from 0 to 4 with the simple and event-study estimands together.
+- [staggered_mpdta](../tests/fixtures/stata/cases/staggered_mpdta.do) uses log employment in `csdid/mpdta.dta`, coding never-treated counties as adopting in 2008. It compares joint and separate simple, cohort, calendar and event-study estimates for event times 0 through 3. It repeats 49 seeded Fisher permutations and checks the resulting p-values.
 
 ### winsor2
 

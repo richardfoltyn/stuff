@@ -1,0 +1,10 @@
+package = "staggered"
+version = "0.8.0"
+input = "csdid/mpdta.dta"
+commands = ["staggered"]
+helpers = ["lstaggered.mlib"]
+scalars = ["sup_p"]
+matrices = ["coef", "cov", "times", "fisher_adjusted", "fisher_neyman"]
+variables = ["countyreal", "year", "first", "sample"]
+absolute = 1e-10
+relative = 1e-10

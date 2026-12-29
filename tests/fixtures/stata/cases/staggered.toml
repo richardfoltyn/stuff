@@ -4,7 +4,10 @@ input = "panel"
 commands = ["staggered"]
 helpers = ["lstaggered.mlib"]
 scalars = ["cs_n", "sa_n"]
-matrices = ["cs_b", "cs_v", "cs_time", "sa_b", "sa_v", "sa_time"]
+matrices = [
+    "cs_b", "cs_v", "cs_time", "sa_b", "sa_v", "sa_time",
+    "joint_b", "joint_v", "joint_time",
+]
 variables = ["id", "period", "first", "cs_sample", "sa_sample"]
 absolute = 1e-10
 relative = 1e-10
