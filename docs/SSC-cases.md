@@ -48,6 +48,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### csdid-1
 
 - [csdid_legacy](../tests/fixtures/stata/cases/csdid_legacy.do) uses the simulated `panel` (120 units over eight periods) to estimate group-time effects and weights with `csdid` 1.x. It checks overall and event-time estimates and recovers the overall effect from saved influence functions with `csdid_stats`.
+- [csdid_legacy_cov](../tests/fixtures/stata/cases/csdid_legacy_cov.do) uses the 2,500 county-years in `csdid/mpdta.dta` to estimate effects on log employment with log population as a control. It compares simple and event-time estimates with summaries from saved influence functions for both control groups. It repeats a seeded wild bootstrap to check reproducibility.
 - The package variants exclude the refused `csdid_plot.ado` helper.
 
 ### csdid2
