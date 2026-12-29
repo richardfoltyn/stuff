@@ -1,0 +1,11 @@
+package = "avar"
+version = "1.0.07"
+commands = ["avar"]
+helpers = ["livreg2.mlib"]
+matrices = [
+    "Sxx", "S_classical", "V_classical", "S_robust", "V_robust",
+    "S_singleton", "A_singleton", "S_cluster", "A_cluster", "S_joint", "S_mata",
+]
+variables = ["y1", "y2", "x1", "x2", "e1", "e2", "id1", "id2"]
+absolute = 1e-10
+relative = 1e-10

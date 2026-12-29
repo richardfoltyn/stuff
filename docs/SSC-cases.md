@@ -30,6 +30,10 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 - [asdoc_auto](../tests/fixtures/stata/cases/asdoc_auto.do) summarizes price, `mpg`, repair rating, headroom and trunk for the 63 cars priced above 4,000 in `sysuse:auto`, then appends all 74 cars. It checks both table titles and their order, labels, nonmissing counts and two-decimal statistics.
 - A parser refusal blocks package variants. The caller comparison still runs.
 
+### avar
+
+- [avar](../tests/fixtures/stata/cases/avar.do) reproduces the certification script’s 100 observations with seed 12345 and groups of five. It reconstructs classical and robust OLS covariance matrices, compares robust and clustered moments with `matrix opaccum` and checks the matrix returned through `smata()`.
+
 ### byperron
 
 - [byperron](../tests/fixtures/stata/cases/byperron.do) uses a [seeded quarterly series](../tests/fixtures/stata/data/structural_break.do) with 96 observations and a slope change in 2011q1. It compares the full-spectrum break date with an independent least-squares search. It checks all three methods’ statistics and critical values, plus rejection of reversed band limits.
