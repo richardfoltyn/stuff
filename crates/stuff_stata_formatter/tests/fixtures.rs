@@ -221,6 +221,26 @@ fixture!(suppression, "fmt_on_off/statements");
 fixture!(protected, "statement/protected");
 
 #[test]
+fn consecutive_additions_fill_continuation_lines() {
+    let options = StataFormatOptions::default();
+    let source = r#"frame `fr_qm' {
+    generate qm = "Q" + string(question, "%02.0f") + ": " + model_id_name + "(" + string(`counter') + ")"
+}
+"#;
+    let expected = r#"frame `fr_qm' {
+    generate qm = "Q" + string(question, "%02.0f") + ": " + model_id_name + "(" ///
+        + string(`counter') + ")"
+}
+"#;
+    assert_format(source, expected, &options);
+    assert_format(
+        "gen x=a+(b+c)*d /* keep */ + `m'+e\n",
+        "gen x = a + (b + c) * d /* keep */ + `m'+e\n",
+        &options,
+    );
+}
+
+#[test]
 fn target_width() {
     for width in [87, 88, 89] {
         let start = format!(
