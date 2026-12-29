@@ -241,6 +241,41 @@ fn consecutive_additions_fill_continuation_lines() {
 }
 
 #[test]
+fn function_arguments_fill_continuation_lines() {
+    let head = r#"local prefix = regexreplace(regexreplace(strtoname("`prefix'"), "_+","#;
+    let input = format!("{head} \"_\"), \"_$\", \"\")\n");
+    let wrapped = format!("{head} \"_\"), ///\n    \"_$\", \"\")\n");
+    for (width, expected) in [
+        (78, format!("{head} ///\n    \"_\"), \"_$\", \"\")\n")),
+        (79, wrapped.clone()),
+        (80, wrapped),
+        (85, input.clone()),
+    ] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        assert_format(&input, &expected, &options);
+    }
+
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(26).unwrap());
+    assert_format(
+        "generate x = inlist(a, /// keep\n  100, 200)\n",
+        "generate x = inlist(a, /// keep\n    100, 200)\n",
+        &options,
+    );
+    assert_format(
+        "#d ;\ngenerate x = inlist(a, 100, 200);\n#d cr\n",
+        "#d ;\ngenerate x = inlist(a,\n    100, 200);\n#d cr\n",
+        &options,
+    );
+    // The closing parenthesis is the only character beyond column 23.
+    assert_format(
+        "local x = max(a, bbbbbbbb, ccccccccc)\n",
+        "local x = max(a, ///\n    bbbbbbbb, ///\n    ccccccccc)\n",
+        &options.with_line_width(LineWidth::try_from(23).unwrap()),
+    );
+}
+
+#[test]
 fn logical_qualifier_breaks() {
     let head = "replace model_main = 1";
     let first = r#"if model_id_name_lower == "deepseek-v3-3.2""#;
@@ -371,7 +406,7 @@ fn target_width() {
     );
     assert_format(
         "generate x = inlist(a, 100, 200)\n",
-        "generate x = inlist(a, ///\n    100, ///\n    200)\n",
+        "generate x = inlist(a, ///\n    100, 200)\n",
         &narrow,
     );
     let literal = "generate text = \"an unbreakable value with spaces\"\n";

@@ -9,14 +9,17 @@ impl FormatNodeRule<ExprCall> for FormatExprCall {
         FormatExpr(Separator::Keep).fmt_fields(&node.func, f)?;
         punctuation(Separator::Tight, f)?;
         group(&format_with(|f| {
-            for (i, arg) in node.arguments.iter().enumerate() {
-                let separator = if i == 0 {
-                    Separator::Tight
-                } else {
+            if let Some((first, rest)) = node.arguments.split_first() {
+                FormatExpr(Separator::Tight).fmt_fields(first, f)?;
+                for arg in rest {
                     punctuation(Separator::Tight, f)?;
-                    Separator::Soft
-                };
-                FormatExpr(separator).fmt_fields(arg, f)?;
+                    // Measure the break with its argument. The printer also sees
+                    // the following comma and continuation marker or closing ')'.
+                    group(&format_with(|f| {
+                        FormatExpr(Separator::Soft).fmt_fields(arg, f)
+                    }))
+                    .fmt(f)?;
+                }
             }
             punctuation(Separator::Tight, f)
         }))
