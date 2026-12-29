@@ -3,6 +3,7 @@ use crate::{
     builders::{Separator, piece, punctuation},
     comments::between,
     expression::FormatExpr,
+    options::MagicTrailingSemicolon,
     other::{
         option_argument::{FormatOptionArgument, options},
         plot::FormatPlot,
@@ -11,7 +12,7 @@ use crate::{
 };
 use ruff_formatter::{format_args, prelude::*};
 use ruff_text_size::{Ranged, TextRange};
-use stuff_stata_ast::{Expr, Operator, StmtCommand, token::TokenKind as K};
+use stuff_stata_ast::{Delimiter, Expr, Operator, StmtCommand, token::TokenKind as K};
 
 pub(super) struct FormatStmtCommand;
 
@@ -57,12 +58,28 @@ impl FormatNodeRule<StmtCommand> for FormatStmtCommand {
             return syntax(node, args, f);
         }
         let head = format_with(|f| arguments(node, args, f));
-        if node.options.is_empty() || !node.plots.is_empty() {
-            head.fmt(f)?;
-        } else {
-            // Prefer a break after the option comma before splitting clauses.
-            group(&head).fmt(f)?;
+        if !node.options.is_empty() && node.plots.is_empty() {
+            // Keep the break after the comma when the arguments fit. Once
+            // they wrap, measure the first option against the remaining space.
+            let args_id = f.group_id("command_arguments");
+            group(&head).with_id(Some(args_id)).fmt(f)?;
+            if f.context().delimiter == Delimiter::Semicolon
+                && f.options().magic_trailing_semicolon() == MagicTrailingSemicolon::Ignore
+            {
+                return options(&node.options, Separator::Soft, f);
+            }
+            for (i, item) in node.options.iter().enumerate() {
+                let option =
+                    format_with(|f| FormatOptionArgument(Separator::Soft).fmt_fields(item, f));
+                if i == 0 {
+                    conditional_group(&option, tag::Condition::if_group_breaks(args_id)).fmt(f)?;
+                } else {
+                    group(&option).fmt(f)?;
+                }
+            }
+            return Ok(());
         }
+        head.fmt(f)?;
         let mut items = node.options.as_slice();
         if !node.plots.is_empty() {
             // Keep axis titles together after the other graph options.

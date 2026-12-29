@@ -266,6 +266,76 @@ fn logical_qualifier_breaks() {
 }
 
 #[test]
+fn first_option_after_wrapped_arguments() {
+    let head = "    tabulate model_id_name treatment";
+    let qualifier = r#"if system_prompt_id_name == "`prt'" & valid_response,"#;
+    let block = |body: &str| format!("foreach prt in a b {{\n{body}\n}}\n");
+    let input = block(&format!("{head} {qualifier} missing"));
+    for (width, expected) in [
+        (
+            68,
+            block(&format!(
+                "{head} ///\n        {qualifier} ///\n        missing"
+            )),
+        ),
+        (
+            69,
+            block(&format!("{head} ///\n        {qualifier} missing")),
+        ),
+        (
+            88,
+            block(&format!("{head} ///\n        {qualifier} missing")),
+        ),
+        (
+            94,
+            block(&format!("{head} {qualifier} ///\n        missing")),
+        ),
+        (98, input.clone()),
+    ] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        assert_format(&input, &expected, &options);
+    }
+    let options = StataFormatOptions::default();
+    assert_format(
+        &block(&format!(
+            "{head} {qualifier} missing nolabel matcell(frequencies)"
+        )),
+        &block(&format!(
+            "{head} ///\n        {qualifier} missing nolabel ///\n        matcell(frequencies)"
+        )),
+        &options,
+    );
+    let comment = block(&format!("{head} {qualifier} /// keep\n        missing"));
+    assert_format(
+        &comment,
+        &block(&format!(
+            "{head} ///\n        {qualifier} /// keep\n        missing"
+        )),
+        &options,
+    );
+}
+
+#[test]
+fn first_option_with_semicolon_reflow() {
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(38).unwrap());
+    let command = "regress outcome predictor_a predictor_b predictor_c, robust";
+    let input = format!("{command}\n#d ;\n{command};\n#d cr\n");
+    let cr = "regress outcome predictor_a ///\n    predictor_b predictor_c, robust";
+    let semi = "regress outcome predictor_a\n    predictor_b predictor_c,";
+    assert_format(
+        &input,
+        &format!("{cr}\n#d ;\n{semi} robust;\n#d cr\n"),
+        &options,
+    );
+    assert_format(
+        &input,
+        &format!("{cr}\n#d ;\n{semi}\n    robust\n    ;\n#d cr\n"),
+        &options.with_magic_trailing_semicolon(MagicTrailingSemicolon::Ignore),
+    );
+}
+
+#[test]
 fn target_width() {
     for width in [87, 88, 89] {
         let start = format!(
