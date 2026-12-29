@@ -1,0 +1,9 @@
+package = "oaxaca"
+version = "2023-04-24"
+input = "oaxaca/oaxaca.dta"
+commands = ["oaxaca"]
+scalars = ["mean_men", "mean_women", "gap"]
+matrices = ["coef", "cov", "coef_pooled", "cov_pooled"]
+variables = ["female", "sample", "sample_pooled"]
+absolute = 1e-10
+relative = 1e-10

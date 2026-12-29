@@ -75,6 +75,7 @@ file = [
     { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
     { install = "NOTICE", role = "notice", sha256 = "1e8f3be16ede4dff79bce73e9170edc3af23e0ed1e5dbfebe734c0f0855e5e7c" },
     { path = "o/oaxaca.ado", install = "oaxaca.ado", role = "source", baseline = true, sha256 = "7f29e74d226930a17753d910978961667577f242dd2dc15673d18f32008aab07" },
+    { path = "o/oaxaca.dta", install = "oaxaca.dta", role = "data", local = true, provenance = "Swiss Labor Market Survey 1998 excerpt, Ben Jann (2008), section 4, https://repec.ethz.ch/ets/papers/jann_oaxaca.pdf", usage = "SSC lists the example data for unrestricted download. No separate redistribution grant identified for the survey excerpt.", sha256 = "da203e0fb706ca4044ea81254312fbde1b7c49b6a3a950fa2b50d61c186e8b9e" },
     { path = "o/oaxaca.pkg", install = "oaxaca.pkg", role = "record", sha256 = "e6317c889fa61f12c776a38e126a9ebe5ed1e7ff9558ece6bbe5739838c40bb5" },
 ]
 

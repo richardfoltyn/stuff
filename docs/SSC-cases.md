@@ -86,6 +86,10 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 - [moremata](../tests/fixtures/stata/cases/moremata.do) calls `mm_median()` on `price` for 74 cars in Stata's `sysuse:auto` and on `x` for all 960 rows of the simulated `panel`. Both medians must agree with Stata's 50th percentile.
 - The runner verifies that Mata resolves the function from the staged `lmoremata.mlib` and compares the original and formatted callers.
 
+### oaxaca
+
+- [oaxaca](../tests/fixtures/stata/cases/oaxaca.do) uses `oaxaca/oaxaca.dta`, an excerpt from the 1998 Swiss Labor Market Survey distributed with SSC’s `oaxaca`. The wage regression uses 751 men and 683 women with complete data on log wages, education, experience and tenure. It checks group means and verifies that the threefold and pooled twofold decompositions both recover the log wage gap.
+
 ### outreg2
 
 - [outreg2](../tests/fixtures/stata/cases/outreg2.do) exports a plain text table for the regression of `y` on `x` using the six complete rows in the seven-row `regression` fixture. It checks the slope, standard error, intercept, and observation count.
