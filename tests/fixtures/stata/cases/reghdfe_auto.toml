@@ -1,0 +1,14 @@
+package = "reghdfe"
+version = "6.13.1"
+input = "sysuse:auto"
+commands = ["reghdfe"]
+helpers = ["require.ado", "ftools.ado", "reghdfe.mata", "reghdfe_p.ado"]
+scalars = ["clusters", "singletons"]
+matrices = ["coef_plain", "cov_plain", "coef_cluster", "cov_cluster", "coef_two"]
+variables = [
+    "make", "rep78", "sample_plain", "sample_cluster", "sample_two",
+    "resid_plain", "fitted_plain", "resid_cluster", "fitted_cluster",
+]
+approximate = ["resid_plain", "fitted_plain", "resid_cluster", "fitted_cluster"]
+absolute = 1e-10
+relative = 1e-10

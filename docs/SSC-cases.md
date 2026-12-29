@@ -114,6 +114,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### reghdfe
 
 - [reghdfe](../tests/fixtures/stata/cases/reghdfe.do) regresses `y` on `endog` and `x` in all 960 rows of the simulated `panel` with unit and period fixed effects. It checks convergence and verifies that fitted values plus residuals recover the outcome.
+- [reghdfe_auto](../tests/fixtures/stata/cases/reghdfe_auto.do) regresses price on weight and length for the 69 cars in `sysuse:auto` with repair ratings. It compares absorbed repair effects with explicit indicators, including residuals, predictions and cluster-adjusted covariance. A second fit absorbs repair and origin and excludes one deliberately isolated car.
 
 ### require
 
