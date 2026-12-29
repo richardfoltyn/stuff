@@ -113,6 +113,8 @@ env STUFF_STATA=/opt/stata/19/stata-se \
 
 ### SSC packages
 
+The [SSC case guide](SSC-cases.md) lists the datasets, commands, and checks for each package. Use the case IDs in that guide with `STUFF_STATA_CASE`.
+
 The test runs private copies of SSC packages and their dependencies. The runner uses compiled Mata libraries and datasets from `target/ssc/`. These files stay outside Git.
 
 Run `prepare_ssc.py` before the first package test. The script requires Python 3.11 or later. It downloads missing files into `target/ssc/` and verifies their SHA-256 hashes against the [manifest](../tests/fixtures/ssc/manifest.toml).

@@ -1,0 +1,106 @@
+# SSC integration cases
+
+The licensed `packages` test runs the cases below. Each case ID links to its Stata driver and can be passed to `STUFF_STATA_CASE`. The [testing guide](testing.md#ssc-packages) covers preparation and execution.
+
+The runner compares each case's original results with those from formatting the caller. Where supported, it also compares package formatting, safe fixes, and both together. The [case files](../tests/fixtures/stata/cases/) specify the outputs and numerical tolerances.
+
+The offline [SSC source tests](../crates/stuff/tests/ssc.rs) also cover packages without a licensed case. These include the source-only fixtures `apc`, `byperron`, `freduse`, `ipfraking`, and `oaxaca`.
+
+## Shared inputs
+
+- [cross_section](../tests/fixtures/stata/data/cross_section.do) is a nine-row fixture with two labeled groups, ties, outliers, and one extended missing value.
+- [regression](../tests/fixtures/stata/data/regression.do) is a seven-row fixture. Six rows yield a slope of 2 and an intercept of 3. The last has a missing outcome.
+- [panel](../tests/fixtures/stata/data/panel.do) simulates 960 observations for 120 units over eight periods. Three cohorts adopt treatment in periods 3, 5, and 7. A fourth cohort stays untreated. Fixed seeds generate covariates, an endogenous regressor, an instrument, and event counts.
+- [two_period](../tests/fixtures/stata/data/two_period.do) generates 240 rows with two outcomes. The panel follows 120 people for two periods. The repeated cross-sections cover 240 distinct people. Both have a treatment effect of 2.
+- `csdid/mpdta.dta` is the Callaway and Sant'Anna county panel distributed with SSC's `csdid`. It covers teen employment and population in 500 US counties from 2003 to 2007. The [SSC manifest](../tests/fixtures/ssc/manifest.toml) records its source and SHA-256 hash.
+- `sysuse:auto` loads Stata's 1978 automobile dataset with 74 cars.
+
+## Packages
+
+### asdoc
+
+- [asdoc](../tests/fixtures/stata/cases/asdoc.do) fits `y` on `x` using six of the seven rows in the `regression` fixture and exports a Word-compatible table. It checks the estimation sample size, slope, and table entries for the coefficient, standard error, and constant.
+- A parser refusal blocks package variants. The caller comparison still runs.
+
+### coefplot
+
+- [coefplot](../tests/fixtures/stata/cases/coefplot.do) fits `y` on `x` using the six complete rows in the seven-row `regression` fixture. It generates plotting variables without drawing a graph. It checks the slope, standard error, and 95% confidence limits against the fitted model.
+
+### csdid
+
+- [csdid](../tests/fixtures/stata/cases/csdid.do) estimates group-time effects on `y` in the simulated `panel` (120 units over eight periods). It checks overall, cohort, and event-time summaries. It verifies the estimates and intervals in the dataset saved by `csdid_plot`.
+- [csdid_mpdta](../tests/fixtures/stata/cases/csdid_mpdta.do) uses the SSC county panel `csdid/mpdta.dta` (2,500 county-years) to estimate effects on log teen employment (`lemp`) without covariates.
+- [csdid_cov](../tests/fixtures/stata/cases/csdid_cov.do) uses the same 2,500 county-years in `csdid/mpdta.dta` and adds log population (`lpop`) as a control. Both county cases check 2,500 observations and 15 group-time rows and compare coefficients and covariance matrices.
+
+### csdid-1
+
+- [csdid_legacy](../tests/fixtures/stata/cases/csdid_legacy.do) uses the simulated `panel` (120 units over eight periods) to estimate group-time effects and weights with `csdid` 1.x. It checks overall and event-time estimates and recovers the overall effect from saved influence functions with `csdid_stats`.
+- The package variants exclude the refused `csdid_plot.ado` helper.
+
+### csdid2
+
+- [csdid2](../tests/fixtures/stata/cases/csdid2.do) uses the simulated `panel` (120 units over eight periods) to estimate group-time, overall, and event-time effects. It verifies that `csdid2_plot` creates a graph and returns the same table as `estat event`.
+
+### drdid
+
+- [drdid](../tests/fixtures/stata/cases/drdid.do) uses the 240-row `two_period` simulation. Panel regression uses `y` for 120 people observed twice. Doubly robust inverse probability weighting uses `outcome` for 240 distinct people in repeated cross-sections. Both designs must recover the effect of 2 with positive variance.
+
+### estout
+
+- [estout](../tests/fixtures/stata/cases/estout.do) checks that six of the seven rows in the `regression` fixture enter the fit of `y` on `x`. It exports the model with `estout` (TSV) and `esttab` (CSV). Both tables must contain the expected slope and intercept.
+- The runner also checks that it detects a changed table cell, a command resolved outside the staged package, and an early driver exit.
+
+### eventstudyinteract
+
+- [eventstudyinteract](../tests/fixtures/stata/cases/eventstudyinteract.do) estimates interaction-weighted effects on `y` in the simulated `panel` with unit and period fixed effects. It checks cohort shares using all 960 rows with never-treated controls and 540 rows with last-treated controls.
+
+### eventstudyweights
+
+- [eventstudyweights](../tests/fixtures/stata/cases/eventstudyweights.do) uses the simulated `panel` (120 units over eight periods) to recover weights for the 24 treated cohort-period cells. It checks that the weights sum to one within each lead, onset, and lag category.
+
+### ftools
+
+- [fcollapse](../tests/fixtures/stata/cases/fcollapse.do) aggregates `value` by `group` in the nine-row `cross_section` fixture. It checks that North and South each have four nonmissing values and that their sums are −92 and 121, respectively. A parser refusal blocks package variants for this case.
+- [fsort](../tests/fixtures/stata/cases/fsort.do) sorts the nine rows of the `cross_section` fixture by `value` and `id`. It checks tie order and the position of the extended missing value. Package variants exclude `fcollapse.ado`.
+
+### ivreg2
+
+- [ivreg2](../tests/fixtures/stata/cases/ivreg2.do) uses all 960 rows of the simulated `panel` to regress `y` on `endog` and `x`, with `z` as the instrument for `endog`. It checks the first stage, instrument strength, and an estimated coefficient between 1.8 and 2.2.
+
+### ivreg210
+
+- [ivreg210](../tests/fixtures/stata/cases/ivreg210.do) uses all 960 rows of the simulated `panel` to fit `y` on `endog` and `x` with `z` as the instrument for `endog`. It checks the full sample, first stage, instrument strength, and coefficient range.
+
+### ivreghdfe
+
+- [ivreghdfe](../tests/fixtures/stata/cases/ivreghdfe.do) uses all 960 rows of the simulated `panel` to fit `y` on `endog` and `x` with instrument `z` and unit and period fixed effects. It checks the first stage, instrument strength, and the coefficient on `endog`.
+
+### moremata
+
+- [moremata](../tests/fixtures/stata/cases/moremata.do) calls `mm_median()` on `price` for 74 cars in Stata's `sysuse:auto` and on `x` for all 960 rows of the simulated `panel`. Both medians must agree with Stata's 50th percentile.
+- The runner verifies that Mata resolves the function from the staged `lmoremata.mlib` and compares the original and formatted callers.
+
+### outreg2
+
+- [outreg2](../tests/fixtures/stata/cases/outreg2.do) exports a plain text table for the regression of `y` on `x` using the six complete rows in the seven-row `regression` fixture. It checks the slope, standard error, intercept, and observation count.
+- A parser refusal blocks package variants. The caller comparison still runs.
+
+### ppmlhdfe
+
+- [ppmlhdfe](../tests/fixtures/stata/cases/ppmlhdfe.do) fits a Poisson model to `events` in all 960 rows of the simulated `panel`, including zeros. The predictors are `x` and `treated`. It absorbs unit and period fixed effects and checks convergence, sample membership, and positive fitted means.
+
+### reghdfe
+
+- [reghdfe](../tests/fixtures/stata/cases/reghdfe.do) regresses `y` on `endog` and `x` in all 960 rows of the simulated `panel` with unit and period fixed effects. It checks convergence and verifies that fitted values plus residuals recover the outcome.
+
+### require
+
+- [require](../tests/fixtures/stata/cases/require.do) checks the staged `ftools` version. It expects success for a minimum of 2.50.0 and return code 2226 for 2.50.1. The runner loads `cross_section`, but the version check uses no observations.
+
+### staggered
+
+- [staggered](../tests/fixtures/stata/cases/staggered.do) uses the simulated `panel` (120 units over eight periods) to estimate event-study effects on `y` with the `cs` and `sa` methods. It compares estimates and covariance matrices and checks the full sample and event times 0 and 1.
+
+### winsor2
+
+- [winsor2](../tests/fixtures/stata/cases/winsor2.do) winsorizes `value` at the 25th and 75th percentiles in the nine-row `cross_section` fixture. Eight values are nonmissing. It checks that nonmissing values fall between 2 and 8 after clipping and that missing values stay missing.
