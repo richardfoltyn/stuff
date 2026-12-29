@@ -492,6 +492,36 @@ fn first_option_after_wrapped_arguments() {
 }
 
 #[test]
+fn first_option_avoids_an_overlong_continuation() {
+    let head = "tabstat xrw_atot*,";
+    let first = "statistics(count mean min p1 q p99 max)";
+    let rest = "columns(statistics) varwidth(16) missing";
+    let input = format!("{head} {first} {rest}\n");
+    let split = format!("{head} {first} ///\n    {rest}\n");
+    let comma = format!("{head} ///\n    {first} {rest}\n");
+    for width in [62, 79, 80, 83, 84] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        let expected = if width == 84 { &comma } else { &split };
+        for source in [&input, &split, &comma] {
+            assert_format(source, expected, &options);
+        }
+    }
+
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(84).unwrap());
+    assert_format(
+        &format!("if 1 {{\n    {input}}}\n"),
+        &format!("if 1 {{\n    {head} {first} ///\n        {rest}\n}}\n"),
+        &options,
+    );
+    let narrow = options.with_line_width(LineWidth::try_from(80).unwrap());
+    let annotated = format!("{head} /// keep\n    {first} {rest}\n");
+    assert_format(&annotated, &annotated, &narrow);
+    let authored = format!("#d ;\n{head}\n    {first} {rest}\n    ;\n#d cr\n");
+    assert_format(&authored, &authored, &narrow);
+}
+
+#[test]
 fn first_option_with_semicolon_reflow() {
     let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(38).unwrap());
     let command = "regress outcome predictor_a predictor_b predictor_c, robust";

@@ -57,42 +57,89 @@ impl FormatNodeRule<StmtCommand> for FormatStmtCommand {
         if declaration {
             return syntax(node, args, f);
         }
-        let head = format_with(|f| arguments(node, args, f));
-        if !node.options.is_empty() && node.plots.is_empty() {
-            // Keep the break after the comma when the arguments fit. Once
-            // they wrap, measure the first option against the remaining space.
-            let args_id = f.group_id("command_arguments");
-            group(&head).with_id(Some(args_id)).fmt(f)?;
-            if f.context().delimiter == Delimiter::Semicolon
-                && f.options().magic_trailing_semicolon() == MagicTrailingSemicolon::Ignore
-            {
-                return options(&node.options, Separator::Soft, f);
-            }
-            for (i, item) in node.options.iter().enumerate() {
-                let option =
-                    format_with(|f| FormatOptionArgument(Separator::Soft).fmt_fields(item, f));
-                if i == 0 {
-                    conditional_group(&option, tag::Condition::if_group_breaks(args_id)).fmt(f)?;
-                } else {
-                    group(&option).fmt(f)?;
-                }
-            }
-            return Ok(());
+        if node.plots.is_empty() {
+            return arguments_with_options(node, args, f);
         }
-        head.fmt(f)?;
+        arguments(node, args, f)?;
         let mut items = node.options.as_slice();
-        if !node.plots.is_empty() {
-            // Keep axis titles together after the other graph options.
-            if let Some(i) = items
-                .iter()
-                .position(|o| matches!(&source[o.name], "xtitle" | "ytitle"))
-            {
-                options(&items[..i], Separator::Soft, f)?;
-                items = &items[i..];
-            }
+        // Keep axis titles together after the other graph options.
+        if let Some(i) = items
+            .iter()
+            .position(|o| matches!(&source[o.name], "xtitle" | "ytitle"))
+        {
+            options(&items[..i], Separator::Soft, f)?;
+            items = &items[i..];
         }
         options(items, Separator::Soft, f)
     }
+}
+
+fn arguments_with_options(
+    node: &StmtCommand,
+    args: TextRange,
+    f: &mut StataFormatter,
+) -> FormatResult<()> {
+    let head = format_with(|f| arguments(node, args, f));
+    let Some((first, remaining)) = node.options.split_first() else {
+        return head.fmt(f);
+    };
+    if f.context().preserve_line_breaks
+        || f.context().delimiter == Delimiter::Semicolon
+            && f.options().magic_trailing_semicolon() == MagicTrailingSemicolon::Ignore
+    {
+        group(&head).fmt(f)?;
+        return options(&node.options, Separator::Soft, f);
+    }
+    let args_id = f.group_id("command_arguments");
+    let wrapped = tag::Condition::if_group_breaks(args_id);
+    let first = format_with(|f| FormatOptionArgument(Separator::Soft).fmt_fields(first, f));
+    let Some((second, rest)) = remaining.split_first() else {
+        group(&head).with_id(Some(args_id)).fmt(f)?;
+        return conditional_group(&first, wrapped).fmt(f);
+    };
+
+    let head = head.memoized();
+    let first = first.memoized();
+    let second =
+        format_with(|f| FormatOptionArgument(Separator::Soft).fmt_fields(second, f)).memoized();
+    let rest = format_with(|f: &mut StataFormatter| {
+        for item in rest {
+            group(&format_with(|f| {
+                FormatOptionArgument(Separator::Soft).fmt_fields(item, f)
+            }))
+            .fmt(f)?;
+        }
+        Ok(())
+    })
+    .memoized();
+    let packed = format_with(|f| {
+        format_args!(
+            group(&head).with_id(Some(args_id)),
+            conditional_group(&first, wrapped),
+            group(&second),
+            rest
+        )
+        .fmt(f)
+    });
+    let source = f.context().source();
+    if f.context()
+        .comments
+        .in_gap(node.range)
+        .iter()
+        .any(|&r| source[r].trim_end() != "///")
+    {
+        return packed.fmt(f);
+    }
+    // Prefer a break after the comma. If all options cannot share one
+    // line, try leaving the first option inline before wrapping freely.
+    best_fitting![
+        format_args![head, first, second, rest],
+        format_args![head, group(&first).should_expand(true), second, rest],
+        format_args![head, first, group(&second).should_expand(true), rest],
+        packed,
+    ]
+    .with_mode(BestFittingMode::AllLines)
+    .fmt(f)
 }
 
 fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> FormatResult<()> {

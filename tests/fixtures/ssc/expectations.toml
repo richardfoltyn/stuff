@@ -7,7 +7,7 @@
 # after default fixes. sha256 pins the final bytes of the combined workflow.
 # Refusals give the error count and the first diagnostic in the original file.
 "apc/apc_cglim.ado" = { statements = 146, opaque = 5, protected = 0, protected_bytes = 139, rules = [19, 0, 4, 0], safe = 23, format = "changed", combined = "changed", sha256 = "c88b0afd6f86a028fb1bbda32a6d244386ae0a459c9a0cbdd017c0cf08a45380" }
-"apc/apc_example.do" = { statements = 22, opaque = 0, protected = 0, protected_bytes = 0, rules = [0, 0, 0, 17], safe = 17, format = "changed", combined = "changed", sha256 = "d679b1f04d7e27327b9739318adbbde069bf92608d7382edb610bfeaeb8049d1" }
+"apc/apc_example.do" = { statements = 22, opaque = 0, protected = 0, protected_bytes = 0, rules = [0, 0, 0, 17], safe = 17, format = "changed", combined = "changed", sha256 = "99008b5083d050fbab2f60ee9e1834fc0cd4af3670181974032bcc769e9a4ef3" }
 "apc/apc_ie.ado" = { statements = 238, opaque = 3, protected = 0, protected_bytes = 149, rules = [25, 0, 4, 0], safe = 29, format = "changed", combined = "changed", sha256 = "75175ed7aca1ef20c2eb611c33a45d187418b29f829830a49e270f6c8d01c748" }
 # Quotes depend on macro values. A plain or empty title fails at 1812 (r(132)),
 # and an empty level fails at 3785 (r(198)).
@@ -87,7 +87,7 @@
 "ftools/parallel_map.ado" = { statements = 245, opaque = 28, protected = 8, protected_bytes = 1880, rules = [114, 0, 0, 38], safe = 152, format = "changed", combined = "changed", sha256 = "48c213cd82531520cbad56a26254ae5b31fac6f6c0c756ea3022abff66acec79" }
 "ftools/parallel_map_template.do.ado" = { statements = 44, opaque = 7, protected = 0, protected_bytes = 118, rules = [26, 0, 0, 4], safe = 30, format = "changed", combined = "changed", sha256 = "f305d3219c7b33cfd95b6daa59776cda82c81563c066d4556d1b6e3d4392f3ab" }
 "hdfe/hdfe.ado" = { statements = 761, opaque = 75, protected = 28, protected_bytes = 72507, rules = [62, 0, 6, 131], safe = 199, format = "changed", combined = "changed", sha256 = "14eac06c45f2d8c1f238233eb8979ddf051bebd0a35e4c79cc3ea8a6e1e67402" }
-"ipfraking/ipfraking-examples.do" = { statements = 163, opaque = 79, protected = 0, protected_bytes = 2532, rules = [4, 0, 9, 8], safe = 21, format = "changed", combined = "changed", sha256 = "cd88cf4fb662296e5aee7a570b1798de05f6249e6859f49362f7a2bd4561a97e" }
+"ipfraking/ipfraking-examples.do" = { statements = 163, opaque = 79, protected = 0, protected_bytes = 2532, rules = [4, 0, 9, 8], safe = 21, format = "changed", combined = "changed", sha256 = "d5dee9c0df39545bf5767e7000395be3ac1a5eeee0ad17f0d6e1cbf3038fef58" }
 "ipfraking/ipfraking.ado" = { statements = 785, opaque = 54, protected = 17, protected_bytes = 8043, rules = [72, 0, 20, 23], safe = 115, format = "changed", combined = "changed", sha256 = "34797ee85d8c2c55868c230939d51164e272389b69f9394217ec2ef93a72709c" }
 "ipfraking/wgtcellcollapse.ado" = { statements = 748, opaque = 49, protected = 0, protected_bytes = 1952, rules = [136, 0, 0, 113], safe = 249, format = "changed", combined = "changed", sha256 = "bc3325a8e8be23a0a84867b5088740cd849b6d30155d24f8930f0a36eaed7c4d" }
 "ipfraking/wgtcollapse-example.do" = { statements = 332, opaque = 115, protected = 3, protected_bytes = 6368, rules = [55, 2, 9, 34], safe = 100, format = "changed", combined = "changed", sha256 = "6323a31250c35d9d3c463a100fa608f95e0f9ba7b274adc0438bab920a8ee653" }
