@@ -1,8 +1,8 @@
 use crate::{
     FormatNodeRule, StataFormatter,
-    builders::{Separator, piece, punctuation},
+    builders::{Separator, piece},
     comments::between,
-    expression::FormatExpr,
+    expression::{FormatExpr, FormatExprContinuation},
     options::MagicTrailingSemicolon,
     other::{
         option_argument::{FormatOptionArgument, options},
@@ -229,9 +229,7 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
     Ok(())
 }
 
-/// Prefer the entire qualifier on one line. Otherwise group each logical
-/// operator with its operand so the next continuation marker counts toward
-/// the current line's width. Parenthesized subexpressions stay together.
+/// Prefer the entire qualifier on one line before splitting at logical operators.
 fn qualifier(keyword: TextRange, expr: &Expr, f: &mut StataFormatter) -> FormatResult<()> {
     fn collect_terms<'a>(expr: &'a Expr, terms: &mut Vec<&'a Expr>) {
         if let Expr::BinOp(binary) = expr
@@ -250,11 +248,7 @@ fn qualifier(keyword: TextRange, expr: &Expr, f: &mut StataFormatter) -> FormatR
     let first = format_with(|f| FormatExpr(Separator::Space).fmt_fields(terms[0], f)).memoized();
     let rest = format_with(|f: &mut StataFormatter| {
         for term in &terms[1..] {
-            group(&format_with(|f| {
-                punctuation(Separator::Soft, f)?;
-                FormatExpr(Separator::Space).fmt_fields(term, f)
-            }))
-            .fmt(f)?;
+            FormatExprContinuation::BeforeOperator.fmt_fields(term, f)?;
         }
         Ok(())
     })

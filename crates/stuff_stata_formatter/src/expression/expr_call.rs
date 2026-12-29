@@ -1,4 +1,6 @@
-use super::{FormatExpr, FormatNodeRule, Separator, StataFormatter, punctuation};
+use super::{
+    FormatExpr, FormatExprContinuation, FormatNodeRule, Separator, StataFormatter, punctuation,
+};
 use ruff_formatter::prelude::*;
 use stuff_stata_ast::ExprCall;
 
@@ -12,13 +14,8 @@ impl FormatNodeRule<ExprCall> for FormatExprCall {
             if let Some((first, rest)) = node.arguments.split_first() {
                 FormatExpr(Separator::Tight).fmt_fields(first, f)?;
                 for arg in rest {
-                    punctuation(Separator::Tight, f)?;
-                    // Measure the break with its argument. The printer also sees
-                    // the following comma and continuation marker or closing ')'.
-                    group(&format_with(|f| {
-                        FormatExpr(Separator::Soft).fmt_fields(arg, f)
-                    }))
-                    .fmt(f)?;
+                    FormatExprContinuation::AfterPunctuation(Separator::Tight)
+                        .fmt_fields(arg, f)?;
                 }
             }
             punctuation(Separator::Tight, f)

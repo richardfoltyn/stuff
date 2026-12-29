@@ -253,13 +253,82 @@ fn logical_assignment_packs_continuations() {
 }
 ";
     let input = expected.replace(" ///\n                ", " ");
-    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(80).unwrap());
+    // The second line above measures 81 columns with its continuation marker.
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(81).unwrap());
     assert_format(&input, expected, &options);
+    let narrower = r"if 1 {
+    if 1 {
+        if 1 {
+            by hhidpn: generate `fill' = (riwstat == 1) & (wid == `wid') ///
+                & !missing(rwtr_nh_bfill[_n + 1]) ///
+                & rwtr_nh_bfill[_n + 1] > 0 & (rwtresp == 0) ///
+                & (rwtresp_sum > 0) & (rnhmliv == 1)
+        }
+    }
+}
+";
+    assert_format(
+        &input,
+        narrower,
+        &options.with_line_width(LineWidth::try_from(80).unwrap()),
+    );
+}
+
+#[test]
+fn operator_chains_count_the_next_continuation() {
+    let first = "generate in_sample = xrw_in_sample & ragey_e >= `age_lb'";
+    let upper = "& ragey_e <= `age_ub'";
+    let last = "& !missing(rshlt)";
+    let input = format!("{first} {upper} {last}\n");
+    for width in [77, 78, 79, 80, 81, 82] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        let expected = if width < 82 {
+            format!("{first} ///\n    {upper} {last}\n")
+        } else {
+            format!("{first} {upper} ///\n    {last}\n")
+        };
+        assert_format(&input, &expected, &options);
+    }
+
+    for (width, input, expected) in [
+        (
+            31,
+            "gen x=alpha+beta*gamma+delta_long\n",
+            "gen x = alpha ///\n    + beta * gamma + delta_long\n",
+        ),
+        (
+            32,
+            "gen x=alpha+max(beta,gamma)+delta_long\n",
+            "gen x = alpha ///\n    + max(beta, gamma) ///\n    + delta_long\n",
+        ),
+        (
+            25,
+            "gen x=alpha/beta*gamma_long\n",
+            "gen x = alpha ///\n    / beta * gamma_long\n",
+        ),
+        (
+            22,
+            "#d ;\ngen x=alpha/beta*gamma_long;\n#d cr\n",
+            "#d ;\ngen x = alpha / beta *\n    gamma_long;\n#d cr\n",
+        ),
+        // Even a fresh line cannot fit the comparison.
+        (
+            26,
+            "gen x=alpha&verylongname>=threshold&final_condition\n",
+            "gen x = alpha ///\n    & verylongname ///\n    >= threshold ///\n    & final_condition\n",
+        ),
+    ] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        assert_format(input, expected, &options);
+    }
 }
 
 #[test]
 fn operator_chains_preserve_grouping_and_gaps() {
     let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(26).unwrap());
+    let annotated = "gen x=alpha-beta /// keep\n+gamma-delta\n";
     for (input, expected) in [
         (
             "gen x=alpha|beta|long_name&y|z\n",
@@ -282,8 +351,8 @@ fn operator_chains_preserve_grouping_and_gaps() {
             "gen x = alpha * a ///\n    / (b / c) / d\n",
         ),
         (
-            "gen x=alpha-beta /// keep\n+gamma-delta\n",
-            "gen x = alpha - beta /// keep\n    + gamma - delta\n",
+            annotated,
+            "gen x = alpha ///\n    - beta /// keep\n    + gamma - delta\n",
         ),
         (
             "gen x=a+`b'-c+gamma_long-`d'*e\n",
@@ -296,6 +365,11 @@ fn operator_chains_preserve_grouping_and_gaps() {
     ] {
         assert_format(input, expected, &options);
     }
+    assert_format(
+        annotated,
+        "gen x = alpha - beta /// keep\n    + gamma - delta\n",
+        &options.with_line_width(LineWidth::try_from(29).unwrap()),
+    );
 }
 
 #[test]
@@ -469,8 +543,8 @@ fn short_final_continuations() {
             .with_line_width(LineWidth::try_from(20).unwrap()),
     );
     assert_format(
-        "gen x = abcdef + ghijkl + mnopqr + s\n",
-        "gen x = abcdef ///\n    + ghijkl + mnopqr + s\n",
+        "gen x = abcdef + ghijkl + mno + stuv\n",
+        "gen x = abcdef ///\n    + ghijkl + mno + stuv\n",
         &options,
     );
     for line in [

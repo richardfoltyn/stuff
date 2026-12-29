@@ -12,6 +12,32 @@ use ruff_formatter::prelude::*;
 use ruff_text_size::{Ranged, TextRange};
 use stuff_stata_ast::Expr;
 
+/// Group each optional break with the following expression. Ruff then
+/// measures through the next break, including its marker and any punctuation.
+pub(crate) enum FormatExprContinuation {
+    BeforeOperator,
+    AfterPunctuation(Separator),
+}
+
+impl FormatNodeRule<Expr> for FormatExprContinuation {
+    fn fmt_fields(&self, node: &Expr, f: &mut StataFormatter) -> FormatResult<()> {
+        if let Self::AfterPunctuation(before) = self {
+            punctuation(*before, f)?;
+        }
+        group(&format_with(|f| {
+            let after = match self {
+                Self::BeforeOperator => {
+                    punctuation(Separator::Soft, f)?;
+                    Separator::Space
+                }
+                Self::AfterPunctuation(_) => Separator::Soft,
+            };
+            FormatExpr(after).fmt_fields(node, f)
+        }))
+        .fmt(f)
+    }
+}
+
 pub(crate) struct FormatExpr(pub(crate) Separator);
 
 impl FormatNodeRule<Expr> for FormatExpr {
