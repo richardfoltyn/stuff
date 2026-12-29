@@ -1,0 +1,22 @@
+package = "ppmlhdfe"
+version = "2.3.3"
+input = "panel"
+commands = ["ppmlhdfe"]
+helpers = ["ftools.ado", "reghdfe.ado", "ppmlhdfe.mata", "ppmlhdfe_p.ado"]
+scalars = [
+    "converged_exposure", "converged_offset", "converged_full", "converged_ir",
+    "separated_exposure", "separated_offset", "separated_full", "separated_ir",
+    "singletons_exposure", "singletons_offset", "singletons_full", "singletons_ir",
+]
+matrices = [
+    "coef_exposure", "cov_exposure", "coef_offset", "cov_offset",
+    "coef_full", "cov_full", "coef_ir", "cov_ir",
+]
+variables = [
+    "id", "period", "service", "accidents", "zero_group",
+    "sample_exposure", "sample_offset", "sample_full", "sample_ir",
+    "fitted_exposure", "fitted_offset", "fitted_full", "fitted_ir",
+]
+approximate = ["fitted_exposure", "fitted_offset", "fitted_full", "fitted_ir"]
+absolute = 1e-10
+relative = 1e-10

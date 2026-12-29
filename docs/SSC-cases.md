@@ -129,6 +129,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### ppmlhdfe
 
 - [ppmlhdfe](../tests/fixtures/stata/cases/ppmlhdfe.do) fits a Poisson model to `events` in all 960 rows of the simulated `panel`, including zeros. The predictors are `x` and `treated`. It absorbs unit and period fixed effects and checks convergence, sample membership, and positive fitted means.
+- [ppmlhdfe_exposure](../tests/fixtures/stata/cases/ppmlhdfe_exposure.do) adds varying service exposure and seeded accident counts to the 960 rows of `panel`, then adds eight observations for a group with no accidents. It compares exposure and log-offset fits with explicit group indicators in `poisson`, including predictions and clustered covariance. The default algorithm counts the eight exclusions during singleton removal. `separation(ir)` counts the same rows as separated.
 
 ### reghdfe
 
