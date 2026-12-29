@@ -3,7 +3,8 @@
 use anyhow::{Context, Result, bail, ensure};
 use observe::Observations;
 use serde::Deserialize;
-use stage::{Manifest, Tree};
+use sha2::{Digest, Sha256};
+use stage::{Input, Manifest, Tree};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
@@ -20,13 +21,17 @@ mod installed;
 mod observe;
 mod stage;
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Case {
     package: String,
     version: String,
     input: String,
+    #[serde(default)]
+    inputs: BTreeMap<String, String>,
+    #[serde(default)]
     commands: Vec<String>,
+    mata: Option<Mata>,
     absolute: f64,
     relative: f64,
     #[serde(default)]
@@ -45,6 +50,13 @@ struct Case {
     approximate: Vec<String>,
     #[serde(default)]
     exports: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Mata {
+    function: String,
+    library: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -74,6 +86,7 @@ struct Runner {
     executable: PathBuf,
     work: PathBuf,
     build: Option<String>,
+    inputs: BTreeMap<String, Vec<u8>>,
 }
 
 impl Runner {
@@ -101,6 +114,7 @@ impl Runner {
             executable,
             work,
             build: None,
+            inputs: BTreeMap::new(),
         })
     }
 
@@ -143,23 +157,73 @@ impl Runner {
         Ok(())
     }
 
-    fn input(&mut self, name: &str) -> Result<PathBuf> {
-        let dir = self.work.join(format!("data-{name}"));
-        let data = dir.join("input.dta");
-        if !data.exists() {
-            fs::create_dir(&dir)?;
-            fs::copy(
-                fixtures().join("data").join(format!("{name}.do")),
-                dir.join("generate.do"),
-            )?;
-            self.batch(&dir, "do generate.do\nsave input.dta")?;
-            ensure!(
-                data.metadata().is_ok_and(|m| m.len() > 0),
-                "failed to generate {name}, see {}",
-                dir.display()
-            );
+    fn prepare_inputs(
+        &mut self,
+        cases: &BTreeMap<String, Case>,
+        manifest: &Manifest,
+    ) -> Result<()> {
+        let cache = root().join("target/ssc");
+        let mut setup = BTreeMap::new();
+        for (_, name) in cases.values().flat_map(Case::inputs) {
+            setup.insert(name, manifest.input(name)?);
         }
-        Ok(data)
+        let missing: Vec<_> = setup
+            .iter()
+            .filter(|(name, input)| {
+                matches!(input, Input::Cached(_)) && !cache.join(name).is_file()
+            })
+            .map(|(&name, _)| name)
+            .collect();
+        if !missing.is_empty() {
+            let status = Command::new("python3")
+                .arg(root().join("scripts/prepare_ssc.py"))
+                .arg("--data")
+                .args(&missing)
+                .status()
+                .context("could not prepare SSC data")?;
+            ensure!(status.success(), "failed to prepare SSC data {missing:?}");
+        }
+        for (&name, input) in &setup {
+            if let Input::Cached(file) = input {
+                self.inputs
+                    .insert(name.to_owned(), file.data(&cache, name)?);
+            }
+        }
+        for (name, input) in setup {
+            let dir = self.work.join(format!("data-{}", name.replace(':', "-")));
+            let script = match input {
+                Input::Cached(_) => continue,
+                Input::Generator(path) => {
+                    fs::create_dir(&dir)?;
+                    fs::copy(path, dir.join("generate.do"))?;
+                    "do generate.do".to_owned()
+                }
+                Input::Sysuse(dataset) => {
+                    fs::create_dir(&dir)?;
+                    format!("sysuse {dataset}, clear")
+                }
+            };
+            self.batch(&dir, &format!("{script}\nsave input.dta"))?;
+            let data = fs::read(dir.join("input.dta"))
+                .with_context(|| format!("failed to prepare {name}, see {}", dir.display()))?;
+            ensure!(!data.is_empty(), "empty input {name}");
+            self.inputs.insert(name.to_owned(), data);
+        }
+        Ok(())
+    }
+
+    fn stage_inputs(&self, case: &Case, dir: &Path) -> Result<()> {
+        let mut hashes = String::new();
+        for (alias, name) in case.inputs() {
+            let bytes = self
+                .inputs
+                .get(name)
+                .with_context(|| format!("missing input {name}"))?;
+            fs::write(dir.join(format!("{alias}.dta")), bytes)?;
+            writeln!(hashes, "{:x}  {alias}.dta  {name}", Sha256::digest(bytes))?;
+        }
+        fs::write(dir.join("inputs.sha256"), hashes)?;
+        Ok(())
     }
 
     fn run(
@@ -172,7 +236,7 @@ impl Runner {
     ) -> Result<Observations> {
         let dir = self.work.join(format!("{id}-{variant:?}"));
         fs::create_dir(&dir)?;
-        fs::copy(self.input(&case.input)?, dir.join("input.dta"))?;
+        self.stage_inputs(case, &dir)?;
         fs::copy(fixtures().join("observe.do"), dir.join("observe.do"))?;
         let staged = case.indent_calls(driver)?;
         let path = dir.join("driver.do");
@@ -195,6 +259,13 @@ impl Runner {
         )?;
         fs::write(path, source)?;
         let mut script = String::from("use input.dta\ndo resolve.do\ndo driver.do\n");
+        if let Some(mata) = &case.mata {
+            writeln!(
+                script,
+                "log using mata.log, text name(mata_entry)\nmata: mata which {}()\nlog close mata_entry",
+                mata.function
+            )?;
+        }
         for command in &case.commands {
             writeln!(script, "quietly program list {command}")?;
         }
@@ -213,6 +284,16 @@ impl Runner {
         complete(&dir, &marker)?;
         let paths = fs::read_to_string(dir.join("paths.txt"))?;
         resolution.verify(&paths)?;
+        if let Some(mata) = &case.mata {
+            let library = mata.library.strip_suffix(".mlib").unwrap();
+            let function = format!("{}():", mata.function);
+            let log = fs::read_to_string(dir.join("mata.log"))?;
+            ensure!(
+                log.lines()
+                    .any(|line| line.split_whitespace().eq([function.as_str(), library])),
+                "missing Mata resolution {function} {library}"
+            );
+        }
         let observed = Observations::read(&dir, case)?;
         if id == "estout" && variant == Variant::Original {
             observed.control(case)?;
@@ -266,7 +347,7 @@ impl Runner {
             Variant::Combined,
             Variant::Caller,
         ] {
-            if tree.blocked() && variant.package() {
+            if variant.package() && (tree.blocked() || case.mata.is_some()) {
                 continue;
             }
             self.run(id, case, &tree, variant, &driver)
@@ -276,6 +357,8 @@ impl Runner {
         }
         let status = if tree.blocked() {
             "BLOCKED package variants, caller matched"
+        } else if case.mata.is_some() {
+            "compiled Mata library, caller matched"
         } else if case.refused.is_empty() {
             "3 package variants and caller matched"
         } else {
@@ -297,6 +380,46 @@ fn complete(dir: &Path, marker: &str) -> Result<()> {
             fs::read_to_string(dir.join(name)).with_context(|| format!("missing {name}"))?;
         ensure!(actual == marker, "wrong marker in {name}");
     }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn isolated_inputs() -> Result<()> {
+    let mut runner = Runner::with_executable(Path::new("/usr/bin/true"))?;
+    let manifest = Manifest::load()?;
+    let cases = cases::load(&manifest)?;
+    let name = "csdid/mpdta.dta";
+    let Input::Cached(file) = manifest.input(name)? else {
+        unreachable!()
+    };
+    let cache = runner.work.join("cache");
+    fs::create_dir_all(cache.join("csdid"))?;
+    fs::write(cache.join(name), b"corrupt")?;
+    let err = file.data(&cache, name).unwrap_err();
+    assert!(err.to_string().contains("hash mismatch"));
+    runner
+        .inputs
+        .insert(name.to_owned(), fs::read(cache.join(name))?);
+    runner
+        .inputs
+        .insert("sysuse:auto".to_owned(), b"auto".to_vec());
+    runner.inputs.insert("panel".to_owned(), b"panel".to_vec());
+    for id in ["csdid_mpdta", "csdid_cov", "moremata"] {
+        let case = &cases[id];
+        for variant in [Variant::Original, Variant::Caller] {
+            let dir = runner.work.join(format!("{id}-{variant:?}"));
+            fs::create_dir(&dir)?;
+            runner.stage_inputs(case, &dir)?;
+            for (alias, source) in case.inputs() {
+                let path = dir.join(format!("{alias}.dta"));
+                assert_eq!(fs::read(&path)?, runner.inputs[source]);
+                fs::write(path, b"changed")?;
+            }
+        }
+    }
+    assert_eq!(fs::read(cache.join(name))?, b"corrupt");
+    fs::remove_dir_all(runner.work)?;
     Ok(())
 }
 
@@ -331,7 +454,9 @@ fn packages() -> Result<()> {
     let mut cases = cases::load(&manifest)?;
     let total = cases.len();
     cases::select(&mut cases, env::var_os("STUFF_STATA_CASE").as_deref())?;
+    runner.prepare_inputs(&cases, &manifest)?;
     let mut blocked = Vec::new();
+    let mut compiled = Vec::new();
     let mut refused = BTreeSet::new();
     let mut exercised = BTreeSet::new();
     for (id, case) in &cases {
@@ -346,7 +471,9 @@ fn packages() -> Result<()> {
         })?;
         if skipped {
             blocked.push(id.as_str());
-        } else {
+        } else if case.mata.is_some() {
+            compiled.push(id.as_str());
+        } else if manifest.primary().contains(case.package.as_str()) {
             exercised.insert(&case.package);
         }
         for file in &case.refused {
@@ -354,18 +481,22 @@ fn packages() -> Result<()> {
         }
     }
     let count = cases.len();
-    let transformed = count - blocked.len();
+    let transformed = count - blocked.len() - compiled.len();
     let matched = 3 * transformed;
-    let summary = format!(
+    let mut summary = format!(
         "Stata {}: {count}/{total} cases, {}/{} primary distributions with changed commands.\n\
          {count} originals, {matched} matched package variants, {count} matched callers, {} comparisons in total.\n\
-         {} blocked package variants {blocked:?}. Refused files {refused:?}.",
+         {} blocked package variants {blocked:?}. Compiled Mata callers {compiled:?}. Refused files {refused:?}.",
         runner.build.context("zero executed cases")?.trim(),
         exercised.len(),
         manifest.primary().len(),
         matched + count,
         3 * blocked.len()
     );
+    for id in cases.keys() {
+        let hashes = fs::read_to_string(runner.work.join(format!("{id}-Original/inputs.sha256")))?;
+        writeln!(summary, "\n{id}\n{hashes}")?;
+    }
     eprintln!("{summary}");
     fs::write(runner.work.join("summary.txt"), summary)?;
     Ok(())

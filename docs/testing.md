@@ -113,7 +113,7 @@ env STUFF_STATA=/opt/stata/19/stata-se \
 
 ### SSC packages
 
-The test runs private copies of SSC packages and their dependencies. Some packages require compiled Mata libraries stored outside Git. The test takes these libraries from `target/ssc/` even when the packages are already installed in Stata.
+The test runs private copies of SSC packages and their dependencies. The runner uses compiled Mata libraries and datasets from `target/ssc/`. These files stay outside Git.
 
 Run `prepare_ssc.py` before the first package test. The script requires Python 3.11 or later. It downloads missing files into `target/ssc/` and verifies their SHA-256 hashes against the [manifest](../tests/fixtures/ssc/manifest.toml).
 
@@ -127,13 +127,30 @@ The optional `--verify` flag checks the existing cache offline.
 python3 scripts/prepare_ssc.py --verify
 ```
 
-For each [case](../tests/fixtures/stata/cases/), the test runs Stata on the same simulated data throughout.
+Use `--data csdid/mpdta.dta` to prepare just the county teen-employment panel.
+The manifest records the original SSC path, attribution, and usage information
+separately from the software license. The `packages` test downloads missing
+datasets for the selected cases before starting Stata. It checks every selected
+dataset against its pin, including on offline runs with a populated cache.
+
+Each [case](../tests/fixtures/stata/cases/) names its initial `input.dta` with
+`input`. Use a project generator such as `panel`, a local dataset such as
+`sysuse:auto`, or a pinned SSC file such as `csdid/mpdta.dta`. Extra inputs
+use a map such as `inputs = { panel = "panel" }` for `panel.dta`. The runner
+prepares each source once and writes fresh copies for every variant. The
+project's panel generator fixes the seed for each random draw.
+
+Case IDs can share a command. Each primary distribution needs a case.
+Additional cases can target dependencies and source-only distributions.
+A direct Mata case declares its `function` and `library` under `[mata]`.
+The runner checks the resolved library and compares the original and formatted
+caller results for compiled functions.
 
 - The runner records the original package's results.
 - Where possible, it repeats the run with formatting, safe fixes, and both together.
 - The results must match the original, including when only the script calling the package is formatted.
 
-`STUFF_STATA_CASE` selects one case or a comma-separated list such as `estout,csdid`. The `packages` test runs the selected cases one at a time.
+`STUFF_STATA_CASE` selects one case or a comma-separated list such as `csdid_mpdta,csdid_cov,moremata`. The `packages` test runs the selected cases one at a time.
 
 **Optional setup check**
 
@@ -192,5 +209,5 @@ end
 
 Each run prints the path to a private temporary directory after `Stata logs:`. Keep its contents local because the logs may contain license details and vendor source.
 
-- For `packages`, `summary.txt` lists completed comparisons, blocked variants, and refused files. If a case fails before the summary is written, its variant directory may contain `run.log`, `paths.txt`, and `observations.txt`.
+- For `packages`, `summary.txt` lists the Stata build, input hashes, completed comparisons, blocked variants, and refused files. Each variant records its starting files in `inputs.sha256`. If a case fails before the summary is written, its variant directory may contain `run.log`, `paths.txt`, and `observations.txt`.
 - For `installed_sources`, `installed-summary.json` gives totals and `installed.jsonl` records each file's outcome. A known parser refusal must match the reviewed path, SHA-256 hash, and diagnostic. A new refusal fails the test.

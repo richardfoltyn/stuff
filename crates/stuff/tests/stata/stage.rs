@@ -1,6 +1,6 @@
 //! Keep each package and every dependency in its own directory, including
 //! different generations that install identically named commands.
-use super::{Case, Variant, root};
+use super::{Case, Variant, cases::identifier, fixtures, root};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -28,12 +28,52 @@ struct Package {
 }
 
 #[derive(Deserialize)]
-struct File {
+pub(super) struct File {
+    provenance: Option<String>,
+    usage: Option<String>,
     install: PathBuf,
     sha256: String,
     role: String,
     #[serde(default)]
     local: bool,
+}
+
+pub(super) enum Input<'a> {
+    Generator(PathBuf),
+    Sysuse(&'a str),
+    Cached(&'a File),
+}
+
+impl File {
+    fn read(&self, base: &Path, path: &Path) -> Result<Vec<u8>> {
+        ensure!(clean(path), "invalid install path {}", path.display());
+        let src = base.join(path);
+        let bytes = fs::read(&src).with_context(|| {
+            format!(
+                "missing {}. Prepare local assets with scripts/prepare_ssc.py",
+                path.display()
+            )
+        })?;
+        ensure!(
+            format!("{:x}", Sha256::digest(&bytes)) == self.sha256,
+            "hash mismatch for {}",
+            path.display()
+        );
+        Ok(bytes)
+    }
+
+    pub(super) fn data(&self, cache: &Path, name: &str) -> Result<Vec<u8>> {
+        let path = Path::new(name);
+        ensure!(clean(path), "invalid data path {name}");
+        let src = cache.join(path);
+        if src.exists() {
+            ensure!(
+                src.canonicalize()? == cache.canonicalize()?.join(path),
+                "unsafe data path {name}"
+            );
+        }
+        self.read(cache, path)
+    }
 }
 
 pub(super) struct Tree {
@@ -89,6 +129,44 @@ impl Manifest {
             .collect()
     }
 
+    pub(super) fn input<'a>(&'a self, name: &'a str) -> Result<Input<'a>> {
+        if let Some(dataset) = name.strip_prefix("sysuse:") {
+            ensure!(identifier(dataset), "invalid sysuse dataset {name}");
+            return Ok(Input::Sysuse(dataset));
+        }
+        if let Some((package, install)) = name.split_once('/') {
+            ensure!(
+                clean(Path::new(name))
+                    && !install.contains('/')
+                    && Path::new(install).extension() == Some("dta".as_ref())
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b)),
+                "invalid data path {name}"
+            );
+            let file = self
+                .package
+                .iter()
+                .find(|p| p.name == package)
+                .and_then(|p| {
+                    p.file
+                        .iter()
+                        .find(|f| f.role == "data" && f.local && f.install == Path::new(install))
+                })
+                .with_context(|| format!("unknown SSC data {name}"))?;
+            ensure!(
+                file.provenance.as_ref().is_some_and(|s| !s.is_empty())
+                    && file.usage.as_ref().is_some_and(|s| !s.is_empty()),
+                "missing provenance or usage for {name}"
+            );
+            return Ok(Input::Cached(file));
+        }
+        ensure!(identifier(name), "invalid input {name}");
+        let path = fixtures().join("data").join(format!("{name}.do"));
+        ensure!(path.is_file(), "unknown generator {name}");
+        Ok(Input::Generator(path))
+    }
+
     pub(super) fn validate(&self, case: &Case) -> Result<()> {
         let target = self
             .package
@@ -101,6 +179,18 @@ impl Manifest {
             target.name,
             target.version
         );
+        if let Some(mata) = &case.mata {
+            ensure!(
+                identifier(&mata.function)
+                    && Path::new(&mata.library).extension() == Some("mlib".as_ref())
+                    && target
+                        .file
+                        .iter()
+                        .any(|f| { f.role == "runtime" && f.install == Path::new(&mata.library) }),
+                "invalid Mata entry in {}",
+                target.name
+            );
+        }
         for cmd in &case.commands {
             let file = format!("{cmd}.ado");
             ensure!(
@@ -139,19 +229,13 @@ impl Tree {
                     continue;
                 }
                 let path = Path::new(&name).join(&file.install);
-                ensure!(clean(&path), "invalid install path {}", path.display());
-                let src = if file.local { assets } else { &ssc };
-                let bytes = fs::read(src.join(&path)).with_context(|| {
-                    format!(
-                        "missing {}. Prepare local assets with scripts/prepare_ssc.py",
-                        path.display()
-                    )
-                })?;
                 ensure!(
-                    format!("{:x}", Sha256::digest(&bytes)) == file.sha256,
-                    "hash mismatch for {}",
+                    clean(&file.install),
+                    "invalid install path {}",
                     path.display()
                 );
+                let src = if file.local { assets } else { &ssc };
+                let bytes = file.read(src, &path)?;
                 if name == case.package && matches!(file.role.as_str(), "source" | "example") {
                     target.insert(path.clone());
                 }
@@ -180,11 +264,14 @@ impl Tree {
             .iter()
             .map(|c| locate(&format!("{c}.ado"), true))
             .collect::<Result<_>>()?;
-        let helpers = case
+        let mut helpers = case
             .helpers
             .iter()
             .map(|h| locate(h, false))
-            .collect::<Result<_>>()?;
+            .collect::<Result<Vec<_>>>()?;
+        if let Some(mata) = &case.mata {
+            helpers.push(Path::new(&case.package).join(&mata.library));
+        }
         Ok(Self {
             files,
             target,
@@ -305,6 +392,29 @@ impl Tree {
         fs::write(dir.join("resolved.sha256"), digests)?;
         Ok(Resolution { expected, changed })
     }
+}
+
+#[test]
+fn invalid_inputs() -> Result<()> {
+    let manifest = Manifest::load()?;
+    for name in [
+        "unknown",
+        "sysuse:../auto",
+        "csdid/unknown.dta",
+        "csdid/csdid.ado",
+        "../mpdta.dta",
+        "csdid/../mpdta.dta",
+        "/csdid/mpdta.dta",
+        "csdid\\mpdta.dta",
+    ] {
+        assert!(manifest.input(name).is_err(), "{name}");
+    }
+    let Input::Cached(file) = manifest.input("csdid/mpdta.dta")? else {
+        unreachable!()
+    };
+    let err = file.data(&fixtures(), "csdid/mpdta.dta").unwrap_err();
+    assert!(err.to_string().contains("missing"));
+    Ok(())
 }
 
 #[test]

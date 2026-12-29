@@ -483,7 +483,7 @@ file = [
     { path = "d/dipt.ado", install = "dipt.ado", role = "source", sha256 = "e56dbddee13416630e0392de10f6d6396a60cbc89afe1315a4496936be6ed44c" },
     { path = "d/dipt.sthlp", install = "dipt.sthlp", role = "help", sha256 = "df2990b8ac579a8f066b7e53ab15e170a457b5a48aadfae7f62fccae6ad738a5" },
     { path = "l/lcsdid_v2.mlib", install = "lcsdid_v2.mlib", role = "runtime", local = true, sha256 = "e773bf35edbfb5c3214af7c48c2863a9db7920caec21b3cb950eaa1519fb97d0" },
-    { path = "m/mpdta.dta", install = "mpdta.dta", role = "data", local = true, sha256 = "114e742ed979adb595e5642eda0262f00bd27f3570caa1ceecffa92d898326ae" },
+    { path = "m/mpdta.dta", install = "mpdta.dta", role = "data", local = true, provenance = "Callaway and Sant'Anna (2021), county teen employment, https://bcallaway11.github.io/did/reference/mpdta.html", usage = "Local examples in csdid.sthlp. No separate redistribution grant identified for the SSC file.", sha256 = "114e742ed979adb595e5642eda0262f00bd27f3570caa1ceecffa92d898326ae" },
     { path = "t/tsvmat.ado", install = "tsvmat.ado", role = "source", sha256 = "4a60120a02368d16b4d455661159abd31dca57af511a35ec4e8f3681414cd404" },
     { path = "t/tsvmat.sthlp", install = "tsvmat.sthlp", role = "help", sha256 = "df2990b8ac579a8f066b7e53ab15e170a457b5a48aadfae7f62fccae6ad738a5" },
 ]

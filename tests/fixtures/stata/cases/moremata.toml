@@ -1,0 +1,11 @@
+package = "moremata"
+version = "2026-01-11"
+input = "sysuse:auto"
+inputs = { panel = "panel" }
+scalars = ["median_price", "median_x"]
+absolute = 1e-10
+relative = 1e-10
+
+[mata]
+function = "mm_median"
+library = "lmoremata.mlib"

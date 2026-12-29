@@ -15,7 +15,7 @@ struct Outcome {
     format: String,
 }
 
-fn identifier(name: &str) -> bool {
+pub(super) fn identifier(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 32
         && !name.as_bytes()[0].is_ascii_digit()
@@ -36,13 +36,25 @@ fn unique(names: &[String], valid: fn(&str) -> bool) -> bool {
 }
 
 impl Case {
+    pub(super) fn inputs(&self) -> impl Iterator<Item = (&str, &str)> {
+        std::iter::once(("input", self.input.as_str())).chain(
+            self.inputs
+                .iter()
+                .map(|(name, source)| (name.as_str(), source.as_str())),
+        )
+    }
+
     // The reviewed drivers put direct calls at the start of a physical line.
     // Vary only their indentation, leaving setup and result extraction alone.
     pub(super) fn indent_calls(&self, driver: &str) -> Result<String> {
         let mut staged = String::new();
         for line in driver.split_inclusive('\n') {
             let first = line.trim_start().split([' ', ',']).next().unwrap();
-            if self.commands.iter().any(|command| command == first) {
+            if self.commands.iter().any(|command| command == first)
+                || self.mata.as_ref().is_some_and(|mata| {
+                    first == "mata:" && line.contains(&format!("{}(", mata.function))
+                })
+            {
                 staged.push_str("    ");
             }
             staged.push_str(line);
@@ -54,8 +66,12 @@ impl Case {
     fn validate(&self, manifest: &Manifest, outcomes: &BTreeMap<String, Outcome>) -> Result<()> {
         manifest.validate(self)?;
         ensure!(
-            identifier(&self.input) && !self.commands.is_empty(),
-            "invalid input or no command"
+            self.commands.is_empty() == self.mata.is_some(),
+            "declare commands or a Mata function"
+        );
+        ensure!(
+            !self.inputs.contains_key("input") && self.inputs.keys().all(|name| identifier(name)),
+            "invalid input name"
         );
         ensure!(
             [self.absolute, self.relative]
@@ -140,7 +156,6 @@ pub(super) fn load(manifest: &Manifest) -> Result<BTreeMap<String, Case>> {
     let dir = fixtures().join("cases");
     let mut pending = files(&dir)?;
     let mut inputs = BTreeSet::new();
-    let mut entries = BTreeSet::new();
     let mut cases = BTreeMap::new();
     for file in pending.clone() {
         let Some(id) = file.strip_suffix(".toml") else {
@@ -155,13 +170,11 @@ pub(super) fn load(manifest: &Manifest) -> Result<BTreeMap<String, Case>> {
             toml::from_str(&fs::read_to_string(dir.join(&file))?).with_context(|| file.clone())?;
         case.validate(manifest, &outcomes)
             .with_context(|| file.clone())?;
-        for command in &case.commands {
-            ensure!(
-                entries.insert((case.package.clone(), command.clone())),
-                "duplicate entry {command} in {id}"
-            );
+        for (_, name) in case.inputs() {
+            if let super::stage::Input::Generator(path) = manifest.input(name)? {
+                inputs.insert(path.file_name().unwrap().to_string_lossy().into_owned());
+            }
         }
-        inputs.insert(format!("{}.do", case.input));
         cases.insert(id.to_owned(), case);
     }
     ensure!(
@@ -178,9 +191,9 @@ pub(super) fn load(manifest: &Manifest) -> Result<BTreeMap<String, Case>> {
         .collect::<BTreeSet<_>>();
     let primary = manifest.primary();
     ensure!(
-        covered == primary,
-        "missing or unexpected distributions: {:?}",
-        covered.symmetric_difference(&primary).collect::<Vec<_>>()
+        primary.is_subset(&covered),
+        "missing primary distributions: {:?}",
+        primary.difference(&covered).collect::<Vec<_>>()
     );
     Ok(cases)
 }
@@ -221,7 +234,20 @@ fn case_selection() -> Result<()> {
 
 #[test]
 fn offline_inventory() -> Result<()> {
-    for (id, case) in load(&Manifest::load()?)? {
+    let manifest = Manifest::load()?;
+    let cases = load(&manifest)?;
+    let mut selected = cases.clone();
+    select(&mut selected, Some(OsStr::new("csdid_mpdta,csdid_cov")))?;
+    assert_eq!(selected.len(), 2);
+    assert_eq!(
+        selected["csdid_mpdta"].commands,
+        selected["csdid_cov"].commands
+    );
+    assert_eq!(selected["csdid_mpdta"].input, selected["csdid_cov"].input);
+    let mut duplicate = cases["csdid_mpdta"].clone();
+    duplicate.commands.push("csdid".to_owned());
+    assert!(duplicate.validate(&manifest, &BTreeMap::new()).is_err());
+    for (id, case) in cases {
         let driver = fs::read_to_string(fixtures().join("cases").join(format!("{id}.do")))?;
         let staged = case.indent_calls(&driver)?;
         let formatted = stuff_stata_formatter::format_module_source(

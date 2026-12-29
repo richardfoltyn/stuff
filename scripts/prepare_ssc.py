@@ -17,11 +17,14 @@ MANIFEST = ROOT / 'tests' / 'fixtures' / 'ssc' / 'manifest.toml'
 
 def prepare(path: Path, url: str, expected: str, verify: bool) -> None:
     """Check a cached file or fetch its original bytes without executing it."""
-    if not path.resolve().is_relative_to(CACHE.resolve()):
+    if path.resolve() != CACHE.resolve() / path.relative_to(CACHE):
         raise ValueError(f'Invalid SSC cache path {path}')
 
     cached = path.is_file()
-    if cached or verify:
+    if verify and not cached:
+        raise FileNotFoundError(f'Missing SSC asset {path}')
+
+    if cached:
         data = path.read_bytes()
     else:
         with urlopen(url, timeout=30) as response:
@@ -41,18 +44,34 @@ def main() -> None:
     parser.add_argument(
         '--verify', action='store_true', help='Verify cached files only'
     )
+    parser.add_argument(
+        '--data', nargs='+', help='Prepare only the named package/file.dta inputs'
+    )
     args = parser.parse_args()
     manifest = tomllib.loads(MANIFEST.read_text(encoding='utf-8'))
-    count = 0
+    selected = set(args.data or ())
+    assets = {}
 
     for package in manifest['package']:
         base = package.get('base_url', manifest['base_url'])
         for file in package['file']:
             if file.get('local'):
-                path = CACHE / package['name'] / file['install']
-                prepare(path, base + file['path'], file['sha256'], args.verify)
-                count += 1
-    print(f'Verified {count} local SSC assets in {CACHE}')
+                name = f'{package["name"]}/{file["install"]}'
+                if file['role'] == 'data':
+                    if not file.get('provenance') or not file.get('usage'):
+                        raise ValueError(f'Missing provenance or usage for {name}')
+                elif selected:
+                    continue
+
+                if not selected or name in selected:
+                    assets[name] = (base + file['path'], file['sha256'])
+
+    if unknown := selected.difference(assets):
+        parser.error(f'Unknown SSC data {sorted(unknown)}')
+
+    for name, (url, digest) in assets.items():
+        prepare(CACHE / name, url, digest, args.verify)
+    print(f'Verified {len(assets)} local SSC assets in {CACHE}')
 
 
 if __name__ == '__main__':
