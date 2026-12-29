@@ -135,6 +135,10 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 - [ppmlhdfe](../tests/fixtures/stata/cases/ppmlhdfe.do) fits a Poisson model to `events` in all 960 rows of the simulated `panel`, including zeros. The predictors are `x` and `treated`. It absorbs unit and period fixed effects and checks convergence, sample membership, and positive fitted means.
 - [ppmlhdfe_exposure](../tests/fixtures/stata/cases/ppmlhdfe_exposure.do) adds varying service exposure and seeded accident counts to the 960 rows of `panel`, then adds eight observations for a group with no accidents. It compares exposure and log-offset fits with explicit group indicators in `poisson`, including predictions and clustered covariance. The default algorithm counts the eight exclusions during singleton removal. `separation(ir)` counts the same rows as separated.
 
+### ranktest
+
+- [ranktest_auto](../tests/fixtures/stata/cases/ranktest_auto.do) adapts the 2.0.03 certification loop to `ranktest` 2.0.04 and all 74 cars in `sysuse:auto`. It compares both canonical correlations for `(price mpg)` and `(weight length turn trunk)` with `canon`. Each fit runs with and without a constant, using no weights, frequency weights or analytic weights. The test weights are row numbers after sorting by make.
+
 ### reghdfe
 
 - [reghdfe](../tests/fixtures/stata/cases/reghdfe.do) regresses `y` on `endog` and `x` in all 960 rows of the simulated `panel` with unit and period fixed effects. It checks convergence and verifies that fitted values plus residuals recover the outcome.

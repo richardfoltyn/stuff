@@ -1,0 +1,12 @@
+package = "ranktest"
+version = "2.0.04"
+input = "sysuse:auto"
+commands = ["ranktest"]
+matrices = [
+    "tests",
+    "rk_plain_cons", "rk_plain_noconstant",
+    "rk_fw_cons", "rk_fw_noconstant",
+    "rk_aw_cons", "rk_aw_noconstant",
+]
+absolute = 1e-10
+relative = 1e-10
