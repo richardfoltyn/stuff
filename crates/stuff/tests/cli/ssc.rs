@@ -80,7 +80,7 @@ struct Structure<'a> {
 fn expanded(text: &str) -> &str {
     match text {
         "cou" => "count",
-        "desc" => "describe",
+        "d" | "desc" => "describe",
         "l" | "li" => "list",
         "mat" => "matrix",
         "di" | "dis" | "disp" => "display",

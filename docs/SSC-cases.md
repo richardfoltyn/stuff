@@ -4,7 +4,7 @@ The licensed `packages` test runs the cases below. Each case ID links to its Sta
 
 The runner compares each case's original results with those from formatting the caller. Where supported, it also compares package formatting, safe fixes, and both together. The [case files](../tests/fixtures/stata/cases/) specify the outputs and numerical tolerances.
 
-The offline [SSC source tests](../crates/stuff/tests/ssc.rs) also cover packages without a licensed case. These include the source-only fixtures `apc`, `byperron`, `freduse`, `ipfraking`, and `oaxaca`.
+The offline [SSC source tests](../crates/stuff/tests/ssc.rs) verify the package inventory and hashes. The manifest marks partial distributions as `source-only`. A case can still run when the pinned sources include all commands and helpers it needs.
 
 The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC datasets into `target/ssc/` on demand. It checks each file against the [manifest](../tests/fixtures/ssc/manifest.toml). The datasets stay out of Git.
 
@@ -64,6 +64,10 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 
 - [fcollapse](../tests/fixtures/stata/cases/fcollapse.do) aggregates `value` by `group` in the nine-row `cross_section` fixture. It checks that North and South each have four nonmissing values and that their sums are −92 and 121, respectively. A parser refusal blocks package variants for this case.
 - [fsort](../tests/fixtures/stata/cases/fsort.do) sorts the nine rows of the `cross_section` fixture by `value` and `id`. It checks tie order and the position of the extended missing value. Package variants exclude `fcollapse.ado`.
+
+### ipfraking
+
+- [ipfraking](../tests/fixtures/stata/cases/ipfraking.do) uses the [trips generator](../tests/fixtures/stata/data/trips.do) adapted from Kolenikov’s example. It simulates 96,783 passengers and 3,654 survey responses across 21 stations and five dayparts. It uses the same collapsed cells for the sample and population. Both raking and linear weighting must recover the population totals for 42 boarding cells and 24 alighting cells.
 
 ### ivreg2
 

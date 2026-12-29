@@ -1,0 +1,12 @@
+package = "ipfraking"
+version = "2018-05-12"
+input = "trips"
+commands = ["wgtcellcollapse", "ipfraking"]
+matrices = [
+    "on_target", "off_target", "resid_on_raked", "resid_off_raked",
+    "resid_on_linear", "resid_off_linear",
+]
+variables = ["personid", "daypart", "board_id", "alight_id", "on_cell", "off_cell", "raked", "linear"]
+approximate = ["raked", "linear"]
+absolute = 1e-10
+relative = 1e-10

@@ -39,7 +39,9 @@ file = [
     { install = "LICENSE", role = "notice", sha256 = "3fb86ad2fc6f9ee1bada36000b8a6905b492caab81e3601c2592a3d6504d803a" },
     { install = "NOTICE", role = "notice", sha256 = "d616b639a4901f060e17eb87bf50d547cb34567de3e875cb3418f5a937c71182" },
     { path = "i/ipfraking-examples.do", install = "ipfraking-examples.do", role = "example", baseline = true, sha256 = "df1f63e2110471b912638bab2ce11f7964b74cc04dcb37ce4610e8cdb044f9fb" },
+    { path = "i/ipfraking.ado", install = "ipfraking.ado", role = "source", sha256 = "138d92ac614c3077780fb7bb0e76848be67ec1377f7fe877f9c6ecdbd614f7ed" },
     { path = "i/ipfraking.pkg", install = "ipfraking.pkg", role = "record", sha256 = "22556d97c1f906b2c48c09cfd535d27073bd543a98855f554437822cb226e0e9" },
+    { path = "w/wgtcellcollapse.ado", install = "wgtcellcollapse.ado", role = "source", sha256 = "61c27f99028a303379645d12e48fa521e778dc9b1f8499b0c3ace8a46eba9dfd" },
     { path = "w/wgtcollapse-example.do", install = "wgtcollapse-example.do", role = "example", baseline = true, sha256 = "f7331b4d937e6451c24ebccfe838d204770350aeb59a67a965ee51ffb3cb8c53" },
 ]
 
