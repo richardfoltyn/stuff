@@ -63,6 +63,23 @@ mod tests {
     }
 
     #[test]
+    fn star_comment_skips_section_fences() {
+        let settings = LinterSettings::for_rule(Rule::StarComment);
+        let source = "*******************\n*  -----------\n\t*\t══ \t\n***\n";
+        let result = lint_only(Path::new("-"), &settings, Noqa::Enabled, source);
+        assert!(result.diagnostics.is_empty());
+        let fixed = lint_fix(
+            Path::new("-"),
+            Noqa::Enabled,
+            UnsafeFixes::Hint,
+            &settings,
+            "***\n**\n*\n* x\n* --=\n",
+        )
+        .unwrap();
+        assert_eq!(fixed.transformed, "***\n// *\n//\n// x\n// --=\n");
+    }
+
+    #[test]
     fn star_comment() {
         let source = include_str!("../../../resources/test/fixtures/comments/C001.do");
         let expected = include_str!("../../../resources/test/fixtures/comments/C001.fixed.do");

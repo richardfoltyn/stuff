@@ -176,6 +176,12 @@ pub(crate) fn leading(
         let own = cursor == TextSize::default()
             || &source[..cursor.to_usize()] == "\u{feff}"
             || raw.contains(['\n', '\r']);
+        if own && stuff_stata_index::is_section_fence(&source[token.range()]) {
+            verbatim(TextRange::new(cursor, token.end()), f);
+            cursor = token.end();
+            blank = false;
+            continue;
+        }
         let suppressed = f.context().comments.suppressed(token.start());
         let touches_block = gap.is_empty() && source[..cursor.to_usize()].ends_with("*/");
         if suppressed && f.context().comments.suppressed(cursor) {

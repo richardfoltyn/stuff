@@ -1,6 +1,25 @@
 mod comment_ranges;
 pub use comment_ranges::CommentRanges;
 
+/// Match a standalone line comment with at least two copies of one character.
+#[must_use]
+pub fn is_section_fence(comment: &str) -> bool {
+    if comment.starts_with("///") || comment.starts_with("*!") {
+        return false;
+    }
+    let Some(body) = comment
+        .strip_prefix("//")
+        .or_else(|| comment.strip_prefix('*'))
+    else {
+        return false;
+    };
+    let mut chars = body.trim_matches([' ', '\t']).chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    !first.is_whitespace() && chars.next() == Some(first) && chars.all(|c| c == first)
+}
+
 /// Match a line comment body, excluding the marker. A star conversion
 /// must not turn inert text into an active formatting directive.
 #[must_use]

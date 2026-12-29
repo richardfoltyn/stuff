@@ -82,6 +82,20 @@ fn standalone_block_comment_preserves_eof_bytes() {
 }
 
 #[test]
+fn section_fences_preserve_spacing_and_blank_lines() {
+    let options = StataFormatOptions::default();
+    let source = "display 1\n\n\n\n//-------------------\n// =========\n*******************\n*  -----------\ndisplay 2\n";
+    assert_format(source, source, &options);
+    let tabs = "\r\n\r\n\t//\t══ \t\r\n\r\n\r\n\r\n\t*\t--\t \r\n";
+    assert_format(tabs, tabs, &options);
+    assert_format(
+        "display 1 //---  \n\n\n\n//-=-\n// \t\n//x \n",
+        "display 1  // ---\n\n// -=-\n//\n// x\n",
+        &options,
+    );
+}
+
+#[test]
 fn metadata_keeps_its_column() {
     let source =
         "  *! private\nprogram define p\r\n*! version 1\r\nif 1 {\n\t*! note\n* comment\n}\nend\n";
