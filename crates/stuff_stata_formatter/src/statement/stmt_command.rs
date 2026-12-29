@@ -1,6 +1,6 @@
 use crate::{
     FormatNodeRule, StataFormatter,
-    builders::{Separator, piece},
+    builders::{Separator, piece, punctuation},
     comments::between,
     expression::FormatExpr,
     other::{
@@ -9,9 +9,9 @@ use crate::{
         weight::FormatWeight,
     },
 };
-use ruff_formatter::prelude::*;
+use ruff_formatter::{format_args, prelude::*};
 use ruff_text_size::{Ranged, TextRange};
-use stuff_stata_ast::{StmtCommand, token::TokenKind as K};
+use stuff_stata_ast::{Expr, Operator, StmtCommand, token::TokenKind as K};
 
 pub(super) struct FormatStmtCommand;
 
@@ -94,6 +94,17 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
             FormatPlot.fmt_fields(plot, f)?;
         } else if Some(start) == first_option {
             break;
+        } else if token.kind() == K::Name
+            && &source[token.range()] == "if"
+            && let Some(expr @ Expr::BinOp(binary)) = &node.qualifier
+            && matches!(binary.op, Operator::And | Operator::Or)
+            && !f.context().preserve_line_breaks
+            && f.context()
+                .significant(TextRange::new(token.end(), args.end()))
+                .next()
+                .is_some_and(|next| next.start() == expr.start())
+        {
+            qualifier(token.range(), expr, f)?;
         } else if let Some(expr) = [&node.assignment, &node.expression, &node.qualifier]
             .into_iter()
             .flatten()
@@ -127,6 +138,45 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
         }
     }
     Ok(())
+}
+
+/// Prefer the entire qualifier on one line. Otherwise group each logical
+/// operator with its operand so the next continuation marker counts toward
+/// the current line's width. Parenthesized subexpressions stay together.
+fn qualifier(keyword: TextRange, expr: &Expr, f: &mut StataFormatter) -> FormatResult<()> {
+    fn collect_terms<'a>(expr: &'a Expr, terms: &mut Vec<&'a Expr>) {
+        if let Expr::BinOp(binary) = expr
+            && matches!(binary.op, Operator::And | Operator::Or)
+        {
+            collect_terms(&binary.left, terms);
+            collect_terms(&binary.right, terms);
+        } else {
+            terms.push(expr);
+        }
+    }
+
+    let mut terms = Vec::new();
+    collect_terms(expr, &mut terms);
+    let marker = format_with(|f| piece(keyword, Separator::Soft, f)).memoized();
+    let first = format_with(|f| FormatExpr(Separator::Space).fmt_fields(terms[0], f)).memoized();
+    let rest = format_with(|f: &mut StataFormatter| {
+        for term in &terms[1..] {
+            group(&format_with(|f| {
+                punctuation(Separator::Soft, f)?;
+                FormatExpr(Separator::Space).fmt_fields(term, f)
+            }))
+            .fmt(f)?;
+        }
+        Ok(())
+    })
+    .memoized();
+    best_fitting![
+        format_args![marker, first, rest],
+        format_args![group(&marker).should_expand(true), first, rest],
+        format_args![group(&format_args![marker, first]), rest],
+    ]
+    .with_mode(BestFittingMode::AllLines)
+    .fmt(f)
 }
 
 fn varlist(range: TextRange, f: &mut StataFormatter) -> FormatResult<()> {

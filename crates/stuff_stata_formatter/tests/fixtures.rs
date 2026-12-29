@@ -241,6 +241,31 @@ fn consecutive_additions_fill_continuation_lines() {
 }
 
 #[test]
+fn logical_qualifier_breaks() {
+    let head = "replace model_main = 1";
+    let first = r#"if model_id_name_lower == "deepseek-v3-3.2""#;
+    let rest = r#"& reasoning_effort == "medium" & `common'"#;
+    let input = format!("{head} {first} {rest}\n");
+    for (width, expected) in [
+        (69, format!("{head} ///\n    {first} ///\n    {rest}\n")),
+        (70, format!("{head} {first} ///\n    {rest}\n")),
+        (88, format!("{head} {first} ///\n    {rest}\n")),
+        (89, format!("{head} ///\n    {first} {rest}\n")),
+        (108, input.clone()),
+    ] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        assert_format(&input, &expected, &options);
+    }
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(50).unwrap());
+    assert_format(
+        "replace myvar = 1 if alpha == 1 & beta == 2 & gamma == 3 & delta == 4 & epsilon == 5\n",
+        "replace myvar = 1 if alpha == 1 & beta == 2 ///\n    & gamma == 3 & delta == 4 & epsilon == 5\n",
+        &options,
+    );
+}
+
+#[test]
 fn target_width() {
     for width in [87, 88, 89] {
         let start = format!(
