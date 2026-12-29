@@ -1,0 +1,13 @@
+package = "ivreghdfe"
+version = "1.1.4"
+input = "sysuse:auto"
+commands = ["ivreghdfe"]
+helpers = ["ftools.ado", "reghdfe.mata", "ranktest.ado"]
+matrices = [
+    "coef_plain", "cov_plain", "first_plain",
+    "coef_tol", "cov_tol", "first_tol",
+    "coef_accel", "cov_accel", "first_accel",
+]
+variables = ["make", "rep78", "sample_plain", "sample_tol", "sample_accel"]
+absolute = 1e-10
+relative = 1e-10

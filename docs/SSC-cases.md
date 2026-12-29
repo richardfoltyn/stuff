@@ -96,6 +96,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### ivreghdfe
 
 - [ivreghdfe](../tests/fixtures/stata/cases/ivreghdfe.do) uses all 960 rows of the simulated `panel` to fit `y` on `endog` and `x` with instrument `z` and unit and period fixed effects. It checks the first stage, instrument strength, and the coefficient on `endog`.
+- [ivreghdfe_auto](../tests/fixtures/stata/cases/ivreghdfe_auto.do) uses the 69 cars in `sysuse:auto` with repair ratings. It instruments length with `gear_ratio` in a price regression that controls for weight and absorbs repair ratings. It checks three solver settings against explicit indicators and a direct first-stage regression.
 
 ### moremata
 
