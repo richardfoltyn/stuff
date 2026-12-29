@@ -241,6 +241,64 @@ fn consecutive_additions_fill_continuation_lines() {
 }
 
 #[test]
+fn logical_assignment_packs_continuations() {
+    let expected = r"if 1 {
+    if 1 {
+        if 1 {
+            by hhidpn: generate `fill' = (riwstat == 1) & (wid == `wid') ///
+                & !missing(rwtr_nh_bfill[_n + 1]) & rwtr_nh_bfill[_n + 1] > 0 ///
+                & (rwtresp == 0) & (rwtresp_sum > 0) & (rnhmliv == 1)
+        }
+    }
+}
+";
+    let input = expected.replace(" ///\n                ", " ");
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(80).unwrap());
+    assert_format(&input, expected, &options);
+}
+
+#[test]
+fn operator_chains_preserve_grouping_and_gaps() {
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(26).unwrap());
+    for (input, expected) in [
+        (
+            "gen x=alpha|beta|long_name&y|z\n",
+            "gen x = alpha | beta ///\n    | long_name & y | z\n",
+        ),
+        (
+            "gen x=alpha-beta+long_name*y-z\n",
+            "gen x = alpha - beta ///\n    + long_name * y - z\n",
+        ),
+        (
+            "gen x=alpha/beta*some_long/y*z\n",
+            "gen x = alpha / beta * ///\n    some_long / y * z\n",
+        ),
+        (
+            "gen x=alpha+a-(b-c)-d\n",
+            "gen x = alpha + a ///\n    - (b - c) - d\n",
+        ),
+        (
+            "gen x=alpha*a/(b/c)/d\n",
+            "gen x = alpha * a ///\n    / (b / c) / d\n",
+        ),
+        (
+            "gen x=alpha-beta /// keep\n+gamma-delta\n",
+            "gen x = alpha - beta /// keep\n    + gamma - delta\n",
+        ),
+        (
+            "gen x=a+`b'-c+gamma_long-`d'*e\n",
+            "gen x = a+`b'-c ///\n    + gamma_long-`d'*e\n",
+        ),
+        (
+            "#d ;\ngen x=alpha-beta+gamma\n+delta-epsilon\n;\n#d cr\n",
+            "#d ;\ngen x = alpha - beta + gamma\n    + delta - epsilon\n    ;\n#d cr\n",
+        ),
+    ] {
+        assert_format(input, expected, &options);
+    }
+}
+
+#[test]
 fn function_arguments_fill_continuation_lines() {
     let head = r#"local prefix = regexreplace(regexreplace(strtoname("`prefix'"), "_+","#;
     let input = format!("{head} \"_\"), \"_$\", \"\")\n");
