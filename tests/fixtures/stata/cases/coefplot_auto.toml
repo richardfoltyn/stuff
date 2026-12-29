@@ -1,0 +1,10 @@
+package = "coefplot"
+version = "1.8.8"
+input = "sysuse:auto"
+commands = ["coefplot"]
+variables = [
+    "full_plot", "full_at", "full_df", "full_b", "full_se", "full_ll1", "full_ul1",
+    "kept_plot", "kept_at", "kept_df", "kept_b", "kept_se", "kept_ll1", "kept_ul1",
+]
+absolute = 0
+relative = 0

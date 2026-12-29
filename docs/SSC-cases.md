@@ -36,6 +36,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### coefplot
 
 - [coefplot](../tests/fixtures/stata/cases/coefplot.do) fits `y` on `x` using the six complete rows in the seven-row `regression` fixture. It generates plotting variables without drawing a graph. It checks the slope, standard error, and 95% confidence limits against the fitted model.
+- [coefplot_auto](../tests/fixtures/stata/cases/coefplot_auto.do) fits separate domestic and foreign price regressions in `sysuse:auto` using `mpg`, headroom, trunk, length and turn. It checks model and coefficient order, estimates, standard errors and 95% limits for all slopes and for `keep(mpg turn)`.
 
 ### csdid
 
