@@ -1,0 +1,13 @@
+package = "ivreg210"
+version = "3.1.10"
+input = "sysuse:auto"
+commands = ["ivreg210"]
+scalars = [
+    "se_full", "j_full", "rank_full",
+    "se_partial", "j_partial", "rank_partial", "p_partial",
+    "delta_mpg", "delta_se", "score",
+]
+matrices = ["coef_full", "cov_full", "coef_partial", "cov_partial"]
+variables = ["make", "singleton", "sample_full", "sample_partial"]
+absolute = 1e-10
+relative = 1e-10

@@ -93,6 +93,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### ivreg210
 
 - [ivreg210](../tests/fixtures/stata/cases/ivreg210.do) uses all 960 rows of the simulated `panel` to fit `y` on `endog` and `x` with `z` as the instrument for `endog`. It checks the full sample, first stage, instrument strength, and coefficient range.
+- [ivreg210_auto](../tests/fixtures/stata/cases/ivreg210_auto.do) marks the first car in `sysuse:auto` as a singleton and instruments `mpg` with weight and turn. It tracks changes in the coefficient and standard error after partialling out the singleton. The full model has a missing Hansen J. The partialled model’s J must match the robust score test.
 
 ### ivreghdfe
 
