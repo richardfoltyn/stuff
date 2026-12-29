@@ -15,12 +15,13 @@ pub(crate) fn between(
     f: &mut StataFormatter,
 ) -> FormatResult<()> {
     let source = f.context().source();
-    if f.context().preserve_line_breaks && source[gap].contains(['\n', '\r']) {
-        return leading(gap.end(), false, Position::Next, f);
-    }
+    // Unparsed command arguments can observe the exact whitespace between tokens.
     if separator == Separator::Keep {
         verbatim(gap, f);
         return Ok(());
+    }
+    if f.context().preserve_line_breaks && source[gap].contains(['\n', '\r']) {
+        return leading(gap.end(), false, Position::Next, f);
     }
     let tokens = f.context().tokens();
     let left = tokens.partition_point(|t| t.end() <= gap.start());

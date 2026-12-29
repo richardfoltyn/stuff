@@ -397,6 +397,15 @@ esttab q04 q04_int q04p q04p_int q08_btc q08_btc_int
 }
 
 #[test]
+fn magic_trailing_semicolon_keeps_raw_argument_gaps() {
+    assert_format(
+        "#d ;\ndisplay \"alpha\"\n  \"beta\"\n;\n#d cr\n",
+        "#d ;\ndisplay \"alpha\"\n  \"beta\"\n    ;\n#d cr\n",
+        &StataFormatOptions::default(),
+    );
+}
+
+#[test]
 fn magic_trailing_semicolon_indents_authored_breaks_only() {
     let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(20).unwrap());
     for (options, indent) in [
