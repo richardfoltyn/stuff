@@ -16,6 +16,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 - [two_period](../tests/fixtures/stata/data/two_period.do) generates 240 rows with two outcomes. The panel follows 120 people for two periods. The repeated cross-sections cover 240 distinct people. Both have a treatment effect of 2.
 - `csdid/mpdta.dta` is the Callaway and Sant'Anna county panel distributed with SSC's `csdid`. It covers teen employment and population in 500 US counties from 2003 to 2007. The [SSC manifest](../tests/fixtures/ssc/manifest.toml) records its source and SHA-256 hash.
 - `sysuse:auto` loads Stata's 1978 automobile dataset with 74 cars.
+- `sysuse:nlsw88` loads Stata’s 1988 National Longitudinal Survey of Women extract with 2,246 observations.
 
 ## Packages
 
@@ -134,3 +135,4 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### winsor2
 
 - [winsor2](../tests/fixtures/stata/cases/winsor2.do) winsorizes `value` at the 25th and 75th percentiles in the nine-row `cross_section` fixture. Eight values are nonmissing. It checks that nonmissing values fall between 2 and 8 after clipping and that missing values stay missing.
+- [winsor2_nlsw88](../tests/fixtures/stata/cases/winsor2_nlsw88.do) checks wage and hours by `idcode` for all 2,246 women in `sysuse:nlsw88`. It compares labeled suffix and replacement results with independently computed industry percentiles, including missing industry codes. It also checks which wages exceed the full sample’s 99th percentile and become missing after trimming.

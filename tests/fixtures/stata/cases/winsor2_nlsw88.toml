@@ -1,0 +1,10 @@
+package = "winsor2"
+version = "1.1"
+input = "sysuse:nlsw88"
+commands = ["winsor2"]
+variables = [
+    "idcode", "industry", "wage", "hours", "wage_win", "hours_win",
+    "wage_replace", "hours_replace", "wage_tr",
+]
+absolute = 0
+relative = 0
