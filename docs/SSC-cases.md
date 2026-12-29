@@ -54,6 +54,7 @@ The runner uses [prepare_ssc.py](../scripts/prepare_ssc.py) to fetch missing SSC
 ### csdid2
 
 - [csdid2](../tests/fixtures/stata/cases/csdid2.do) uses the simulated `panel` (120 units over eight periods) to estimate group-time, overall, and event-time effects. It verifies that `csdid2_plot` creates a graph and returns the same table as `estat event`.
+- [csdid2_mpdta](../tests/fixtures/stata/cases/csdid2_mpdta.do) uses log employment in `csdid/mpdta.dta` with never-treated and not-yet-treated controls. It checks the 2004 contrast against county mean changes, compares direct cohort and calendar aggregates with `estat` and checks overlapping event windows and the plot table.
 
 ### drdid
 

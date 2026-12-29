@@ -1,0 +1,17 @@
+package = "csdid2"
+version = "738defceb5413face7051754b259c82798c67e52"
+input = "csdid/mpdta.dta"
+commands = ["csdid2", "csdid2_estat", "csdid2_plot"]
+helpers = ["lcsdid.mlib"]
+scalars = ["did_never", "did_notyet"]
+matrices = [
+    "attgt_never", "cov_never", "group_never", "group_v_never",
+    "calendar_never", "calendar_v_never", "wide_never", "wide_v_never",
+    "event_never", "event_v_never", "event_table_never", "plot_table_never",
+    "attgt_notyet", "cov_notyet", "group_notyet", "group_v_notyet",
+    "calendar_notyet", "calendar_v_notyet", "wide_notyet", "wide_v_notyet",
+    "event_notyet", "event_v_notyet", "event_table_notyet", "plot_table_notyet",
+]
+variables = ["countyreal", "year", "first_treat"]
+absolute = 1e-10
+relative = 1e-10
