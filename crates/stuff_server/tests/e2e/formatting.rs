@@ -40,6 +40,37 @@ fn unsaved_changes_and_reopening() {
 }
 
 #[test]
+fn incremental_edit_through_unterminated_eof_keeps_formatting_in_sync() {
+    let temp = tempfile::tempdir().unwrap();
+    let uri = Uri::from_file_path(temp.path().join("no_eol.do")).unwrap();
+    let mut server = TestServer::new(json!({}), WorkspaceTrust::Untrusted);
+    server.open(&uri, "gen x=1\ngen y=2");
+    server.change(
+        &uri,
+        2,
+        json!([{
+            "range":{"start":{"line":1,"character":7},"end":{"line":2,"character":0}},
+            "text":"\ngen z=3\n"
+        }]),
+    );
+    server.change(
+        &uri,
+        3,
+        json!([{
+            "range":{"start":{"line":2,"character":6},"end":{"line":2,"character":7}},
+            "text":"4"
+        }]),
+    );
+    assert_eq!(
+        server.format(&uri).response_result.unwrap(),
+        json!([{
+            "range":{"start":{"line":0,"character":0},"end":{"line":3,"character":0}},
+            "newText":"gen x = 1\ngen y = 2\ngen z = 4\n"
+        }])
+    );
+}
+
+#[test]
 fn invalid_source_and_bad_edits_do_not_kill_session() {
     let temp = tempfile::tempdir().unwrap();
     let uri = Uri::from_file_path(temp.path().join("broken.do")).unwrap();
