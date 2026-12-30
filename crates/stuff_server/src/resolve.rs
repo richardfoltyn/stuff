@@ -30,7 +30,7 @@ pub(crate) fn resolve(path: &Path) -> Result<Option<FormatterSettings>> {
             &NoOverrides,
         )?,
     };
-    let mut resolver = Resolver::new(&root);
+    let mut resolver = Resolver::new(&root, &NoOverrides)?;
     Ok(project_file_at_path(path, &mut resolver, &NoOverrides)?
         .filter(|file| !file.excluded_for(&resolver, |s| &s.formatter.exclude))
         .map(|file| resolver.resolve(file.path()).formatter.clone()))

@@ -4,7 +4,7 @@ use crate::{
     args::{ConfigArguments, FormatArguments},
     fs::diff,
     printer::write_diff,
-    stdin::{discovery_root, parrot_stdin, read_from_stdin, resolve_stdin},
+    stdin::{parrot_stdin, read_from_stdin, resolve_stdin},
 };
 use anyhow::Result;
 use std::io::{self, Write};
@@ -18,8 +18,7 @@ pub(crate) fn format_stdin(
 ) -> Result<ExitStatus> {
     let mode = FormatMode::from_cli(cli);
     let path = cli.stdin_filename.as_deref();
-    let fallback = discovery_root(path, root, config)?;
-    let mut resolver = Resolver::new(fallback.as_ref().unwrap_or(root));
+    let mut resolver = Resolver::new(root, config)?;
     let Some(file) = resolve_stdin(path, &mut resolver, config, |s| &s.formatter.exclude)? else {
         if mode == FormatMode::Write {
             parrot_stdin()?;

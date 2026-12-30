@@ -44,16 +44,6 @@ impl RootProject {
             project,
         })
     }
-
-    /// For aliases, discover both names from the working directory so the
-    /// lexical project does not leak onto an unconfigured target.
-    #[must_use]
-    pub fn needs_cwd_fallback(&self, path: &Path) -> bool {
-        self.strategy == StuffDiscoveryStrategy::Hierarchical
-            && path
-                .canonicalize()
-                .is_ok_and(|target| !matches_target(&normalize_path(path), &target))
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,16 +162,32 @@ pub fn resolve_root_settings(
 
 pub struct Resolver<'a> {
     root: &'a RootProject,
+    fallback: Option<Project>,
     projects: BTreeMap<PathBuf, Project>,
 }
 
 impl<'a> Resolver<'a> {
-    #[must_use]
-    pub fn new(root: &'a RootProject) -> Self {
-        Self {
+    /// # Errors
+    /// Returns an error if the working directory or default settings are invalid.
+    pub fn new(root: &'a RootProject, transformer: &dyn ConfigurationTransformer) -> Result<Self> {
+        // A discovered configuration only governs its own tree. Other paths,
+        // including symlink targets, inherit just the command-line overrides.
+        let fallback = if root.strategy == StuffDiscoveryStrategy::Hierarchical
+            && root.project.config_path().is_some()
+        {
+            Some(Project::resolve(
+                Configuration::default(),
+                &std::env::current_dir()?,
+                transformer,
+            )?)
+        } else {
+            None
+        };
+        Ok(Self {
             root,
+            fallback,
             projects: BTreeMap::new(),
-        }
+        })
     }
 
     #[must_use]
@@ -191,7 +197,8 @@ impl<'a> Resolver<'a> {
 
     #[must_use]
     pub fn resolve_with_path(&self, path: &Path) -> &Project {
-        if self.projects.is_empty() {
+        // Unnamed stdin ("-") uses the invocation's settings.
+        if !path.is_absolute() || (self.projects.is_empty() && self.fallback.is_none()) {
             return &self.root.project;
         }
         let invocation = self.root.project.config_path().and_then(Path::parent);
@@ -203,6 +210,7 @@ impl<'a> Resolver<'a> {
                     self.projects.get(dir)
                 }
             })
+            .or(self.fallback.as_ref())
             .unwrap_or(&self.root.project)
     }
 
@@ -546,7 +554,7 @@ pub fn project_files_in_path<'a>(
     root: &'a RootProject,
     transformer: &(dyn ConfigurationTransformer + Sync),
 ) -> Result<ProjectFiles<'a>> {
-    let mut resolver = Resolver::new(root);
+    let mut resolver = Resolver::new(root, transformer)?;
     let mut files = Candidates::new();
     let mut directories = Directories::new();
     let mut excluded = HashSet::new();

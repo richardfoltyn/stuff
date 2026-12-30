@@ -1585,6 +1585,7 @@ fn stdin_aliases_and_settings_use_target_restrictions() {
     use std::os::unix::fs::symlink;
     let test = CliTest::new();
     let input = b"gen x=1+2\n";
+    test.write("stuff.toml", "indent-width=2\n");
     test.write("target/a.do", input);
     test.write(
         "target/stuff.toml",
@@ -1626,27 +1627,42 @@ fn stdin_aliases_and_settings_use_target_restrictions() {
 
 #[cfg(unix)]
 #[test]
-fn stdin_link_settings_do_not_leak_onto_an_unconfigured_target() {
+fn unconfigured_symlink_targets_use_defaults_in_any_working_directory() {
     use std::os::unix::fs::symlink;
-    let test = CliTest::new();
+    let real = CliTest::new();
+    let view = CliTest::new();
+    let work = CliTest::new();
     let input = b"gen x=1\n";
-    test.write("real/a.do", input);
-    test.write(
-        "view/stuff.toml",
+    real.write("a.do", input);
+    view.write(
+        "stuff.toml",
         "exclude=['*.do']\n[lint]\nexclude=['*.do']\n[format]\nexclude=['*.do']\n",
     );
-    symlink("../real/a.do", test.0.join("view/link.do")).unwrap();
-    let lint = test.run(
-        &["check", "--fix", "--stdin-filename", "view/link.do", "-"],
-        input,
-        0,
+    work.write(
+        "stuff.toml",
+        "[lint]\nignore=['ABR001']\n[format]\nexclude=['*.do']\n",
     );
-    assert_eq!(lint.stdout, b"generate x=1\n");
-    let format = test.run(
-        &["format", "--stdin-filename", "view/link.do", "-"],
-        input,
-        0,
-    );
-    assert_eq!(format.stdout, b"gen x = 1\n");
-    assert_eq!(fs::read(test.0.join("real/a.do")).unwrap(), input);
+    let link = view.0.join("link.do");
+    symlink(real.0.join("a.do"), &link).unwrap();
+    let absolute = link.to_str().unwrap();
+    for (cwd, path) in [(&real, absolute), (&view, "link.do"), (&work, absolute)] {
+        cwd.run(&["check", "-n", path], b"", 1);
+        cwd.run(&["format", "-n", "--check", path], b"", 1);
+        let check = cwd.run(&["check", "--fix", "--stdin-filename", path, "-"], input, 0);
+        assert_eq!(check.stdout, b"generate x=1\n");
+        let format = cwd.run(&["format", "--stdin-filename", path, "-"], input, 0);
+        assert_eq!(format.stdout, b"gen x = 1\n");
+    }
+
+    // Both fixed settings and CLI overrides still apply to the target.
+    for (flag, value) in [("--config", "stuff.toml"), ("--exclude", "a.do")] {
+        view.run(&["check", flag, value, "link.do"], b"", 0);
+        let format = view.run(
+            &["format", flag, value, "--stdin-filename", "link.do", "-"],
+            input,
+            0,
+        );
+        assert_eq!(format.stdout, input);
+    }
+    assert_eq!(fs::read(real.0.join("a.do")).unwrap(), input);
 }

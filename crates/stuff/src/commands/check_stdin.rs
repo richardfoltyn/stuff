@@ -1,7 +1,7 @@
 use crate::{
     args::ConfigArguments,
     diagnostics::{Diagnostics, lint_stdin},
-    stdin::{discovery_root, parrot_stdin, read_from_stdin, resolve_stdin},
+    stdin::{parrot_stdin, read_from_stdin, resolve_stdin},
 };
 use anyhow::Result;
 use std::path::Path;
@@ -15,8 +15,7 @@ pub(crate) fn check_stdin(
     noqa: Noqa,
     mode: FixMode,
 ) -> Result<Vec<Diagnostics>> {
-    let fallback = discovery_root(path, root, config)?;
-    let mut resolver = Resolver::new(fallback.as_ref().unwrap_or(root));
+    let mut resolver = Resolver::new(root, config)?;
     let Some(file) = resolve_stdin(path, &mut resolver, config, |s| &s.linter.exclude)? else {
         if mode == FixMode::Apply {
             parrot_stdin()?;
