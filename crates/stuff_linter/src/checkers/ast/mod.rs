@@ -41,7 +41,7 @@ pub(crate) fn check_ast(module: &ModModule, tokens: &Tokens, context: &mut LintC
             return;
         }
         match kind {
-            NameKind::Command | NameKind::Prefix | NameKind::Subcommand
+            NameKind::Command | NameKind::Prefix { .. } | NameKind::Subcommand
                 if context.rules.enabled(Rule::AbbreviatedCommand) =>
             {
                 abbreviated_command(context, range, target, kind);

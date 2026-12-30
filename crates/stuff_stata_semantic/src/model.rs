@@ -2,7 +2,7 @@ use crate::binding::{OptionBinding, bindings, resolve_option};
 use ruff_text_size::{Ranged, TextRange};
 use std::collections::{HashMap, HashSet};
 use stuff_stata_ast::{
-    BlockKind, Expr, ModModule, Prefix, Stmt, StmtCommand, Weight,
+    BlockKind, Expr, ModModule, Stmt, StmtCommand, Weight,
     token::{Token, TokenKind, Tokens},
     visitor::{Visitor, walk_stmt},
 };
@@ -14,7 +14,7 @@ use stuff_stata_stdlib::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NameKind {
     Command,
-    Prefix,
+    Prefix { stripped: bool },
     Subcommand,
     Option,
     Weight { declaration: bool },
@@ -343,12 +343,23 @@ impl<'a, 'm, F: FnMut(NameKind, TextRange, &'m str)> Visitor<'a> for Resolver<'m
             self.live.clear();
             return;
         }
+        // A prefix like jackknife: can record its entire subcommand in
+        // e(cmdline), including modifiers that Stata strips at the start.
+        let mut stripped = true;
+        for prefix in stmt.prefixes() {
+            let spelling = &source[prefix.name];
+            let target = builtins::prefix(spelling);
+            stripped &= matches!(
+                target.unwrap_or(spelling),
+                "capture" | "quietly" | "noisily" | "version"
+            );
+            if let Some(target) = target {
+                (self.emit)(NameKind::Prefix { stripped }, prefix.name, target);
+            }
+        }
         match stmt {
             Stmt::Command(command) => {
                 self.invalidate_programs(command);
-                for prefix in &command.prefixes {
-                    self.visit_prefix(prefix);
-                }
                 self.command(command);
                 return;
             }
@@ -376,13 +387,6 @@ impl<'a, 'm, F: FnMut(NameKind, TextRange, &'m str)> Visitor<'a> for Resolver<'m
         let nested = std::mem::replace(&mut self.nested, true);
         walk_stmt(self, stmt);
         self.nested = nested;
-    }
-
-    fn visit_prefix(&mut self, prefix: &'a Prefix) {
-        let spelling = &self.model.source[prefix.name];
-        if let Some(target) = builtins::prefix(spelling) {
-            (self.emit)(NameKind::Prefix, prefix.name, target);
-        }
     }
 
     fn visit_weight(&mut self, weight: &'a Weight) {

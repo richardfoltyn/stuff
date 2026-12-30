@@ -152,12 +152,12 @@ impl StoredResultReads {
             return true;
         }
         // Keep the existing conservative rule for literal cmdline reads.
-        // For a possible read, exempt simple prefixes (removed by Stata)
+        // For a possible read, exempt prefixes stripped by Stata
         // and command keywords that do not produce stored command lines.
         self.computed.is_some_and(|last| end <= last)
             && !matches!(
                 (kind, target),
-                (NameKind::Prefix, "capture" | "quietly" | "noisily")
+                (NameKind::Prefix { stripped: true }, _)
                     | (
                         NameKind::Command,
                         "matrix" | "display" | "program" | "forvalues" | "local" | "global"

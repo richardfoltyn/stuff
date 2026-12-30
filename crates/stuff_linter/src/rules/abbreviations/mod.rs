@@ -174,6 +174,50 @@ reg y x [pw=w], nocons
     }
 
     #[test]
+    fn computed_result_reads_only_exempt_stripped_prefixes() {
+        let settings = LinterSettings::for_rule(Rule::AbbreviatedCommand);
+        for (prefix, safe, full) in [
+            ("qui", "quietly", "quietly"),
+            ("cap qui", "capture quietly", "capture quietly"),
+            (
+                "version 18: qui",
+                "version 18: quietly",
+                "version 18: quietly",
+            ),
+            ("jackknife: qui", "jackknife: qui", "jackknife: quietly"),
+            (
+                "bootstrap, reps(5): cap",
+                "bootstrap, reps(5): cap",
+                "bootstrap, reps(5): capture",
+            ),
+            (
+                "bootstrap, reps(5): noi",
+                "bootstrap, reps(5): noi",
+                "bootstrap, reps(5): noisily",
+            ),
+            ("svy: qui", "svy: qui", "svy: quietly"),
+            (
+                "cap jackknife: noi qui",
+                "capture jackknife: noi qui",
+                "capture jackknife: noisily quietly",
+            ),
+        ] {
+            let read = "local field cmdline\ndisplay e(`field')\n";
+            let source = format!("{prefix} reg y x\n{read}");
+            let fix =
+                |mode| lint_fix(Path::new("-"), Noqa::Enabled, mode, &settings, &source).unwrap();
+            assert_eq!(
+                fix(UnsafeFixes::Hint).transformed,
+                format!("{safe} reg y x\n{read}")
+            );
+            assert_eq!(
+                fix(UnsafeFixes::Enabled).transformed,
+                format!("{full} regress y x\n{read}")
+            );
+        }
+    }
+
+    #[test]
     fn declarations_and_unobserved_calls_remain_fixable() {
         let source = r#"syntax [pw]
 display e(cmdline)

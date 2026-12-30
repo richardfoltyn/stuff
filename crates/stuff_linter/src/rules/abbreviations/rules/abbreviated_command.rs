@@ -24,7 +24,7 @@ pub(crate) fn abbreviated_command(
 ) {
     use stuff_stata_semantic::NameKind;
     let label = match kind {
-        NameKind::Prefix => "prefix",
+        NameKind::Prefix { .. } => "prefix",
         NameKind::Subcommand => "subcommand",
         _ => "command",
     };
