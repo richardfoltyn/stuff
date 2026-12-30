@@ -19,27 +19,32 @@ use stuff_stata_stdlib::builtins;
 
 struct FormatStmt;
 
-fn protected(mut stmt: &Stmt) -> Option<&stuff_stata_ast::StmtProtected> {
+fn innermost(mut stmt: &Stmt) -> &Stmt {
     while let Stmt::If(branch) = stmt {
         stmt = &branch.body;
     }
-    if let Stmt::Protected(node) = stmt {
-        Some(node)
-    } else {
-        None
-    }
+    stmt
 }
 
 impl FormatNodeRule<Stmt> for FormatStmt {
     fn fmt_fields(&self, node: &Stmt, f: &mut StataFormatter) -> FormatResult<()> {
-        match node {
-            Stmt::Block(block) => stmt_block::FormatStmtBlock.fmt_fields(block, f),
-            Stmt::Program(program) => stmt_program::FormatStmtProgram.fmt_fields(program, f),
-            Stmt::Directive(directive) => {
+        match (node, innermost(node)) {
+            (Stmt::Block(block), _) => stmt_block::FormatStmtBlock.fmt_fields(block, f),
+            (Stmt::Directive(directive), _) => {
                 f.context_mut().delimiter = directive.delimiter;
                 piece(node.range(), Separator::Keep, f)
             }
-            _ if protected(node).is_some() => piece(node.range(), Separator::Keep, f),
+            (_, Stmt::Protected(_)) => piece(node.range(), Separator::Keep, f),
+            (_, Stmt::Program(program)) => {
+                // A conditional belongs to the program header. Format the
+                // suite separately so its directives affect later statements.
+                let header = TextRange::new(node.start(), program.header.end());
+                logical_line(header, format_with(|f| simple(node, f)), f)?;
+                if let Some(end) = program.end {
+                    suite::block(&program.body, end, f)?;
+                }
+                Ok(())
+            }
             _ => logical_line(node.range(), format_with(|f| simple(node, f)), f),
         }
     }
@@ -48,33 +53,40 @@ impl FormatNodeRule<Stmt> for FormatStmt {
 fn simple(node: &Stmt, f: &mut StataFormatter) -> FormatResult<()> {
     let source = f.context().source();
     let name = match node {
-        Stmt::Command(c) => c.name,
-        Stmt::Macro(m) => m.keyword,
-        Stmt::If(i) => return stmt_if::FormatStmtIf.fmt_fields(i, f),
+        Stmt::Command(c) => Some(c.name),
+        Stmt::Macro(m) => Some(m.keyword),
+        Stmt::Program(p) => Some(p.keyword),
+        Stmt::If(_) => None,
         _ => return piece(node.range(), Separator::Keep, f),
     };
-    let spelling = &source[name];
-    let shadowed = f
-        .context()
-        .model
-        .shadowed(spelling, builtins::command(spelling).unwrap_or(spelling))
-        || node.prefixes().iter().any(|prefix| {
-            let word = &source[prefix.name];
-            f.context()
-                .model
-                .shadowed(word, builtins::prefix(word).unwrap_or(word))
-                || f.context()
-                    .significant(prefix.range)
-                    .any(|t| t.kind().is_macro())
-        });
+    let shadowed = name.is_some_and(|name| {
+        let spelling = &source[name];
+        f.context()
+            .model
+            .shadowed(spelling, builtins::command(spelling).unwrap_or(spelling))
+    }) || node.prefixes().iter().any(|prefix| {
+        let word = &source[prefix.name];
+        f.context()
+            .model
+            .shadowed(word, builtins::prefix(word).unwrap_or(word))
+            || f.context()
+                .significant(prefix.range)
+                .any(|t| t.kind().is_macro())
+    });
     if shadowed
         || matches!(node, Stmt::Command(cmd) if cmd.opaque.iter().any(|range| range.contains_range(cmd.name)))
     {
-        return piece(node.range(), Separator::Keep, f);
+        let range = match innermost(node) {
+            Stmt::Program(p) => TextRange::new(node.start(), p.header.end()),
+            _ => node.range(),
+        };
+        return piece(range, Separator::Keep, f);
     }
     match node {
+        Stmt::If(i) => stmt_if::FormatStmtIf.fmt_fields(i, f),
         Stmt::Macro(m) => stmt_macro::FormatStmtMacro.fmt_fields(m, f),
         Stmt::Command(c) => stmt_command::FormatStmtCommand.fmt_fields(c, f),
+        Stmt::Program(p) => stmt_program::FormatProgramHeader.fmt_fields(p, f),
         _ => unreachable!(),
     }
 }

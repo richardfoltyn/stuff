@@ -48,6 +48,47 @@ fn date_literals_keep_their_internal_spacing() {
 }
 
 #[test]
+fn conditional_programs_update_the_file_delimiter() {
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(36).unwrap());
+    for head in ["if 1", "else", "if 1 if 2"] {
+        let expected = format!(
+            "#delimit ;\n{head} program define p;\n    #delimit cr\n    gen x = 1\nend\ngen y = var_00 + var_01 + var_02 ///\n    + var_03 + var_04\n"
+        );
+        let input = expected.replace(" ///\n    ", " ").replace("x = 1", "x=1");
+        assert_format(&input, &expected, &options);
+
+        let expected =
+            format!("{head} program define p\n    #delimit ;\n    gen x = 1;\nend;\n* trailing");
+        assert_format(&expected.replace("x = 1", "x=1"), &expected, &options);
+    }
+}
+
+#[test]
+fn conditional_program_headers() {
+    let options = StataFormatOptions::default();
+    assert_format(
+        "if x==1 program   define  p\ngen x=1\nend\n",
+        "if x == 1 program define p\n    gen x = 1\nend\n",
+        &options,
+    );
+    assert_format(
+        "if 1 program p,  plugin\n",
+        "if 1 program p,  plugin\n",
+        &options,
+    );
+    for (name, prefix) in [
+        ("xi", "if 1 xi:"),
+        ("xi", "xi: if x==1"),
+        ("program", "if 1"),
+    ] {
+        let expected = format!(
+            "program define {name}\nend\n{prefix} program   define  p\n    gen x = 1\nend\n"
+        );
+        assert_format(&expected.replace("x = 1", "x=1"), &expected, &options);
+    }
+}
+
+#[test]
 fn plugin_handles_preserve_paths_and_enclosing_blocks() {
     let header = r#"capture program `handle',  plugin using("`dir'`file'")"#;
     assert_format(

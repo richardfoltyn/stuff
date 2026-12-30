@@ -28,12 +28,9 @@ impl FormatRule<Suite, StataFormatContext<'_>> for FormatSuite {
         }
         // Both input data and text after exit can extend through EOF.
         // Even a terminal newline would change their protected bytes.
-        if statements
-            .last()
-            .and_then(super::protected)
-            .is_some_and(|p| {
-                matches!(p.kind, ProtectedKind::Input | ProtectedKind::Exit) && p.end.is_none()
-            })
+        if let Some(Stmt::Protected(p)) = statements.last().map(super::innermost)
+            && matches!(p.kind, ProtectedKind::Input | ProtectedKind::Exit)
+            && p.end.is_none()
         {
             return Ok(());
         }
