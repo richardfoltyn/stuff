@@ -586,8 +586,8 @@ fn honor_both_names_of_explicit_symlinks() {
     let input = "if 1 {\nsummarize x [aw=w]\n}\n";
     test.write("data/real.do", input);
     test.write("alias/stuff.toml", "indent-width=2\n");
-    let real = test.0.join("data/real.do");
-    let link = test.0.join("alias/link.do");
+    let real = test.0.join("data").join("real.do");
+    let link = test.0.join("alias").join("link.do");
     let result = symlink(&real, &link);
     // Creating file links requires developer mode or the symlink privilege.
     #[cfg(windows)]
