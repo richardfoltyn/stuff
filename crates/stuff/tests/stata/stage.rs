@@ -112,7 +112,7 @@ pub(super) fn ado_tree(dir: &Path) -> Result<BTreeMap<PathBuf, Option<[u8; 32]>>
 }
 
 pub(super) fn cli(dir: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_stuff"));
+    let mut command = super::common::stuff_command();
     command.current_dir(dir);
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("STUFF_") {

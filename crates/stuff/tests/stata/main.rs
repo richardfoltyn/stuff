@@ -17,6 +17,8 @@ use std::{
 };
 
 mod cases;
+#[path = "../common/mod.rs"]
+mod common;
 mod installed;
 mod observe;
 mod stage;
@@ -103,13 +105,13 @@ impl Runner {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let work = env::temp_dir().join(format!("stuff-stata-{}-{stamp}", std::process::id()));
         // The batch logs can include registration details from Stata's banner.
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
+            fs::DirBuilder::new().mode(0o700).create(&work)?;
         }
-        builder.create(&work)?;
+        #[cfg(not(unix))]
+        fs::create_dir(&work)?;
         let work = work.canonicalize()?;
         eprintln!("Stata logs: {}", work.display());
         Ok(Self {

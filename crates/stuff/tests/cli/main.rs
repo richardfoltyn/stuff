@@ -1,6 +1,8 @@
 use std::process::Command;
 
 mod cache;
+#[path = "../common/mod.rs"]
+mod common;
 #[path = "../ssc/corpus.rs"]
 mod corpus;
 mod format;
@@ -11,7 +13,7 @@ mod ssc;
 mod version;
 
 fn command() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_stuff"));
+    let mut cmd = common::stuff_command();
     for key in [
         "STUFF_CACHE_DIR",
         "STUFF_NO_CACHE",

@@ -18,6 +18,8 @@ cargo test --workspace --locked --offline
 
 The default suite runs without Stata. Cargo skips the two licensed tests in the `stata` target. The remaining tests in that target check the runner itself, including fixture validation and failure handling.
 
+The [Docker checks for Windows x64 and Linux ARM64](../scripts/README.md) are optional. Run them manually on Fedora with `scripts/cross.sh test` after setup.
+
 ---
 
 ## Unit tests
