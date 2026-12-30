@@ -1079,8 +1079,43 @@ fn statistics_and_output_file() {
     assert!(fs::read(&file).unwrap().ends_with(b"data.do\n"));
     let fixed = test.run(&["check", "--fix", "-o", "build/report", "-"], source, 0);
     assert_eq!(fixed.stdout, b"// test\nquietly summarize x, detail\n");
-    assert!(!fixed.stderr.is_empty() && fs::read(&file).unwrap().is_empty());
+    assert_eq!(fixed.stderr, b"");
+    assert_eq!(
+        fs::read(&file).unwrap(),
+        b"Found 4 errors (4 fixed, 0 remaining).\n"
+    );
     assert_eq!(fs::read(test.0.join("data.do")).unwrap(), source);
+}
+
+#[test]
+fn stdin_fixes_write_reports_to_output_file() {
+    let test = CliTest::new();
+    let input = b"gen x = 1\n* old comment\n";
+    let fixed = b"generate x = 1\n* old comment\n";
+    let run = |args: &[&str], status, stdout: &[u8]| {
+        let mut flags = vec!["check", "--unfixable=C001", "--output-file=report"];
+        flags.extend_from_slice(args);
+        let output = test.run(&flags, input, status);
+        assert_eq!(output.stdout, stdout);
+        assert_eq!(output.stderr, b"");
+        fs::read(test.0.join("report")).unwrap()
+    };
+
+    let report = run(&["--fix", "--output-format=json", "-"], 1, fixed);
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(&report).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["code"], "C001");
+    assert_eq!(
+        run(
+            &["--fix", "--statistics", "--stdin-filename=stdin.do"],
+            1,
+            fixed
+        ),
+        b"1\tC001\tstar-comment\nFound 2 errors (1 fixed, 1 remaining).\n"
+    );
+    assert_eq!(run(&["--fix-only", "-"], 0, fixed), b"Fixed 1 error.\n");
+    let diff = b"@@ -1,2 +1,2 @@\n-gen x = 1\n+generate x = 1\n * old comment\n\n";
+    assert_eq!(run(&["--diff", "-"], 1, diff), b"Would fix 1 error.\n");
 }
 
 #[test]

@@ -245,7 +245,8 @@ fn run_check(
         color: config.color && cli.output_file.is_none(),
     };
     let mut stderr = io::stderr();
-    let writer: &mut dyn Write = if stdin && mode != FixMode::Generate {
+    let writer: &mut dyn Write = if cli.output_file.is_none() && stdin && mode != FixMode::Generate
+    {
         &mut stderr
     } else {
         writer
