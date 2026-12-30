@@ -139,6 +139,46 @@ fn conditional_macro_assignment_requires_a_value() {
 }
 
 #[test]
+fn date_literals_preserve_condition_boundaries() {
+    for (name, literal) in [
+        ("d", "15JAN2020"),
+        ("td", "1Jan2020"),
+        ("td", "1jan2020"),
+        ("td", "`start_date'"),
+        ("td", "`c(born_date)'"),
+        ("tc", "01jan2020 12:00:00.5"),
+        ("tC", "01jan2020 12:00:00"),
+        ("tq", "2020q1"),
+        ("tq", "2020Q1"),
+        ("tm", "2020m1"),
+        ("tw", "2020w1"),
+        ("th", "2020h1"),
+    ] {
+        let call = format!("{name}({literal})");
+        let source =
+            format!("if {call}>0 display 1\nelse if ({call}>0) count\ngenerate x={call}\n");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::If(first), Stmt::If(second), Stmt::Command(command)] = parsed.suite().as_slice()
+        else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[first.body.range()], "display 1");
+        assert_eq!(&source[second.body.range()], "count");
+        let Some(Expr::Call(expr)) = &command.assignment else {
+            panic!("{source}")
+        };
+        let [Expr::Literal(argument)] = expr.arguments.as_slice() else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[argument.range], literal);
+    }
+
+    for source in ["if td(1Jan2020 count", "generate x=td(1Jan2020", "if td("] {
+        assert!(parse_module(source).is_err(), "{source}");
+    }
+}
+
+#[test]
 fn expression_precedence() {
     let source = "local x = -2^3^2 + f(1, 2 * 3)";
     let parsed = parse_module(source).unwrap();

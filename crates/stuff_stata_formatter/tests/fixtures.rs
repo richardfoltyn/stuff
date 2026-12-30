@@ -26,6 +26,28 @@ fn blocks() {
 }
 
 #[test]
+fn date_literals_keep_their_internal_spacing() {
+    let options = StataFormatOptions::default();
+    for call in [
+        "d(15JAN2020)",
+        "td(1Jan2020)",
+        "td(01/01/2020)",
+        "tc(01jan2020  12:00:00.5)",
+        "tC(01jan2020 12:00:00)",
+        "tq(2020Q1)",
+        "tm(2020m1)",
+        "tw(2020w1)",
+        "th(2020h1)",
+    ] {
+        let source = format!(
+            "if {call}>0 count\nelse if ({call}>0) count\ngenerate x={call}\ntwoway (function y={call})\n"
+        );
+        let expected = source.replace('>', " > ").replace('=', " = ");
+        assert_format(&source, &expected, &options);
+    }
+}
+
+#[test]
 fn plugin_handles_preserve_paths_and_enclosing_blocks() {
     let header = r#"capture program `handle',  plugin using("`dir'`file'")"#;
     assert_format(

@@ -1,4 +1,4 @@
-use super::{Parser, span};
+use super::{Parser, command::group_end, span};
 use crate::ParseErrorType;
 use ruff_text_size::Ranged;
 use stuff_stata_ast::{
@@ -48,7 +48,7 @@ impl ExpressionParser<'_> {
     }
 
     fn parse_literal(&mut self, token: Token) -> Expr {
-        let mut range = token.range();
+        let range = token.range();
         // (0`flag') is false when the flag expands to nothing. Only use
         // the joined term to locate the command. The actual condition
         // remains opaque so edits cannot split the zero from the macro.
@@ -64,25 +64,41 @@ impl ExpressionParser<'_> {
                 range: range.cover(flag.range()),
             });
         }
-        if token.kind() == K::Number
-            && let Some(next) = self.current()
-            && next.start() == token.end()
-            && next.kind() == K::Name
-            && self.source[next.range()].get(..3).is_some_and(|month| {
-                [
-                    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov",
-                    "dec",
-                ]
-                .contains(&month)
-            })
-        {
-            range = range.cover(next.range());
-            self.position += 1;
-        }
         Expr::Literal(ExprLiteral {
             range,
             value: self.source[range].to_owned(),
         })
+    }
+
+    fn parse_arguments(&mut self, func: &str, depth: usize) -> Option<Vec<Expr>> {
+        let mut arguments = Vec::new();
+        if self.eat(K::Rpar) {
+            return Some(arguments);
+        }
+        // Date and time pseudofunctions take a literal. Spaces, colons and
+        // separators such as / are part of the date, even in a condition.
+        if matches!(func, "d" | "td" | "tc" | "tC" | "tw" | "tm" | "tq" | "th") {
+            let end = group_end(self.tokens, self.position - 1);
+            if self.tokens[end - 1].kind() != K::Rpar {
+                return None;
+            }
+            let range = span(&self.tokens[self.position..end - 1]);
+            self.position = end;
+            arguments.push(Expr::Literal(ExprLiteral {
+                range,
+                value: self.source[range].to_owned(),
+            }));
+            return Some(arguments);
+        }
+        loop {
+            arguments.push(self.parse_binary_expression_or_higher(1, depth + 1)?);
+            if self.eat(K::Rpar) {
+                return Some(arguments);
+            }
+            if !self.eat(K::Comma) {
+                return None;
+            }
+        }
     }
 
     fn parse_subscript_expression(&mut self, value: Expr, depth: usize) -> Option<Expr> {
@@ -152,18 +168,7 @@ impl ExpressionParser<'_> {
                 .is_some_and(|next| next.start() == left.end())
             && self.eat(K::Lpar)
         {
-            let mut arguments = Vec::new();
-            if !self.eat(K::Rpar) {
-                loop {
-                    arguments.push(self.parse_binary_expression_or_higher(1, depth + 1)?);
-                    if self.eat(K::Rpar) {
-                        break;
-                    }
-                    if !self.eat(K::Comma) {
-                        return None;
-                    }
-                }
-            }
+            let arguments = self.parse_arguments(text, depth)?;
             left = Expr::Call(ExprCall {
                 range: left.range().cover(self.tokens[self.position - 1].range()),
                 func: Box::new(left),
