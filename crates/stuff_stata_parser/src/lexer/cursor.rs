@@ -43,6 +43,11 @@ impl<'src> Cursor<'src> {
     pub(super) fn eat_while(&mut self, predicate: impl Fn(char) -> bool) {
         self.rest = self.rest.trim_start_matches(predicate);
     }
+    pub(super) fn hex_digits(&mut self) -> &'src str {
+        let start = self.rest;
+        self.eat_while(|c| c.is_ascii_hexdigit());
+        &start[..start.len() - self.rest.len()]
+    }
     pub(super) fn newline(&mut self) -> bool {
         self.eat("\r\n") || self.eat("\r") || self.eat("\n")
     }

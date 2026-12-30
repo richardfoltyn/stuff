@@ -357,6 +357,9 @@ impl<'src> Lexer<'src> {
             self.cursor.bump();
             return;
         }
+        if matches!(first, '0' | '1') && self.hex_float(first) {
+            return;
+        }
         self.cursor.eat_while(|c| c.is_ascii_digit());
         if first != '.' && self.cursor.eat(".") {
             self.cursor.eat_while(|c| c.is_ascii_digit());
@@ -371,6 +374,36 @@ impl<'src> Lexer<'src> {
                 self.cursor = exponent;
             }
         }
+    }
+
+    // A %21x literal can look like a factor variable. Commit only after
+    // matching the entire signed exponent, so 1.ax+2 and 1.x+2 stay distinct.
+    fn hex_float(&mut self, first: char) -> bool {
+        let mut cursor = self.cursor.clone();
+        if !cursor.eat(".") {
+            return false;
+        }
+        let fraction = cursor.hex_digits();
+        if !(1..=13).contains(&fraction.len()) || !(cursor.eat("x") || cursor.eat("X")) {
+            return false;
+        }
+        let negative = cursor.eat("-");
+        if !negative && !cursor.eat("+") {
+            return false;
+        }
+        let digits = cursor.hex_digits();
+        if digits.len() > 3 || cursor.first().is_some_and(is_name) {
+            return false;
+        }
+        let Ok(exponent @ 0..=0x3ff) = u16::from_str_radix(digits, 16) else {
+            return false;
+        };
+        // Only zero has a leading 0, as in 0.0000000000000X-3ff.
+        if first == '0' && !(negative && exponent == 0x3ff && fraction.bytes().all(|b| b == b'0')) {
+            return false;
+        }
+        self.cursor = cursor;
+        true
     }
 
     fn directive(&mut self) -> bool {

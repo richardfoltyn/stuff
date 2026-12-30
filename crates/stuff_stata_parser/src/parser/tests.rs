@@ -179,6 +179,71 @@ fn date_literals_preserve_condition_boundaries() {
 }
 
 #[test]
+fn hex_floats_preserve_condition_boundaries() {
+    for literal in [
+        "+1.8X+001",
+        "-1.0X+000",
+        "1.8x+001",
+        "-1.0x-001",
+        "+1.a000000000000X+001",
+        "+0.0X-3ff",
+        "+1.0000000000000X+3ff",
+        "1.BEFx+F",
+        "1.ax+2",
+    ] {
+        let source = format!("if ({literal}==3) count\nelse if {literal}>0 display 1");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::If(first), Stmt::If(second)] = parsed.suite().as_slice() else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[first.body.range()], "count");
+        assert_eq!(&source[second.body.range()], "display 1");
+        let Some(Expr::BinOp(condition)) = &second.condition else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[condition.left.range()], literal);
+        let numbers: Vec<_> = parsed
+            .tokens()
+            .iter()
+            .filter(|t| t.kind() == TokenKind::Number)
+            .map(|t| &source[t.range()])
+            .collect();
+        let unsigned = literal.trim_start_matches(['+', '-']);
+        assert_eq!(numbers, [unsigned, "3", unsigned, "0", "1"]);
+    }
+}
+
+#[test]
+fn incomplete_hex_floats_and_factor_variables_keep_decimal_tokens() {
+    for (text, number) in [
+        ("+1.8X001", "1.8"),
+        ("+1.X+001", "1."),
+        ("+1.fffffp+001", "1."),
+        ("1.8X+", "1.8"),
+        ("1.8X+001z", "1.8"),
+        ("1.8e+001", "1.8e+001"),
+        ("1.x", "1."),
+        ("1.x+2", "1."),
+        ("1.x1", "1."),
+        ("1.a", "1."),
+        ("2.ax+2", "2."),
+        ("0.ax+2", "0."),
+        ("1.ax+400", "1."),
+        ("1.ax+0001", "1."),
+        ("1.aaaaaaaaaaaaaax+2", "1."),
+    ] {
+        let source = format!("display {text}");
+        let parsed = parse_module(&source).unwrap();
+        let token = parsed
+            .tokens()
+            .iter()
+            .find(|t| t.kind() == TokenKind::Number)
+            .unwrap();
+        assert_eq!(&source[token.range()], number, "{source}");
+    }
+}
+
+#[test]
 fn time_series_qualifier_preserves_logical_structure() {
     let source = "by id (t): keep if trans_type == ${WIDOW} | ///\n    F.trans_type == ${WIDOW}\n";
     let parsed = parse_module(source).unwrap();
