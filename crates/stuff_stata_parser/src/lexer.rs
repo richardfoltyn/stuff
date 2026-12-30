@@ -236,12 +236,12 @@ impl<'src> Lexer<'src> {
             }
             return K::BlockComment;
         }
+        // A leading block comment leaves us at statement start for * and
+        // #delimit, but does not supply whitespace for // or ///.
         if self.cursor.rest().starts_with("//")
+            && self.current.kind() != K::BlockComment
             && (self.statement_start
-                || matches!(
-                    self.current.kind(),
-                    K::Whitespace | K::BlockComment | K::NonLogicalNewline
-                ))
+                || matches!(self.current.kind(), K::Whitespace | K::NonLogicalNewline))
         {
             self.continuation = self.cursor.eat("///");
             self.cursor.eat_while(|c| !is_newline(c));
@@ -373,9 +373,6 @@ impl<'src> Lexer<'src> {
         // parser diagnoses unexpected tokens under the original delimiter.
         if cursor.first().is_none_or(is_newline) || spaced && cursor.rest().starts_with("//") {
             self.delimiter = delimiter;
-        } else if cursor.rest().starts_with("//") {
-            // An adjacent block comment doesn't supply the required space.
-            self.cursor = cursor;
         }
         true
     }

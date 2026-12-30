@@ -1067,6 +1067,18 @@ fn noqa_requires_a_complete_marker() {
 }
 
 #[test]
+fn slashes_after_block_comments_preserve_macro_values() {
+    let source = r#"local x http:/*c*///example.com
+display "`x'"
+local x a/*c*////b
+if 1 {
+    display "`x'"
+}
+"#;
+    assert_format(source, source, &StataFormatOptions::default());
+}
+
+#[test]
 fn comment_joins_and_terminators() {
     let options = StataFormatOptions::default();
     for (input, expected) in [
@@ -1082,6 +1094,11 @@ fn comment_joins_and_terminators() {
             "gen t=1 /*hello*/// inline",
             "gen t = 1 /*hello*/// inline\n",
         ),
+        (
+            "gen t=1 /*hello*/ // inline",
+            "gen t = 1 /*hello*/  // inline\n",
+        ),
+        ("/* c */ //comment", "/* c */  // comment\n"),
         ("if 1 {\rgen y=1+2\r}", "if 1 {\r    gen y = 1 + 2\r}\r"),
         (
             "program   define p  ,rclass\nend",

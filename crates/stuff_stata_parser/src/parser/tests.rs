@@ -611,6 +611,30 @@ fn standalone_comment_can_extend_to_eof() {
 }
 
 #[test]
+fn slash_comments_require_space_after_block_comments() {
+    for (source, expected) in [
+        ("/* c */// comment", TokenKind::Operator),
+        ("/* c *////", TokenKind::Operator),
+        ("display 1 /*c*/// comment", TokenKind::Operator),
+        ("/* c */ // comment", TokenKind::Comment),
+        ("/* c */ ///\ncount", TokenKind::Continuation),
+        ("/* c */* star comment", TokenKind::StarComment),
+        ("/* c */#delimit ;", TokenKind::Directive),
+        ("#delimit ;\ndisplay \"a\";// comment", TokenKind::Comment),
+    ] {
+        let parsed = parse_unchecked(source, ParseOptions::default());
+        let token = parsed
+            .tokens()
+            .iter()
+            .skip_while(|t| !matches!(t.kind(), TokenKind::BlockComment | TokenKind::Semicolon))
+            .skip(1)
+            .find(|t| t.kind() != TokenKind::Whitespace)
+            .unwrap();
+        assert_eq!(token.kind(), expected, "{source}");
+    }
+}
+
+#[test]
 fn star_comments_cover_whole_logical_lines() {
     for comment in [
         "* disabled /// with a note\r\ngenerate y =",
@@ -629,6 +653,7 @@ fn star_comments_cover_whole_logical_lines() {
     }
     for comment in [
         "* attached///",
+        "* before /* hidden *////",
         "* // /// /*",
         "* \" /// /*\"",
         "* `\"a \" /// /*\"'",
