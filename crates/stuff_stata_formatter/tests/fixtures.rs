@@ -134,6 +134,18 @@ fn semicolon_delimited_mata_blocks_preserve_embedded_code() {
 }
 
 #[test]
+fn unbraced_mata_ends_before_the_next_stata_statement() {
+    for end in ["end", "end mata", "end;", "end mata;"] {
+        let source = format!("#delimit ;\nmata:;\n y=1\n{end}\ngen x=1;\n#delimit cr\n");
+        assert_format(
+            &source,
+            &source.replace("x=1", "x = 1"),
+            &StataFormatOptions::default(),
+        );
+    }
+}
+
+#[test]
 fn closing_mata_fmt_skip_leaves_the_header_eligible_for_formatting() {
     let options = StataFormatOptions::default();
     for end in ["};", "}"] {

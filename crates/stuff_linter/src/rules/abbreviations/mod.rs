@@ -68,6 +68,22 @@ mod tests {
     }
 
     #[test]
+    fn abbreviated_command_after_mata_under_semicolon_delimiters() {
+        let source = "#delimit ;\nmata:;\nx = 1\nend\ngen x=1;\n";
+        let result = lint_only(
+            Path::new("-"),
+            &LinterSettings::default(),
+            Noqa::Enabled,
+            source,
+        );
+        let [diagnostic] = result.diagnostics.as_slice() else {
+            panic!("{:?}", result.diagnostics)
+        };
+        assert_eq!(diagnostic.code(), "ABR001");
+        assert_eq!(&source[diagnostic.range], "gen");
+    }
+
+    #[test]
     fn block_comments_inside_identifiers_protect_the_complete_name() {
         let source = r#"sum/*note*/marize x, d/*note*/etail
 sum/* first *//* second */marize x, d

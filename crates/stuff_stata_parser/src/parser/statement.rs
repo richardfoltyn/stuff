@@ -779,9 +779,9 @@ impl<'src> Parser<'src> {
             kind == ProtectedKind::Mata && rest.last().is_some_and(|t| t.kind() == K::Lbrace);
         let (token, found) = self.tokens.protected(kind, braced);
         let body = token.range();
-        if found && braced {
-            // A Mata closing brace can end at a physical newline or EOF
-            // even under #delimit ;. Do not consume the next Stata command.
+        if found && kind == ProtectedKind::Mata {
+            // Mata's `}`, `end` and `end mata` can terminate at a physical
+            // newline or EOF even under #delimit ;.
             self.boundary = self
                 .tokens
                 .statement(&mut self.statement, self.percent_macros, true);

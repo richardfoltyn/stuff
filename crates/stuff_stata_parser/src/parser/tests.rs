@@ -1056,6 +1056,42 @@ fn braced_mata_under_semicolon_delimiters() {
 }
 
 #[test]
+fn unbraced_mata_under_semicolon_delimiters() {
+    for (header, end, marker) in [
+        ("mata:;", "end", "end"),
+        ("mata;", "end mata", "end mata"),
+        ("m:;", "end;", "end"),
+        ("m;", "end mata;", "end mata"),
+        ("m:;", "end /* comment */", "end"),
+        ("m;", "end // comment", "end"),
+    ] {
+        let source = format!("#delimit ;\n{header}\nx = 1\n{end}\n#delimit cr\ncount");
+        let parsed = parse_module(&source).unwrap();
+        let [
+            Stmt::Directive(_),
+            Stmt::Protected(block),
+            Stmt::Directive(_),
+            Stmt::Command(next),
+        ] = parsed.suite().as_slice()
+        else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[block.end.unwrap()], marker);
+        assert_eq!(&source[next.name], "count");
+    }
+    parse_module("#delimit ;\nmata:;\nx = 1\nend\nif 1 {;\n display 1;\n};").unwrap();
+    for end in ["end", "end\n", "end mata", "end mata\n"] {
+        parse_module(&format!("#delimit ;\nmata:;\nx = 1\n{end}")).unwrap();
+    }
+    assert_eq!(
+        parse_module("#delimit ;\ninput x;\n1\nend\n")
+            .unwrap_err()
+            .error,
+        ParseErrorType::MissingSemicolon
+    );
+}
+
+#[test]
 fn mata_comments_and_block_terminators() {
     for (header, end) in [
         ("mata {", "}"),
