@@ -249,6 +249,23 @@ impl<'a> Resolver<'a> {
         !settings.force_exclude || !project.matches_exclusion(path, &settings.exclude)
     }
 
+    fn respect_gitignore<'p>(
+        &self,
+        target: &Path,
+        names: impl IntoIterator<Item = &'p PathBuf>,
+    ) -> bool {
+        // A link can't relax the target's restrictions. A Windows verbatim
+        // prefix alone doesn't introduce another project, though.
+        let mut check_target = true;
+        for name in names {
+            if self.resolve(name).file_resolver.respect_gitignore {
+                return true;
+            }
+            check_target &= !matches_target(name, target);
+        }
+        check_target && self.resolve(target).file_resolver.respect_gitignore
+    }
+
     fn excluded_target(
         &mut self,
         path: &Path,
@@ -447,29 +464,40 @@ pub fn project_file_at_path(
 type Directories = BTreeMap<PathBuf, BTreeSet<PathBuf>>;
 type Candidates = BTreeMap<PathBuf, BTreeMap<PathBuf, bool>>;
 
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+struct WalkOptions {
+    respect_gitignore: bool,
+    // Keep the original root's display policy when a subtree starts a new walk.
+    direct: bool,
+}
+
+type Walks = BTreeMap<WalkOptions, BTreeSet<PathBuf>>;
+
+struct Walk<'a> {
+    options: WalkOptions,
+    aliases: &'a Directories,
+    excluded: &'a HashSet<PathBuf>,
+}
+
 /// A real directory may be reached both through an ancestor and through
 /// several named links. Apply all those names even on the first visit so
 /// skipping an excluded subtree through one name can't expose it through another.
 fn visit_entry(
     entry: &ignore::DirEntry,
-    aliases: &Directories,
-    excluded: &HashSet<PathBuf>,
+    walk: &Walk,
+    pending: &mut Walks,
     resolver: &mut Resolver,
     files: &mut Candidates,
     transformer: &dyn ConfigurationTransformer,
 ) -> Result<WalkState> {
     let path = entry.path();
-    if excluded.contains(path) {
+    if walk.excluded.contains(path) {
         return Ok(WalkState::Skip);
     }
     let mut names = Vec::new();
-    let mut direct = true;
-    if !aliases.is_empty() {
-        for (depth, root) in path.ancestors().enumerate() {
-            if let Some(paths) = aliases.get(root) {
-                if depth == entry.depth() {
-                    direct = paths.contains(root);
-                }
+    if !walk.aliases.is_empty() {
+        for root in path.ancestors() {
+            if let Some(paths) = walk.aliases.get(root) {
                 let relative = path.strip_prefix(root)?;
                 names.extend(
                     paths
@@ -489,8 +517,19 @@ fn visit_entry(
     }
     if entry.file_type().is_some_and(|ty| ty.is_dir()) {
         resolver.discover(path, false, transformer)?;
-        for name in names {
-            resolver.discover(&name, false, transformer)?;
+        for name in &names {
+            resolver.discover(name, false, transformer)?;
+        }
+        // Ignore filters are fixed for the lifetime of a walker. Switch
+        // before it filters any of this project's children.
+        let respect_gitignore = resolver.respect_gitignore(path, &names);
+        if respect_gitignore != walk.options.respect_gitignore {
+            let options = WalkOptions {
+                respect_gitignore,
+                ..walk.options
+            };
+            pending.entry(options).or_default().insert(path.to_owned());
+            return Ok(WalkState::Skip);
         }
     } else if entry.file_type().is_some_and(|ty| ty.is_file())
         && matches!(
@@ -501,7 +540,7 @@ fn visit_entry(
         let paths = files.entry(path.to_owned()).or_default();
         // The common case needs no second path or per-file map allocation.
         // Keep the explicit entry if the same path was also a named input.
-        if direct && (!paths.is_empty() || !names.is_empty()) {
+        if walk.options.direct && (!paths.is_empty() || !names.is_empty()) {
             paths.entry(path.to_owned()).or_insert(false);
         }
         for name in names {
@@ -573,23 +612,37 @@ pub fn project_files_in_path<'a>(
             files.entry(target).or_default().insert(path, true);
         }
     }
-    let mut roots = directories.keys();
-    if let Some(first) = roots.next() {
+    let mut pending = Walks::new();
+    for (target, paths) in &directories {
+        let options = WalkOptions {
+            respect_gitignore: resolver.respect_gitignore(target, paths),
+            direct: paths.contains(target),
+        };
+        pending.entry(options).or_default().insert(target.clone());
+    }
+    directories.retain(|target, paths| paths.len() > 1 || !paths.contains(target));
+    while let Some((options, mut roots)) = pending.pop_first()
+        && let Some(first) = roots.pop_first()
+    {
+        let walk = Walk {
+            options,
+            aliases: &directories,
+            excluded: &excluded,
+        };
         let mut builder = WalkBuilder::new(first);
         for dir in roots {
             builder.add(dir);
         }
-        directories.retain(|target, paths| paths.len() > 1 || !paths.contains(target));
         builder
-            .standard_filters(root.project.settings.file_resolver.respect_gitignore)
+            .standard_filters(options.respect_gitignore)
             .hidden(false);
-        let state = Mutex::new((&mut resolver, &mut files, &mut errors, None));
+        let state = Mutex::new((&mut resolver, &mut files, &mut errors, &mut pending, None));
         builder.build_parallel().run(|| {
             Box::new(|result| {
                 let mut state = state
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let (resolver, files, errors, error) = &mut *state;
+                let (resolver, files, errors, pending, error) = &mut *state;
                 let step = || -> Result<WalkState> {
                     let entry = match result {
                         Ok(entry) => entry,
@@ -603,14 +656,7 @@ pub fn project_files_in_path<'a>(
                             return Err(err.into());
                         }
                     };
-                    visit_entry(
-                        &entry,
-                        &directories,
-                        &excluded,
-                        resolver,
-                        files,
-                        transformer,
-                    )
+                    visit_entry(&entry, &walk, pending, resolver, files, transformer)
                 };
                 step().unwrap_or_else(|err| {
                     *error = Some(err);
@@ -618,7 +664,7 @@ pub fn project_files_in_path<'a>(
                 })
             })
         });
-        if let (_, _, _, Some(error)) = state
+        if let (_, _, _, _, Some(error)) = state
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
         {

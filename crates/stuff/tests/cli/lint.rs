@@ -263,6 +263,56 @@ fn discovery_and_config() {
 }
 
 #[test]
+fn respect_gitignore_follows_each_project() {
+    let test = CliTest::new();
+    fs::create_dir(test.0.join(".git")).unwrap();
+    test.write(".gitignore", "ignored.do\n");
+    test.write("sub/stuff.toml", "respect-gitignore = false\n");
+    test.write("sub/ignored.do", "generate x=1\n");
+    test.write("sub/nested/stuff.toml", "respect-gitignore = true\n");
+    test.write("sub/nested/ignored.do", "generate y=1\n");
+    test.write("sub/nested/tracked.do", "summarize y\n");
+    test.write("other/ignored.do", "generate z=1\n");
+    let files = |args: &[&str]| {
+        let output = test.run(&[&["check", "--show-files"], args].concat(), b"", 0);
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(std::path::PathBuf::from)
+            .collect::<Vec<_>>()
+    };
+    let expected = ["sub/ignored.do", "sub/nested/tracked.do"].map(|name| test.0.join(name));
+    for args in [&["sub"][..], &["."], &["sub", "other"]] {
+        assert_eq!(files(args), expected, "{args:?}");
+    }
+    test.run(&["format", "--check", "sub"], b"", 1);
+    assert_eq!(files(&["--respect-gitignore", "."]), &expected[1..]);
+    assert_eq!(files(&["--no-respect-gitignore", "."]).len(), 4);
+
+    test.write("stuff.toml", "respect-gitignore = false\n");
+    assert_eq!(files(&["sub/nested"]), &expected[1..]);
+    assert_eq!(files(&["sub"]), expected);
+    test.run(&["format", "--check", "sub/nested"], b"", 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn respect_gitignore_keeps_directory_aliases_across_nested_projects() {
+    let test = CliTest::new();
+    test.write("data/.ignore", "ignored.do\n");
+    test.write("data/stuff.toml", "respect-gitignore = false\n");
+    test.write("data/ignored.do", "summarize x\n");
+    test.write("data/nested/stuff.toml", "respect-gitignore = true\n");
+    test.write("data/nested/ignored.do", "summarize y\n");
+    test.write("data/nested/tracked.do", "summarize z\n");
+    std::os::unix::fs::symlink("data", test.0.join("link")).unwrap();
+    let listing = test.run(&["check", "--show-files", "link"], b"", 0);
+    let names = String::from_utf8(listing.stdout).unwrap();
+    let expected = ["link/ignored.do", "link/nested/tracked.do"].map(|name| test.0.join(name));
+    assert_eq!(names.lines().map(Path::new).collect::<Vec<_>>(), expected);
+}
+
+#[test]
 fn tool_exclusions_match_directories_below_the_project_root() {
     let test = CliTest::new();
     test.write(
