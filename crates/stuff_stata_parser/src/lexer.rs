@@ -164,8 +164,7 @@ impl<'src> Lexer<'src> {
         mata_end: bool,
     ) -> TokenKind {
         let start = self.cursor.offset();
-        let kind = if parse_characters && self.cursor.rest().starts_with("`)") {
-            // A bare backtick can itself be the delimiter in gettoken.
+        let kind = if parse_characters && self.literal_backtick() {
             self.cursor.bump();
             TokenKind::Other
         } else if percent_macros && self.percent_macro() {
@@ -185,6 +184,20 @@ impl<'src> Lexer<'src> {
             self.statement_start = false;
         }
         kind
+    }
+
+    // A gettoken separator can include a bare backtick. Keep macro openers
+    // (including misspelled, unclosed names) and compound strings intact.
+    fn literal_backtick(&self) -> bool {
+        let Some(rest) = self.cursor.rest().strip_prefix('`') else {
+            return false;
+        };
+        !rest.starts_with(is_name)
+            && !rest.starts_with(['"', '`', '$', '=', ':'])
+            && rest
+                .chars()
+                .find(|c| matches!(c, ')' | '\'' | '`' | '\r' | '\n'))
+                == Some(')')
     }
 
     // Before version 3.2, %_n references a local and %`_%_n uses

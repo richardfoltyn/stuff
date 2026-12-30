@@ -18,6 +18,14 @@ pub(crate) struct TokenSource<'src> {
     tokens: Vec<Token>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Gettoken {
+    Other,
+    Arguments,
+    Options,
+    ParseCharacters,
+}
+
 impl<'src> TokenSource<'src> {
     pub(crate) fn from_source(source: &'src str, mode: Mode, start_offset: TextSize) -> Self {
         Self {
@@ -44,17 +52,14 @@ impl<'src> TokenSource<'src> {
         tokens.clear();
         let mut embedded = None;
         let mut separated = true;
+        let mut depth = 0usize;
+        let mut gettoken = Gettoken::Other;
         loop {
-            let parse_characters = matches!(tokens.as_slice(),
-                [command, .., comma, option, open]
-                    if open.kind() == TokenKind::Lpar
-                        && comma.kind() == TokenKind::Comma
-                        && &self.source[option.range()] == "parse"
-                        && &self.source[command.range()] == "gettoken"
+            let kind = self.lexer.next_token(
+                gettoken == Gettoken::ParseCharacters,
+                percent_macros,
+                mata_end,
             );
-            let kind = self
-                .lexer
-                .next_token(parse_characters, percent_macros, mata_end);
             let token = self.lexer.current();
             if kind != TokenKind::EndOfFile {
                 self.tokens.push(token);
@@ -79,6 +84,38 @@ impl<'src> TokenSource<'src> {
             }
             separated = kind.is_trivia();
             if !kind.is_trivia() {
+                match kind {
+                    TokenKind::Name
+                        if depth == 0
+                            && gettoken == Gettoken::Other
+                            && self.keyword(token) == "gettoken"
+                            && self.command_position(tokens) =>
+                    {
+                        gettoken = Gettoken::Arguments;
+                    }
+                    TokenKind::Comma if depth == 0 && gettoken == Gettoken::Arguments => {
+                        gettoken = Gettoken::Options;
+                    }
+                    TokenKind::Lpar | TokenKind::Lsqb => {
+                        if depth == 0
+                            && gettoken == Gettoken::Options
+                            && kind == TokenKind::Lpar
+                            && let Some(&option) = tokens.last()
+                            && option.kind() == TokenKind::Name
+                            && "parse".starts_with(self.keyword(option).as_ref())
+                        {
+                            gettoken = Gettoken::ParseCharacters;
+                        }
+                        depth += 1;
+                    }
+                    TokenKind::Rpar | TokenKind::Rsqb => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 && gettoken == Gettoken::ParseCharacters {
+                            gettoken = Gettoken::Options;
+                        }
+                    }
+                    _ => {}
+                }
                 tokens.push(token);
                 if kind == TokenKind::Colon {
                     // A leading /// can defer the first inline code until
@@ -128,17 +165,24 @@ impl<'src> TokenSource<'src> {
             return None;
         };
         let language = embedded_language(&self.keyword(*name))?;
+        self.command_position(before).then_some(language)
+    }
+
+    fn command_position(&self, before: &[Token]) -> bool {
         // The name in `by m:`, `frame m:` or `local m:` is not a command.
-        let mut prior = before.rsplit(|t| t.kind() == TokenKind::Colon).next()?;
+        let mut prior = before
+            .rsplit(|t| t.kind() == TokenKind::Colon)
+            .next()
+            .unwrap();
         while let Some((first, rest)) = prior.split_first() {
             match self.keyword(*first).as_ref() {
                 "if" => prior = &rest[condition_end(self.source, rest)..],
                 "else" | "{" => prior = rest,
                 word if simple_prefix(word) => prior = rest,
-                _ => return None,
+                _ => return false,
             }
         }
-        Some(language)
+        true
     }
 
     pub(crate) fn protected(&mut self, kind: ProtectedKind, braced: bool) -> (Token, bool) {

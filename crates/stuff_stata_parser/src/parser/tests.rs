@@ -1563,13 +1563,54 @@ fn backtick_as_a_literal_or_token_separator() {
             TokenKind::String
         ]
     );
-    for source in ["gettoken a b : t, parse(`x)", "display f(`)", "local x `"] {
+    for source in [
+        "gettoken a b : t, parse(`x)",
+        "gettoken a b : t, parse(,) other(`)",
+        "gettoken a b : t, other(p(`))",
+        "gettoken a b : t p(`)",
+        "display gettoken, parse(`)",
+        "display f(`)",
+        "local x `",
+    ] {
         assert_eq!(
             parse_module(source).unwrap_err().error,
             ParseErrorType::UnterminatedMacro,
             "{source}"
         );
     }
+}
+
+#[test]
+fn gettoken_parse_characters() {
+    for source in [
+        "gettoken h r : t, p(`)",
+        "gettoken h r : t, pa(`)",
+        "gettoken h r : t, quotes parse(`)",
+        "quietly gettoken h r : t, parse(`)",
+        "capture gettoken h r : t, parse(,`)",
+        "gettoken h r : t, parse(`,)",
+        "gettoken h r : t, parse(` )",
+        "if 1 gettoken h r : t, parse(`)",
+        "if inlist(x, 1, 2) qui gettoken h r : t, p(,` )",
+    ] {
+        let parsed = parse_module(source).unwrap();
+        assert!(
+            parsed
+                .tokens()
+                .iter()
+                .any(|token| token.kind() == TokenKind::Other && &source[token.range()] == "`"),
+            "{source}"
+        );
+    }
+    let source = "gettoken h r : t, p(,`mac'`*')";
+    let parsed = parse_module(source).unwrap();
+    let macros: Vec<_> = parsed
+        .tokens()
+        .iter()
+        .filter(|t| t.kind() == TokenKind::LocalMacro)
+        .map(|t| &source[t.range()])
+        .collect();
+    assert_eq!(macros, ["`mac'", "`*'"]);
 }
 
 #[test]
