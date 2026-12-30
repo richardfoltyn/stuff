@@ -21,6 +21,7 @@ impl Indexer {
         let mut statement_ranges = Vec::new();
         let mut protected_ranges = Vec::new();
         let mut statement = None;
+        let mut after_lbrace = false;
         for token in tokens {
             let kind = token.kind();
             if kind.is_comment() {
@@ -40,17 +41,20 @@ impl Indexer {
                 let suffix = TextRange::new(token.end() - suffix.text_len(), token.end());
                 noqa.push((line, suffix));
             }
-            if kind == TokenKind::Protected {
+            let boundary = if kind == TokenKind::Protected {
                 protected_ranges.push(token.range());
-                if statement.is_none() {
-                    continue;
-                }
-            }
-            if kind.is_boundary() {
+                // Under #delimit ; the parser hands off a braced Mata body
+                // immediately after '{'. Inline Mata and Python stay in the statement.
+                statement.is_none() || after_lbrace
+            } else {
+                kind.is_boundary()
+            };
+            if boundary {
                 if let Some(range) = statement.take() {
                     statement_ranges.push(range);
                 }
             } else if !kind.is_trivia() {
+                after_lbrace = kind == TokenKind::Lbrace;
                 let range = statement.get_or_insert(token.range());
                 *range = range.cover(token.range());
             }
@@ -107,6 +111,56 @@ impl Indexer {
 mod tests {
     use super::*;
     use stuff_stata_ast::token::Token;
+    use stuff_stata_parser::parse_module;
+
+    fn assert_ranges(source: &str, statements: &[&str], protected: &[&str]) {
+        let parsed = parse_module(source).unwrap();
+        let index = Indexer::from_tokens(parsed.tokens(), source);
+        let text = |ranges: &[TextRange]| ranges.iter().map(|&r| &source[r]).collect::<Vec<_>>();
+        assert_eq!(text(index.statement_ranges()), statements, "{source}");
+        assert_eq!(text(index.protected_ranges()), protected, "{source}");
+    }
+
+    #[test]
+    fn braced_mata_has_separate_header_and_closing_statements() {
+        assert_ranges("mata {\nx = 1\n}\n", &["mata {", "}"], &["x = 1\n"]);
+        assert_ranges("mata {\n}\n", &["mata {", "}"], &[]);
+        assert_ranges(
+            "#delimit ;\nmata {;};\n",
+            &["#delimit ;", "mata {", "}"],
+            &[";"],
+        );
+        for end in ["};", "}"] {
+            assert_ranges(
+                &format!("#delimit ;\nqui mata {{\n    x = 1;\n{end}\ncount;"),
+                &["#delimit ;", "qui mata {", "}", "count"],
+                &["\n    x = 1;\n"],
+            );
+        }
+    }
+
+    #[test]
+    fn inline_protected_code_stays_in_its_statement() {
+        assert_ranges(
+            "mata: x\nmata: ///\n    y\npython: z\n",
+            &["mata: x", "mata: ///\n    y", "python: z"],
+            &[" x", "    y", " z"],
+        );
+    }
+
+    #[test]
+    fn protected_blocks_are_excluded_from_statements() {
+        assert_ranges(
+            "mata:\nx = 1\nend\ninput x\n2\nend\n_byobs {\nupdate y = x\n} if x\n",
+            &["mata:", "end", "input x", "end", "_byobs {", "} if x"],
+            &["x = 1\n", "2\n", "update y = x\n"],
+        );
+        assert_ranges(
+            "program define p\nend\nexit\nnotes\n",
+            &["program define p", "end", "exit"],
+            &["notes\n"],
+        );
+    }
 
     #[test]
     fn intersects_noqa_requires_shared_bytes() {

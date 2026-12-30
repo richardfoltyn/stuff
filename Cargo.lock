@@ -1172,6 +1172,7 @@ version = "0.1.0"
 dependencies = [
  "ruff_text_size",
  "stuff_stata_ast",
+ "stuff_stata_parser",
  "stuff_stata_trivia",
 ]
 

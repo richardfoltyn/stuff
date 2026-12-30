@@ -10,5 +10,8 @@ stuff_stata_ast = { workspace = true }
 stuff_stata_trivia = { workspace = true }
 ruff_text_size = { workspace = true }
 
+[dev-dependencies]
+stuff_stata_parser = { workspace = true }
+
 [lints]
 workspace = true

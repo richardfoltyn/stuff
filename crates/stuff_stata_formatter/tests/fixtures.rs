@@ -134,6 +134,15 @@ fn semicolon_delimited_mata_blocks_preserve_embedded_code() {
 }
 
 #[test]
+fn closing_mata_fmt_skip_leaves_the_header_eligible_for_formatting() {
+    let options = StataFormatOptions::default();
+    for end in ["};", "}"] {
+        let source = format!("#delimit ;\n  mata {{\n    x=1;\n{end} // fmt: skip\n#delimit cr\n");
+        assert_format(&source, &source.replace("  mata", "mata"), &options);
+    }
+}
+
+#[test]
 fn inline_languages_keep_continuations_verbatim() {
     let source = r#"python: x = len('a') + ///
     len('"')
