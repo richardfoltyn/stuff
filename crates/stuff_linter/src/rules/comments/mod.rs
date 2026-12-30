@@ -45,6 +45,10 @@ mod tests {
             ("* keep // noqax: C001", false),
             ("* keep// noqa: C001", false),
             ("* https://noqa: C001", false),
+            ("* \"a // noqa: C001 \"", false),
+            ("* `\"a \" // noqa: C001 \"'", false),
+            ("* /* nested /* // noqa: C001 */ */", false),
+            ("* /* // noqa: ABR001 */ // noqa: C001", true),
         ] {
             let fixed = lint_fix(
                 Path::new("-"),

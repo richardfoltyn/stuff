@@ -1,4 +1,5 @@
 pub use error::{ParseError, ParseErrorType};
+pub use lexer::star_comment_tail;
 pub use parser::ParseOptions;
 use parser::Parser;
 use stuff_stata_ast::{Mod, ModModule, Suite, token::Tokens};

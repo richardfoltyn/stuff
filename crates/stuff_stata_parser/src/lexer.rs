@@ -27,6 +27,26 @@ enum MacroContext {
     Quoted,
 }
 
+enum StarCommentEnd {
+    Boundary,
+    LineComment(TextSize),
+    OpenQuote,
+    AbsorbsEof,
+}
+
+/// Return the active `//` comment at the end of a newline-delimited star
+/// comment, or an empty slice if one can be appended. A quote or continuation
+/// that extends to the end of the token would absorb an appended marker.
+#[must_use]
+pub fn star_comment_tail(text: &str) -> Option<&str> {
+    let mut lexer = Lexer::new(text, Mode::Module, TextSize::default());
+    match lexer.star_comment() {
+        StarCommentEnd::LineComment(start) => Some(&text[start.to_usize()..]),
+        StarCommentEnd::Boundary => Some(""),
+        StarCommentEnd::OpenQuote | StarCommentEnd::AbsorbsEof => None,
+    }
+}
+
 fn is_name(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }
@@ -165,11 +185,11 @@ impl<'src> Lexer<'src> {
     ) -> TokenKind {
         let start = self.cursor.offset();
         if self.statement_start && self.cursor.rest().starts_with('*') {
-            let to_eof = self.star_comment();
+            let end = self.star_comment();
             self.current = Token::star_comment(
                 TextRange::new(start, self.cursor.offset()),
                 self.delimiter,
-                to_eof,
+                matches!(end, StarCommentEnd::AbsorbsEof),
             );
             return TokenKind::StarComment;
         }
@@ -460,8 +480,7 @@ impl<'src> Lexer<'src> {
         }
     }
 
-    /// Return whether the comment absorbs the final newline at EOF.
-    fn star_comment(&mut self) -> bool {
+    fn star_comment(&mut self) -> StarCommentEnd {
         // A star consumes a logical line. Keep continued text in the same
         // trivia token so downstream rules cannot edit it as executable code.
         let newline_ends = self.delimiter == Delimiter::Cr;
@@ -490,11 +509,11 @@ impl<'src> Lexer<'src> {
                 let continued = self.cursor.eat("/");
                 self.cursor.eat_while(|ch| !is_newline(ch));
                 if newline_ends && !continued {
-                    break;
+                    return StarCommentEnd::LineComment(start);
                 }
                 self.cursor.newline();
                 if self.cursor.rest().is_empty() {
-                    return true;
+                    return StarCommentEnd::AbsorbsEof;
                 }
                 slash_allowed = true;
                 continue;
@@ -503,7 +522,13 @@ impl<'src> Lexer<'src> {
             }
             slash_allowed = c.is_whitespace();
         }
-        !newline_ends && self.cursor.rest().is_empty()
+        if !newline_ends && self.cursor.rest().is_empty() {
+            StarCommentEnd::AbsorbsEof
+        } else if quoted || compound_depth > 0 {
+            StarCommentEnd::OpenQuote
+        } else {
+            StarCommentEnd::Boundary
+        }
     }
 
     // Outside a macro, exactly one backslash escapes a macro opener.

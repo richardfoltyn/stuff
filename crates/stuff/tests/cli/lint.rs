@@ -1056,6 +1056,45 @@ fn automatic_suppressions() {
 }
 
 #[test]
+fn add_noqa_with_reason_in_star_comments() {
+    let test = CliTest::new();
+    for reason in ["see ///", "see /*"] {
+        test.write(
+            "stars.do",
+            concat!(
+                "* noqa: ABR001\n",
+                "* note // noqa: ABR001\n",
+                "* \"a // noqa: ABR001\"\n",
+                "* /* // noqa: ABR001 */\n",
+                "display 1\n",
+            ),
+        );
+        test.write("eof.do", "* noqa: ABR001");
+        let expected = format!(
+            "* noqa: ABR001, C001 // {reason}\n\
+             * note // noqa: ABR001, C001 -- {reason}\n\
+             * \"a // noqa: ABR001\"  // noqa: C001 -- {reason}\n\
+             * /* // noqa: ABR001 */  // noqa: C001 -- {reason}\n\
+             display 1\n"
+        );
+        let eof = format!("* noqa: ABR001, C001 // {reason}");
+        for _ in 0..2 {
+            test.run(&["check", &format!("--add-noqa={reason}")], b"", 0);
+            assert_eq!(
+                fs::read_to_string(test.0.join("stars.do")).unwrap(),
+                expected
+            );
+            assert_eq!(fs::read_to_string(test.0.join("eof.do")).unwrap(), eof);
+        }
+        // A later command must remain executable even at a former EOF.
+        test.write("eof.do", format!("{eof}\nsum x\n"));
+        test.run(&["format", "--check"], b"", 0);
+        let output = test.run(&["check"], b"", 1);
+        assert!(String::from_utf8(output.stdout).unwrap().contains("ABR001"));
+    }
+}
+
+#[test]
 fn automatic_suppressions_skip_line_literals() {
     let test = CliTest::new();
     let literals = concat!(
@@ -1066,6 +1105,7 @@ fn automatic_suppressions_skip_line_literals() {
         "loc x hello\"\n",
         "ret loc x hello\"\n",
         "qui if 1 {\"\n}\n",
+        "* \"unclosed // noqa: ABR001\n",
     );
     let closed = concat!(
         "di \"hello\"\n",
@@ -1079,7 +1119,7 @@ fn automatic_suppressions_skip_line_literals() {
     test.write("other.do", "sum x\ndi \"no newline");
     let result = test.run(&["check", "--add-noqa"], b"", 0);
     let log = String::from_utf8(result.stderr).unwrap();
-    for row in 1..=7 {
+    for row in (1..=7).chain([9]) {
         assert!(log.contains(&format!("Skipped mixed.do:{row} ")), "{log}");
     }
     assert!(log.contains("Skipped other.do:2 "), "{log}");

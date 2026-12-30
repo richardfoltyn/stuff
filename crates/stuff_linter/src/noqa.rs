@@ -5,16 +5,25 @@ use ruff_text_size::{Ranged, TextLen, TextRange, TextSize};
 use std::collections::{BTreeMap, BTreeSet};
 use stuff_stata_ast::token::{TokenKind, Tokens};
 use stuff_stata_index::{Indexer, noqa_suffix};
+use stuff_stata_parser::star_comment_tail;
 
-/// A star token owns the entire line. Stop at the first directive so later
-/// slashes in its explanation (including URLs) cannot replace it.
-fn star_noqa_suffix(body: &str) -> Option<&str> {
+/// Search only the active line comment inside a star token. Stop at the
+/// first directive so later slashes in its explanation cannot replace it.
+fn star_noqa_suffix(tail: &str) -> Option<&str> {
+    tail.match_indices("//")
+        .filter(|(index, _)| *index == 0 || tail[..*index].ends_with(char::is_whitespace))
+        .find_map(|(index, marker)| noqa_suffix(&tail[index + marker.len()..]))
+}
+
+fn star_directive(text: &str) -> Option<&str> {
+    let body = text.strip_prefix('*')?;
     if let Some(suffix) = noqa_suffix(body) {
         return Some(suffix);
     }
-    body.match_indices("//")
-        .filter(|(index, _)| body[..*index].ends_with(char::is_whitespace))
-        .find_map(|(index, marker)| noqa_suffix(&body[index + marker.len()..]))
+    if !body.contains("//") {
+        return None;
+    }
+    star_noqa_suffix(star_comment_tail(text)?)
 }
 
 /// Recognition and insertion must agree on exactly where the explanation
@@ -44,8 +53,7 @@ pub(crate) fn rule_is_ignored(
         comments
             .get(start)
             .filter(|r| r.start() == offset)
-            .and_then(|&range| source[range].strip_prefix('*'))
-            .and_then(star_noqa_suffix)
+            .and_then(|&range| star_directive(&source[range]))
     } else {
         indexer.noqa_at(offset).map(|range| &source[range])
     };
@@ -90,15 +98,24 @@ fn insertion(
         return None;
     }
     let text = &source[token.range()];
-    let suffix = match token.kind() {
+    let (suffix, separator) = match token.kind() {
         TokenKind::Comment => {
             if text[2..].trim_start().starts_with("fmt:") {
                 return None;
             }
-            noqa_suffix(&text[2..])
+            (noqa_suffix(&text[2..]), "--")
         }
-        TokenKind::StarComment => star_noqa_suffix(&text[1..]),
-        _ => None,
+        TokenKind::StarComment => {
+            let tail = star_comment_tail(text)?;
+            if let Some(suffix) = noqa_suffix(&text[1..]) {
+                // A bare star directive needs a line comment to make any
+                // block or continuation markers in the reason inert.
+                (Some(suffix), "//")
+            } else {
+                (star_noqa_suffix(tail), "--")
+            }
+        }
+        _ => (None, "--"),
     };
     if let Some(existing) = suffix.and_then(|s| s.strip_prefix(':')) {
         // Keep all existing spellings and the explanation, including URLs.
@@ -107,7 +124,7 @@ fn insertion(
         let pos = token.end() - existing.text_len() + prior.text_len();
         let sep = if prior.is_empty() { " " } else { ", " };
         let note = if existing_codes.len() == existing.len() && !reason.is_empty() {
-            format!(" -- {reason}")
+            format!(" {separator} {reason}")
         } else {
             String::new()
         };
