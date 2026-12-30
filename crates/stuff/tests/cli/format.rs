@@ -308,6 +308,33 @@ fn format_check_reports_deletion_only_edits() {
 }
 
 #[test]
+fn format_check_without_files() {
+    let test = CliTest::new();
+    let check = |extra: &[&str]| {
+        let run = |options: &[&str]| {
+            let mut args = vec!["format", "--check"];
+            args.extend_from_slice(extra);
+            args.extend_from_slice(options);
+            test.run(&args, b"", 0)
+        };
+        assert_eq!(run(&["--output-format=json"]).stdout, b"[]");
+        for format in ["--output-format=json-lines", "--output-format=concise"] {
+            assert_eq!(run(&[format]).stdout, b"");
+        }
+        let silent = run(&["--output-format=json", "--silent"]);
+        assert!(silent.stdout.is_empty() && silent.stderr.is_empty());
+    };
+
+    check(&[]);
+    test.write("skip.do", INPUT);
+    check(&["--exclude", "skip.do"]);
+    test.write("stuff.toml", "exclude=['skip.do']\n");
+    check(&[]);
+    test.write("stuff.toml", "[format]\nexclude=['skip.do']\n");
+    check(&[]);
+}
+
+#[test]
 fn format_check_diagnostics() {
     let test = CliTest::new();
     let source = "local π=1\r\n";

@@ -285,9 +285,6 @@ pub(crate) fn format(
         errors,
     } = project_files_in_path(&cli.files, root, config)?;
     config.report_discovery(files.len() + errors.len());
-    if files.is_empty() && errors.is_empty() {
-        return Ok(ExitStatus::Success);
-    }
     files.retain(|file| !file.excluded_for(&resolver, |settings| &settings.formatter.exclude));
     let caches = PackageCacheMap::init(&files, &resolver, config);
     let mut results: Vec<_> = files
