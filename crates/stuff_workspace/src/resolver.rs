@@ -93,6 +93,27 @@ impl Project {
     pub fn config_path(&self) -> Option<&Path> {
         self.config_path.as_deref()
     }
+
+    fn matches_exclusion(&self, path: &Path, patterns: &[FilePattern]) -> bool {
+        if patterns.is_empty() {
+            return false;
+        }
+        // An explicit --config resolves patterns relative to the working
+        // directory. Outside it, bound the search at the config directory
+        // if possible, otherwise check just the leaf.
+        let project_root = &self.settings.file_resolver.project_root;
+        let root = if path.starts_with(project_root) {
+            Some(project_root.as_path())
+        } else {
+            self.config_path()
+                .and_then(Path::parent)
+                .filter(|root| path.starts_with(root))
+                .or_else(|| path.parent())
+        };
+        path.ancestors()
+            .take_while(|&candidate| Some(candidate) != root)
+            .any(|candidate| patterns.iter().any(|pattern| pattern.is_match(candidate)))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -215,8 +236,9 @@ impl<'a> Resolver<'a> {
     }
 
     fn included(&self, path: &Path) -> bool {
-        let settings = &self.resolve(path).file_resolver;
-        !settings.force_exclude || !is_excluded(path, settings)
+        let project = self.resolve_with_path(path);
+        let settings = &project.settings.file_resolver;
+        !settings.force_exclude || !project.matches_exclusion(path, &settings.exclude)
     }
 
     fn excluded_target(
@@ -229,7 +251,8 @@ impl<'a> Resolver<'a> {
             return Ok(false);
         }
         self.discover(target, true, transformer)?;
-        Ok(is_excluded(target, &self.resolve(target).file_resolver))
+        let project = self.resolve_with_path(target);
+        Ok(project.matches_exclusion(target, &project.settings.file_resolver.exclude))
     }
 
     fn discover(
@@ -321,39 +344,26 @@ impl ResolvedFile {
     }
 
     #[must_use]
-    pub fn excluded(&self, settings: &Settings, patterns: &[FilePattern]) -> bool {
-        (!self.is_root() || settings.file_resolver.force_exclude)
-            && patterns.iter().any(|pattern| pattern.is_match(self.path()))
-    }
-
-    #[must_use]
     pub fn excluded_for(
         &self,
         resolver: &Resolver,
         patterns: fn(&Settings) -> &[FilePattern],
     ) -> bool {
-        let settings = resolver.resolve(self.path());
-        if self.excluded(settings, patterns(settings)) {
+        let excluded = |path: &Path, root: bool| {
+            let project = resolver.resolve_with_path(path);
+            let settings = &project.settings;
+            (!root || settings.file_resolver.force_exclude)
+                && project.matches_exclusion(path, patterns(settings))
+        };
+        if excluded(self.path(), self.is_root()) {
             return true;
         }
         if let Self::Alias {
             target, additional, ..
         } = self
         {
-            for (path, root) in additional {
-                let settings = resolver.resolve(path);
-                if (!root || settings.file_resolver.force_exclude)
-                    && patterns(settings)
-                        .iter()
-                        .any(|pattern| pattern.is_match(path))
-                {
-                    return true;
-                }
-            }
-            let settings = resolver.resolve(target);
-            return patterns(settings)
-                .iter()
-                .any(|pattern| pattern.is_match(target));
+            return additional.iter().any(|(path, root)| excluded(path, *root))
+                || excluded(target, false);
         }
         false
     }
@@ -424,12 +434,6 @@ pub fn project_file_at_path(
         target,
         BTreeMap::from([(path, true)]),
     )))
-}
-
-fn is_excluded(path: &Path, settings: &crate::settings::FileResolverSettings) -> bool {
-    path.ancestors()
-        .take_while(|dir| *dir != settings.project_root)
-        .any(|candidate| settings.is_excluded(candidate))
 }
 
 type Directories = BTreeMap<PathBuf, BTreeSet<PathBuf>>;
@@ -624,4 +628,40 @@ pub fn project_files_in_path<'a>(
         resolver,
         errors,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rooted_exclusion() {
+        let project = Project {
+            settings: Configuration::default()
+                .into_settings(Path::new("tmp/vendor"))
+                .unwrap(),
+            config_path: Some("tmp/other/stuff.toml".into()),
+        };
+        let patterns = ["tmp", "vendor", "skip.do"].map(FilePattern::Builtin);
+        for path in [
+            "tmp/vendor/a.do",
+            "tmp/other/a.do",
+            "tmp/unrelated/vendor/a.do",
+        ] {
+            assert!(
+                !project.matches_exclusion(Path::new(path), &patterns),
+                "{path}"
+            );
+        }
+        for path in [
+            "tmp/vendor/vendor/a.do",
+            "tmp/other/vendor/a.do",
+            "tmp/unrelated/skip.do",
+        ] {
+            assert!(
+                project.matches_exclusion(Path::new(path), &patterns),
+                "{path}"
+            );
+        }
+    }
 }

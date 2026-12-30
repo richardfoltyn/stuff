@@ -263,6 +263,38 @@ fn discovery_and_config() {
 }
 
 #[test]
+fn tool_exclusions_match_directories_below_the_project_root() {
+    let test = CliTest::new();
+    test.write(
+        "stuff.toml",
+        "[lint]\nexclude=['vendor']\n[format]\nexclude=['generated']\n",
+    );
+    let lint = "vendor/sub/deep/a.do";
+    let format = "generated/sub/b.ado";
+    test.write(lint, "sum x\n");
+    test.write(format, "generate x=1\n");
+    for force in ["--force-exclude", "--no-force-exclude"] {
+        test.run(&["check", force, "."], b"", 0);
+        test.run(&["format", "--check", force, "generated"], b"", 0);
+        let status = i32::from(force == "--no-force-exclude");
+        test.run(&["check", force, lint], b"", status);
+        test.run(&["format", "--check", force, format], b"", status);
+        test.run(
+            &["check", force, "--stdin-filename", lint, "-"],
+            b"sum x\n",
+            status,
+        );
+    }
+    test.run(&["check", "--add-noqa", "vendor"], b"", 0);
+    assert_eq!(fs::read(test.0.join(lint)).unwrap(), b"sum x\n");
+
+    test.write("stuff.toml", "[lint]\nexclude=['vendor/sub']\n");
+    test.run(&["check", "vendor/sub"], b"", 0);
+    test.write("vendor/sub/stuff.toml", "");
+    test.run(&["check", "vendor"], b"", 1);
+}
+
+#[test]
 fn file_diff_and_fix() {
     let test = CliTest::new();
     test.write("file.do", "syntax [aw fw iw pw/]\n");
@@ -566,6 +598,14 @@ fn symlink_directory_respects_nested_patterns() {
     test.run(&["check", "--exclude", "./alias/*.do", "alias"], b"", 0);
     test.run(&["check", "--exclude", "./data/*.do", "alias"], b"", 0);
     test.run(&["check", "alias"], b"", 1);
+
+    for name in ["alias", "data"] {
+        test.write("stuff.toml", format!("[lint]\nexclude=['{name}']\n"));
+        test.run(&["check", "alias"], b"", 0);
+    }
+    test.write("stuff.toml", "[format]\nexclude=['data']\n");
+    test.write("data/real.do", "generate x=1\n");
+    test.run(&["format", "--check", "alias/real.do"], b"", 0);
 }
 
 #[test]

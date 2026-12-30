@@ -160,13 +160,16 @@ fn format_unsaved_documents() {
     test.write("stuff.toml", "indent-width=4\n");
     test.write(
         "nested/stuff.toml",
-        "indent-width=2\nforce-exclude=true\n[format]\nexclude=['skip.ado']\n",
+        "indent-width=2\nforce-exclude=true\n[format]\nexclude=['skip.ado','generated']\n",
     );
     with_server(&test, |client| {
         client.open(&uri, invalid);
         client.assert_no_edits(&uri);
         client.open(&skip, &source);
         client.assert_no_edits(&skip);
+        let generated = Uri::from_file_path(test.0.join("nested/generated/x.do")).unwrap();
+        client.open(&generated, &source);
+        client.assert_no_edits(&generated);
         // The insertion point after the closing quote counts the emoji as two UTF-16 units.
         let end = json!({"line": 1, "character": 12});
         client.notify(
