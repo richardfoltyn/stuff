@@ -10,7 +10,7 @@ pub(crate) fn clean(level: LogLevel) -> Result<()> {
         .min_depth(1)
         .into_iter();
     while let Some(entry) = entries.next() {
-        let entry = entry?;
+        let Ok(entry) = entry else { continue };
         if entry.file_type().is_dir() && entry.file_name() == CACHE_DIR_NAME {
             entries.skip_current_dir();
             if level >= LogLevel::Default {

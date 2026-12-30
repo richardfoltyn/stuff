@@ -183,6 +183,31 @@ fn cache_environment_and_clean() {
 
 #[cfg(unix)]
 #[test]
+fn clean_skips_unreadable_directories() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let test = CliTest::new();
+    let cache = test.0.join("nested/.stuff_cache");
+    fs::create_dir_all(&cache).unwrap();
+    let blocked = test.0.join("blocked");
+    fs::create_dir(&blocked).unwrap();
+    let permissions = fs::metadata(&blocked).unwrap().permissions();
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o000)).unwrap();
+    // Privileged processes may still read a directory with mode 000.
+    if fs::read_dir(&blocked).is_ok() {
+        fs::set_permissions(&blocked, permissions).unwrap();
+        return;
+    }
+
+    let output = command().arg("clean").current_dir(&test.0).output();
+    fs::set_permissions(&blocked, permissions).unwrap();
+    let output = output.unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(!cache.exists());
+}
+
+#[cfg(unix)]
+#[test]
 fn cache_links_cannot_hide_source_files() {
     use std::os::unix::fs::symlink;
 
