@@ -7,6 +7,7 @@ pub struct Token {
     kind: TokenKind,
     range: TextRange,
     unclosed_string: bool,
+    comment_to_eof: bool,
 }
 
 impl Token {
@@ -16,15 +17,27 @@ impl Token {
             kind,
             range,
             unclosed_string: false,
+            comment_to_eof: matches!(kind, TokenKind::BlockCommentToEof),
         }
     }
     #[must_use]
     pub const fn unclosed_string(range: TextRange) -> Self {
         Self {
-            kind: TokenKind::String,
-            range,
             unclosed_string: true,
+            ..Self::new(TokenKind::String, range)
         }
+    }
+    #[must_use]
+    pub const fn star_comment(range: TextRange, comment_to_eof: bool) -> Self {
+        Self {
+            comment_to_eof,
+            ..Self::new(TokenKind::StarComment, range)
+        }
+    }
+    /// The comment runs through EOF, including any final line ending.
+    #[must_use]
+    pub const fn is_comment_to_eof(&self) -> bool {
+        self.comment_to_eof
     }
     /// Some commands accept a string that consumes the rest of the line.
     #[must_use]

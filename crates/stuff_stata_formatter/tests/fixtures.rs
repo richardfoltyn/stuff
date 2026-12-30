@@ -188,6 +188,42 @@ display ${a
 }
 
 #[test]
+fn continued_star_comment_preserves_eof_bytes() {
+    let options = StataFormatOptions::default();
+    for comment in [
+        "* note ///",
+        "* ///",
+        "* note /// with annotation  ",
+        "* line 1 ///\n* line 2 ///",
+    ] {
+        assert_format(comment, comment, &options);
+    }
+    for ending in ["\n", "\r\n", "\r"] {
+        let terminated = format!("* note ///{ending}");
+        assert_format(&terminated, &terminated, &options);
+        for comment in ["* note ///", &terminated] {
+            assert_format(
+                &format!("gen x=1{ending}{comment}"),
+                &format!("gen x = 1{ending}{comment}"),
+                &options,
+            );
+        }
+    }
+    for ordinary in [
+        "* \"/// \"",
+        "* \" ///\"",
+        "* `\"a \" ///\"'",
+        "* note///",
+        "* note //",
+        "* note // ///",
+        "* note /* /// */",
+        "* line 1 ///\n* line 2",
+    ] {
+        assert_format(ordinary, &format!("{ordinary}\n"), &options);
+    }
+}
+
+#[test]
 fn standalone_block_comment_preserves_eof_bytes() {
     for tail in [
         "/* disabled\r\n* old\r\ngen x=\r\n\r\n",

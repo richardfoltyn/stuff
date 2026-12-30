@@ -5,7 +5,7 @@ use crate::{
 };
 use ruff_formatter::{FormatOptions, prelude::*, write};
 use ruff_text_size::{Ranged, TextLen, TextRange, TextSize};
-use stuff_stata_ast::{Delimiter, token::TokenKind as K};
+use stuff_stata_ast::token::{Token, TokenKind as K};
 
 /// Never change whether a macro touches the next or previous token. Even
 /// punctuation can form part of a name or operator after expansion.
@@ -234,11 +234,7 @@ pub(crate) fn leading(
     if f.context().comments.suppressed(cursor)
         || position == Position::EndOfFile
             && (f.context().comments.off_at_eof
-                || tokens.last().is_some_and(|t| {
-                    t.kind() == K::BlockCommentToEof
-                        || t.kind() == K::StarComment
-                            && f.context().delimiter == Delimiter::Semicolon
-                }))
+                || tokens.last().is_some_and(Token::is_comment_to_eof))
     {
         verbatim(gap, f);
     } else {

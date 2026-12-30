@@ -164,6 +164,11 @@ impl<'src> Lexer<'src> {
         mata_end: bool,
     ) -> TokenKind {
         let start = self.cursor.offset();
+        if self.statement_start && self.cursor.rest().starts_with('*') {
+            let to_eof = self.star_comment();
+            self.current = Token::star_comment(TextRange::new(start, self.cursor.offset()), to_eof);
+            return TokenKind::StarComment;
+        }
         let kind = if parse_characters && self.literal_backtick() {
             self.cursor.bump();
             TokenKind::Other
@@ -270,10 +275,6 @@ impl<'src> Lexer<'src> {
             } else {
                 K::Comment
             };
-        }
-        if self.statement_start && ch == '*' {
-            self.star_comment();
-            return K::StarComment;
         }
         if self.statement_start && ch == '#' && self.directive() {
             self.directive = true;
@@ -455,7 +456,8 @@ impl<'src> Lexer<'src> {
         }
     }
 
-    fn star_comment(&mut self) {
+    /// Return whether the comment absorbs the final newline at EOF.
+    fn star_comment(&mut self) -> bool {
         // A star consumes a logical line. Keep continued text in the same
         // trivia token so downstream rules cannot edit it as executable code.
         let newline_ends = self.delimiter == Delimiter::Cr;
@@ -487,6 +489,9 @@ impl<'src> Lexer<'src> {
                     break;
                 }
                 self.cursor.newline();
+                if self.cursor.rest().is_empty() {
+                    return true;
+                }
                 slash_allowed = true;
                 continue;
             } else {
@@ -494,6 +499,7 @@ impl<'src> Lexer<'src> {
             }
             slash_allowed = c.is_whitespace();
         }
+        !newline_ends && self.cursor.rest().is_empty()
     }
 
     // Outside a macro, exactly one backslash escapes a macro opener.
