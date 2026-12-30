@@ -422,6 +422,73 @@ fn protected_python() {
 }
 
 #[test]
+fn python_end_must_stand_alone_in_column_zero() {
+    for (header, body) in [
+        (
+            "python:",
+            "def f():\n    end = 1\n    end\n    return end\n",
+        ),
+        ("python", "if True:\n\tend\n"),
+        (
+            "python:",
+            "end // comment\nend /* comment */\nend # comment\n",
+        ),
+    ] {
+        let source = format!("{header}\n{body}end   \ncount\n");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::Protected(block), Stmt::Command(next)] = parsed.suite().as_slice() else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[block.body], body);
+        assert_eq!(&source[block.end.unwrap()], "end");
+        assert_eq!(&source[next.name], "count");
+    }
+
+    let body = "\nend = 1;end\n    end;\n";
+    let source = format!("#delimit ;\npython:;{body}end;\ncount;");
+    let parsed = parse_module(&source).unwrap();
+    let [
+        Stmt::Directive(_),
+        Stmt::Protected(block),
+        Stmt::Command(next),
+    ] = parsed.suite().as_slice()
+    else {
+        panic!("{source}")
+    };
+    assert_eq!(&source[block.body], body);
+    assert_eq!(&source[next.name], "count");
+}
+
+#[test]
+fn python_triple_quoted_strings_respect_escaped_quotes() {
+    for value in [
+        r#""""hello \"""
+end
+""""#,
+        r#""""\"\"\"
+end
+""""#,
+        r"'''\'''
+end
+'''",
+        r#"r"""\"""
+end
+""""#,
+        r#""""\\""""#,
+        r#"r"""\\""""#,
+    ] {
+        let body = format!("s = {value}\n");
+        let source = format!("python:\n{body}end\ncount\n");
+        let parsed = parse_module(&source).unwrap();
+        let index = Indexer::from_tokens(parsed.tokens(), &source);
+        let [range] = index.protected_ranges() else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[*range], body);
+    }
+}
+
+#[test]
 fn inline_languages_protect_continued_lines() {
     for (header, tail, kind) in [
         (

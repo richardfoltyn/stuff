@@ -666,6 +666,15 @@ impl<'src> Lexer<'src> {
         }
     }
 
+    fn python_triple_quoted_string(&mut self, marker: &str) {
+        while !self.cursor.rest().is_empty() && !self.cursor.eat(marker) {
+            // Even in raw strings, an odd run of backslashes escapes the next quote.
+            if self.cursor.bump() == Some('\\') {
+                self.cursor.bump();
+            }
+        }
+    }
+
     /// Embedded source is never lexed as Stata. Keep the closing marker for the parser.
     pub(crate) fn protected(&mut self, kind: ProtectedKind, braced: bool) -> (Token, bool) {
         let start = self.cursor.offset();
@@ -675,11 +684,14 @@ impl<'src> Lexer<'src> {
         let mut found = false;
         let mut depth = usize::from(braced);
         let mut needs_semicolon = braced && self.delimiter == Delimiter::Semicolon;
-        let mut continued = false;
-        let mut triple = None;
+        let python = kind == ProtectedKind::Python;
+        // Python requires a standalone end at the start of a physical line.
+        let mut continued = python && self.current.kind() == TokenKind::Semicolon;
         while !self.cursor.rest().is_empty() {
-            if triple.is_none() && !std::mem::take(&mut continued) {
-                self.cursor.eat_while(is_space);
+            if !std::mem::take(&mut continued) {
+                if !python {
+                    self.cursor.eat_while(is_space);
+                }
                 // A leading block comment is transparent to Mata's closing
                 // keyword, even when it contains nested comments or newlines.
                 if kind == ProtectedKind::Mata {
@@ -703,8 +715,7 @@ impl<'src> Lexer<'src> {
                         }
                         rest.is_empty()
                             || rest.starts_with(['\r', '\n'])
-                            || rest.starts_with("//")
-                            || rest.starts_with("/*")
+                            || !python && (rest.starts_with("//") || rest.starts_with("/*"))
                             || self.delimiter == Delimiter::Semicolon && rest.starts_with(';')
                     })
                 {
@@ -720,31 +731,25 @@ impl<'src> Lexer<'src> {
                 if self.cursor.newline() {
                     break;
                 }
-                if let Some(marker) = triple {
-                    if self.cursor.eat(marker) {
-                        triple = None;
-                    } else {
-                        self.cursor.bump();
-                    }
-                } else if let Some(q) = quote {
+                if let Some(q) = quote {
                     self.cursor.bump();
                     if c == q {
                         quote = None;
-                    } else if c == '\\' && kind == ProtectedKind::Python {
+                    } else if c == '\\' && python {
                         self.cursor.bump();
                     }
                 } else if kind == ProtectedKind::Mata && self.cursor.eat("`\"") {
                     self.mata_compound_string();
                 } else if kind == ProtectedKind::Mata && self.cursor.eat("/*") {
                     self.cursor.block_comment_body();
-                } else if kind == ProtectedKind::Python && self.cursor.eat("\"\"\"") {
-                    triple = Some("\"\"\"");
-                } else if kind == ProtectedKind::Python && self.cursor.eat("'''") {
-                    triple = Some("'''");
-                } else if c == '"' || kind == ProtectedKind::Python && c == '\'' {
+                } else if python && self.cursor.eat("\"\"\"") {
+                    self.python_triple_quoted_string("\"\"\"");
+                } else if python && self.cursor.eat("'''") {
+                    self.python_triple_quoted_string("'''");
+                } else if c == '"' || python && c == '\'' {
                     quote = Some(c);
                     self.cursor.bump();
-                } else if kind == ProtectedKind::Python && c == '#'
+                } else if python && c == '#'
                     || kind == ProtectedKind::Mata && self.cursor.rest().starts_with("//")
                 {
                     continued =
@@ -756,7 +761,8 @@ impl<'src> Lexer<'src> {
                 } else if braced && c == '}' {
                     depth = depth.saturating_sub(1);
                     self.cursor.bump();
-                } else if self.delimiter == Delimiter::Semicolon && self.cursor.eat(";") {
+                } else if !python && self.delimiter == Delimiter::Semicolon && self.cursor.eat(";")
+                {
                     needs_semicolon = false;
                     break;
                 } else {
