@@ -1654,6 +1654,28 @@ fn suppression_explanations_never_select_additional_rules() {
 }
 
 #[test]
+fn noqa_codes_with_unicode_whitespace() {
+    let test = CliTest::new();
+    for (space, marker) in [('\u{00a0}', "--"), ('\u{2003}', "//")] {
+        let line = format!("sum x [aw=w], d // noqa:{space}ABR002{space}ABR003");
+        let note = format!("{space}{marker} ABR001\n");
+        test.write("file.do", format!("{line}{note}"));
+
+        let report = test.run(&["check", "--output-format=json"], b"", 1);
+        let findings: Vec<serde_json::Value> = serde_json::from_slice(&report.stdout).unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0]["code"], "ABR001");
+
+        test.run(&["check", "--add-noqa"], b"", 0);
+        assert_eq!(
+            fs::read_to_string(test.0.join("file.do")).unwrap(),
+            format!("{line}, ABR001{note}")
+        );
+        test.run(&["check"], b"", 0);
+    }
+}
+
+#[test]
 fn suppression_preflight_checks_every_input_before_writing() {
     let test = CliTest::new();
     let input = "sum x\n";

@@ -26,11 +26,15 @@ fn star_directive(text: &str) -> Option<&str> {
     star_noqa_suffix(star_comment_tail(text)?)
 }
 
+fn is_code_separator(c: char) -> bool {
+    c == ',' || c.is_whitespace()
+}
+
 /// Recognition and insertion must agree on exactly where the explanation
 /// starts. In particular, a preserved comment can start with `//note`.
 fn code_list(suffix: &str) -> &str {
     let mut end = 0;
-    for part in suffix.split_inclusive([',', ' ', '\t']) {
+    for part in suffix.split_inclusive(is_code_separator) {
         if part.starts_with("//") || part.starts_with("--") {
             break;
         }
@@ -64,7 +68,7 @@ pub(crate) fn rule_is_ignored(
         return true;
     };
     code_list(codes)
-        .split([',', ' ', '\t'])
+        .split(is_code_separator)
         .any(|code| code == rule.noqa_code())
 }
 
@@ -120,7 +124,7 @@ fn insertion(
     if let Some(existing) = suffix.and_then(|s| s.strip_prefix(':')) {
         // Keep all existing spellings and the explanation, including URLs.
         let existing_codes = code_list(existing);
-        let prior = existing_codes.trim_end_matches([',', ' ', '\t']);
+        let prior = existing_codes.trim_end_matches(is_code_separator);
         let pos = token.end() - existing.text_len() + prior.text_len();
         let sep = if prior.is_empty() { " " } else { ", " };
         let note = if existing_codes.len() == existing.len() && !reason.is_empty() {
