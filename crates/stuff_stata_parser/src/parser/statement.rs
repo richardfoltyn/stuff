@@ -329,25 +329,30 @@ impl<'src> Parser<'src> {
     // Only a bare, top-level plug[in] option supplies the program's body.
     // A name like plugin or an argument like properties(plugin) does not.
     fn plugin_declaration(&self, attributes: &[Token]) -> bool {
-        let Some((comma, mut options)) = attributes.split_first() else {
-            return false;
-        };
-        if comma.kind() != K::Comma {
-            return false;
-        }
-        while let [name, rest @ ..] = options {
-            if name.kind() != K::Name || name_end(options) != 1 {
-                return false;
-            }
-            if rest.first().is_some_and(|t| t.kind() == K::Lpar) {
-                options = &rest[group_end(rest, 0)..];
-            } else if matches!(
-                self.tokens.keyword(*name).as_ref(),
-                "plug" | "plugi" | "plugin"
-            ) {
-                return true;
-            } else {
-                options = rest;
+        let mut in_options = false;
+        let mut pos = 0;
+        while let Some(&token) = attributes.get(pos) {
+            match token.kind() {
+                K::Lpar | K::Lsqb => pos = group_end(attributes, pos),
+                K::Comma => {
+                    in_options = true;
+                    pos += 1;
+                }
+                kind if in_options && kind.is_name_part() => {
+                    let len = name_end(&attributes[pos..]);
+                    pos += len;
+                    if kind == K::Name
+                        && len == 1
+                        && attributes.get(pos).is_none_or(|t| t.kind() != K::Lpar)
+                        && matches!(
+                            self.tokens.keyword(token).as_ref(),
+                            "plug" | "plugi" | "plugin"
+                        )
+                    {
+                        return true;
+                    }
+                }
+                _ => pos += 1,
             }
         }
         false

@@ -1176,6 +1176,10 @@ fn abbreviated_heads_and_local_option_spans() {
 fn plugin_declarations_do_not_consume_a_program_body() {
     for header in [
         "capture program `handle', plugin using(\"`path'\")",
+        "program p using \"f.plugin\", plugin",
+        "capture program define p using \"f.plugin\", plug",
+        "program p, `opts' plugin",
+        "program p using `\"`path'\"', `opts' plugin",
         "program define p, plug",
         "pr p, rclass plugi",
         "program p, using(plugin) plug/*note*/in",
@@ -1196,6 +1200,10 @@ fn plugin_declarations_do_not_consume_a_program_body() {
         "program p, plu",
         "program p, pluginx",
         "program p, plug`suffix'",
+        "program p, `prefix'plugin",
+        "program p, plugin(arg)",
+        "program p using f.plugin, rclass",
+        "program p using (f, plugin), properties([plugin])",
     ] {
         assert_eq!(
             parse_module(header).unwrap_err().error,
@@ -1203,6 +1211,13 @@ fn plugin_declarations_do_not_consume_a_program_body() {
             "{header}"
         );
     }
+    let source = "program define p, properties(plugin)\ndisplay \"inside\"\nend";
+    let parsed = parse_module(source).unwrap();
+    let [Stmt::Program(program)] = parsed.suite().as_slice() else {
+        panic!()
+    };
+    assert!(matches!(program.body.as_slice(), [Stmt::Command(_)]));
+    assert_eq!(&source[program.end.unwrap()], "end");
     assert_eq!(
         parse_module("program p, plugin using(foo")
             .unwrap_err()
