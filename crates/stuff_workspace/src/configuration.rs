@@ -248,6 +248,10 @@ fn selected<'a>(
     let mut enabled = true;
     let mut carry = None;
     for (select, extend, ignore) in layers {
+        // Carry exclusions to the next layer that changes this selection.
+        if select.is_none() && extend.is_empty() && ignore.is_empty() {
+            continue;
+        }
         let best = |s: &&RuleSelector| s.matches(rule);
         let include = select
             .iter()

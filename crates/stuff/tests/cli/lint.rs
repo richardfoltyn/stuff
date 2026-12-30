@@ -1156,6 +1156,48 @@ fn verbosity_color_and_output_environment() {
 }
 
 #[test]
+fn ignored_rules_carry_over_unrelated_layers_until_explicit_reset() {
+    let test = CliTest::new();
+    test.write("base.toml", "[lint]\nselect=[]\nignore=['ABR001']\n");
+    test.write("mid.toml", "extend='base.toml'\nline-length=100\n");
+    test.write("child.toml", "extend='mid.toml'\n[lint]\nselect=['ALL']\n");
+    let check = ["check", "--config=child.toml", "-"];
+    let source = b"sum x\n";
+    test.run(&check, source, 0);
+    test.run(
+        &[
+            "check",
+            "--config=base.toml",
+            "--config=line-length=100",
+            "--select=ALL",
+            "-",
+        ],
+        source,
+        0,
+    );
+
+    test.write(
+        "mid.toml",
+        "extend='base.toml'\n[lint]\nselect=[]\nignore=[]\n",
+    );
+    test.run(&check, source, 1);
+}
+
+#[test]
+fn unfixable_rules_carry_over_ignore_only_layer() {
+    let test = CliTest::new();
+    test.write("base.toml", "[lint]\nfixable=[]\nunfixable=['ABR001']\n");
+    test.write("mid.toml", "extend='base.toml'\n[lint]\nignore=['C001']\n");
+    test.write("child.toml", "extend='mid.toml'\n[lint]\nfixable=['ALL']\n");
+    let fixed = test.run(
+        &["check", "--config=child.toml", "--fix", "-"],
+        b"sum x [aw=w]\n",
+        1,
+    );
+    assert_eq!(fixed.stdout, b"sum x [aweight=w]\n");
+}
+
+#[test]
 fn layer_priority_and_boolean_overrides() {
     let test = CliTest::new();
     test.write(
