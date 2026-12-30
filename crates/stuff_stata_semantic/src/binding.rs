@@ -88,8 +88,8 @@ fn bind_option(table: &mut Vec<OptionBinding>, spelling: &str, argument: bool) -
     if !spelling.is_ascii() || spelling == "no" {
         return None;
     }
-    // A lowercase no on a flag declares both forms. Both participate
-    // in abbreviation matching, even when the name is all lowercase.
+    // Every flag accepts both forms. Only a lowercase "no" in the
+    // declaration is stripped before computing the base's minimum.
     let base = spelling
         .strip_prefix("no")
         .filter(|_| !argument)
@@ -99,15 +99,16 @@ fn bind_option(table: &mut Vec<OptionBinding>, spelling: &str, argument: bool) -
         return None;
     }
     let minimum = if required == 0 { base.len() } else { required };
-    if base != spelling {
+    let name = base.to_ascii_lowercase();
+    if !argument {
         table.push(OptionBinding {
-            name: spelling.to_ascii_lowercase(),
+            name: format!("no{name}"),
             minimum: 2 + minimum,
             argument: false,
         });
     }
     table.push(OptionBinding {
-        name: base.to_ascii_lowercase(),
+        name,
         minimum,
         argument,
     });
@@ -142,8 +143,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn negation_only_applies_to_lowercase_no_on_flags() {
-        for spelling in ["noDETAIL", "nodetail"] {
+    fn flag_negation_preserves_the_base_minimum() {
+        for spelling in ["DETAIL", "detail", "noDETAIL", "nodetail"] {
             let mut table = Vec::new();
             bind_option(&mut table, spelling, false).unwrap();
             for name in ["detail", "nodetail"] {
@@ -154,14 +155,29 @@ mod tests {
             }
         }
         let mut table = Vec::new();
+        bind_option(&mut table, "Detail", false).unwrap();
+        assert_eq!(resolve_option(&table, "nod", false), Some("nodetail"));
+
+        let mut table = Vec::new();
         bind_option(&mut table, "NOdetail", false).unwrap();
         assert_eq!(resolve_option(&table, "no", false), Some("nodetail"));
+        assert_eq!(resolve_option(&table, "nono", false), Some("nonodetail"));
         assert_eq!(resolve_option(&table, "detail", false), None);
+        assert!(bind_option(&mut table, "no", false).is_none());
+    }
+
+    #[test]
+    fn options_with_arguments_have_no_implicit_negation() {
+        let mut table = Vec::new();
+        bind_option(&mut table, "Opt", true).unwrap();
+        assert_eq!(resolve_option(&table, "noopt", true), None);
+        assert_eq!(resolve_option(&table, "noopt", false), None);
+
+        let mut table = Vec::new();
         bind_option(&mut table, "noopt", true).unwrap();
         assert_eq!(resolve_option(&table, "noopt", true), Some("noopt"));
         assert_eq!(resolve_option(&table, "opt", true), None);
         assert!(bind_option(&mut table, "noOpt", true).is_none());
-        assert!(bind_option(&mut table, "no", false).is_none());
     }
 
     #[test]
