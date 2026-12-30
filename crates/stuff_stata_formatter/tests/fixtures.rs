@@ -61,6 +61,27 @@ end
 }
 
 #[test]
+fn multiline_macro_references_preserve_their_contents() {
+    let source = r#"if 1 {
+    local x = `= 1 /* it's "x */ + 2'
+    display ${a/*}
+*/bc}
+    display `a ///
+'
+    display ${a ///
+}
+}
+#delimit ;
+display `= 1 // comment with '
+  + 2';
+display ${a
+};
+#delimit cr
+"#;
+    assert_format(source, source, &StataFormatOptions::default());
+}
+
+#[test]
 fn standalone_block_comment_preserves_eof_bytes() {
     for tail in [
         "/* disabled\r\n* old\r\ngen x=\r\n\r\n",

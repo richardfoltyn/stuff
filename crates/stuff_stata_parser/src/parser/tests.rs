@@ -1121,7 +1121,11 @@ fn evaluated_and_extended_macros_preserve_continuation_bytes() {
         "display `=3 + ///\n 4",
         "display `=3 + // comment\n 4'",
         "display `=length(\"bad ///\n text\")'",
-        "local x `unfinished ///\n next'",
+        "local x `unfinished///\n next'",
+        "display ${a///\n}",
+        "display ${a // }\n}",
+        "#delimit ;\ndisplay `a;\ndisplay b';",
+        "#delimit ;\ndisplay ${a;\ndisplay b};",
     ] {
         assert_eq!(
             parse_module(source).unwrap_err().error,
@@ -1129,6 +1133,51 @@ fn evaluated_and_extended_macros_preserve_continuation_bytes() {
             "{source}"
         );
     }
+}
+
+#[test]
+fn macro_references_span_comments_and_non_logical_newlines() {
+    for (directive, reference, kind) in [
+        ("", "`unfinished ///\n next'", TokenKind::LocalMacro),
+        (
+            "",
+            "`=1 /* it's \"x /* nested */\n */ + 2'",
+            TokenKind::LocalMacro,
+        ),
+        ("", "`=length(\"/*\")'", TokenKind::LocalMacro),
+        ("", "${a/*}\n*/bc}", TokenKind::GlobalMacro),
+        ("", "${a /// }\r\n}", TokenKind::GlobalMacro),
+        ("#delimit ;\n", "`a\n'", TokenKind::LocalMacro),
+        ("#delimit ;\n", "`=1 // '\r\n+ 2'", TokenKind::LocalMacro),
+        ("#delimit ;\n", "${a\n// }\n}", TokenKind::GlobalMacro),
+        ("", "\"`a/*b'\"", TokenKind::String),
+        (
+            "#delimit ;\n",
+            "\"`=length(\n\"foo\")'\"",
+            TokenKind::String,
+        ),
+    ] {
+        let end = if directive.is_empty() { "" } else { ";" };
+        let source = format!("{directive}display {reference}{end}\ncount{end}\n");
+        let parsed = parse_module(&source).unwrap();
+        let token = parsed.tokens().iter().find(|t| t.kind() == kind).unwrap();
+        assert_eq!(&source[token.range()], reference);
+        assert_eq!(&source[parsed.suite().last().unwrap().range()], "count");
+    }
+
+    for source in ["display `a/*'", "display ${a/*}"] {
+        let parsed = parse_unchecked(source, ParseOptions::default());
+        assert!(
+            parsed
+                .errors()
+                .iter()
+                .any(|error| error.error == ParseErrorType::UnterminatedComment)
+        );
+    }
+    assert_eq!(
+        parse_module("display \"`a ///\n'\"").unwrap_err().error,
+        ParseErrorType::UnterminatedString
+    );
 }
 
 #[test]
@@ -1205,6 +1254,10 @@ fn literal_closers_in_word_lists_and_raw_locals() {
 
 #[test]
 fn unmatched_ticks_do_not_hide_nested_macros_or_string_ends() {
+    let source = "#delimit ;\ndisplay \"a`b\";\ndisplay \"it's\";";
+    let parsed = parse_module(source).unwrap();
+    assert_eq!(parsed.suite().len(), 3);
+
     let source = format!(
         "display \"{} `=word(\"a b\",1)'\"\r\ndisplay \"a`b\"\n",
         "`α".repeat(8192)

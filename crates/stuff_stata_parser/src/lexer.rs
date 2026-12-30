@@ -15,9 +15,16 @@ pub(crate) struct Lexer<'src> {
     statement_start: bool,
     continuation: bool,
     directive: bool,
-    /// Unmatched backticks on the current line, in reverse source order.
+    /// Unmatched backticks before the next delimiter, in reverse source order.
     unmatched: Vec<TextSize>,
     errors: Vec<ParseError>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MacroContext {
+    Local,
+    BracedGlobal,
+    Quoted,
 }
 
 fn is_name(ch: char) -> bool {
@@ -245,11 +252,15 @@ impl<'src> Lexer<'src> {
                 K::String
             }
             '`' => {
-                self.local_macro(start);
+                if !self.scan_macro(MacroContext::Local) {
+                    self.error(ParseErrorType::UnterminatedMacro, start);
+                }
                 K::LocalMacro
             }
             '$' if self.cursor.eat("{") => {
-                self.braced_global(start);
+                if !self.scan_macro(MacroContext::BracedGlobal) {
+                    self.error(ParseErrorType::UnterminatedMacro, start);
+                }
                 K::GlobalMacro
             }
             '$' if self.cursor.first().is_some_and(is_name) => {
@@ -294,23 +305,6 @@ impl<'src> Lexer<'src> {
         if !self.cursor.block_comment_body() {
             self.error(ParseErrorType::UnterminatedComment, start);
         }
-    }
-    fn braced_global(&mut self, start: TextSize) {
-        let mut depth = 1;
-        while let Some(c) = self.cursor.first().filter(|c| !is_newline(*c)) {
-            self.cursor.bump();
-            match c {
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return;
-                    }
-                }
-                _ => {}
-            }
-        }
-        self.error(ParseErrorType::UnterminatedMacro, start);
     }
     fn number(&mut self, first: char) {
         if first == '.' && self.cursor.first().is_some_and(|c| c.is_ascii_lowercase()) {
@@ -407,43 +401,58 @@ impl<'src> Lexer<'src> {
         }
     }
 
-    fn local_macro(&mut self, start: TextSize) {
-        let extended = self.cursor.rest().starts_with(['=', ':']);
-        if !self.scan_macro(extended) {
-            self.error(ParseErrorType::UnterminatedMacro, start);
-        }
-    }
-
-    fn scan_macro(&mut self, continued: bool) -> bool {
+    fn scan_macro(&mut self, context: MacroContext) -> bool {
+        let (open, close) = match context {
+            MacroContext::Local | MacroContext::Quoted => ('`', '\''),
+            MacroContext::BracedGlobal => ('{', '}'),
+        };
         let mut depth = 1;
         let mut quoted = false;
-        while let Some(c) = self.cursor.first().filter(|c| !is_newline(*c)) {
-            self.cursor.bump();
-            match c {
-                // Keep the entire reference, including its continuation
-                // and any annotation, in a single uneditable token. Never
-                // cross a newline during speculative scans inside strings.
-                '"' if continued => quoted = !quoted,
-                _ if continued
-                    && depth == 1
-                    && !quoted
-                    && is_space(c)
-                    && self.cursor.rest().starts_with("//") =>
-                {
-                    if !self.cursor.eat("///") {
+        let mut slash_allowed = false;
+        while let Some(c) = self.cursor.first() {
+            if is_newline(c) {
+                if self.delimiter == Delimiter::Cr {
+                    break;
+                }
+                self.cursor.newline();
+                slash_allowed = true;
+                continue;
+            }
+            if !quoted && c == ';' && self.delimiter == Delimiter::Semicolon {
+                break;
+            }
+
+            // Stata removes comments before expanding macros, except inside
+            // strings. Keep the original bytes in the same uneditable token.
+            if context != MacroContext::Quoted && !quoted {
+                let start = self.cursor.offset();
+                if self.cursor.eat("/*") {
+                    self.block_comment(start);
+                    slash_allowed = false;
+                    continue;
+                }
+                if slash_allowed && self.cursor.eat("//") {
+                    if !self.cursor.eat("/") && self.delimiter == Delimiter::Cr {
                         return false;
                     }
                     self.cursor.eat_while(|ch| !is_newline(ch));
                     self.cursor.newline();
+                    continue;
                 }
-                '`' => depth += 1,
-                '\'' => {
+            }
+
+            self.cursor.bump();
+            slash_allowed = c.is_whitespace();
+            match c {
+                '"' if context != MacroContext::Quoted => quoted = !quoted,
+                _ if c == open => depth += 1,
+                _ if c == close => {
                     depth -= 1;
                     if depth == 0 {
                         return true;
                     }
                 }
-                '\\' if self.cursor.first() == Some('`') => {
+                '\\' if open == '`' && self.cursor.first() == Some('`') => {
                     self.cursor.bump();
                 }
                 _ => {}
@@ -463,10 +472,10 @@ impl<'src> Lexer<'src> {
             return;
         }
         let saved = self.cursor.clone();
-        if self.scan_macro(false) {
+        if self.scan_macro(MacroContext::Quoted) {
             return;
         }
-        // A failed probe reaches the physical end of the line. Find all
+        // A failed probe reaches the next delimiter or EOF. Find all
         // remaining failures in one reverse pass. Successful probes consume
         // disjoint ranges. An escaped backtick can start its own probe but
         // does not use up a closing quote inside an enclosing reference.
