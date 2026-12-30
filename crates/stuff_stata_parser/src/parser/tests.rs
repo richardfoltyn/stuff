@@ -1328,6 +1328,47 @@ fn backtick_as_a_literal_or_token_separator() {
 }
 
 #[test]
+fn plain_strings_end_after_literal_backticks() {
+    let source = r#"local a = "hello`"
+local b = "hello\`"
+display "a`" "b"
+display ("`"=="`")
+if "x`" == "x`" {
+    display ("hello`" + "world'")
+}
+local c = "foo `= `"bar"'' baz"
+display `"a `"b"' c"'
+display "`"nested"'"
+"#;
+    let parsed = parse_module(source).unwrap();
+    let strings: Vec<_> = parsed
+        .tokens()
+        .iter()
+        .filter(|t| t.kind() == TokenKind::String)
+        .map(|t| &source[t.range()])
+        .collect();
+    assert_eq!(
+        strings,
+        [
+            r#""hello`""#,
+            r#""hello\`""#,
+            r#""a`""#,
+            r#""b""#,
+            r#""`""#,
+            r#""`""#,
+            r#""x`""#,
+            r#""x`""#,
+            r#""hello`""#,
+            r#""world'""#,
+            r#""foo `= `"bar"'' baz""#,
+            r#"`"a `"b"' c"'"#,
+            r#""`""#,
+            r#""'""#,
+        ]
+    );
+}
+
+#[test]
 fn literal_closers_in_word_lists_and_raw_locals() {
     let rows = "matrix rownames `target' = `names'\"";
     let parsed = parse_module(rows).unwrap();
@@ -1343,6 +1384,7 @@ fn literal_closers_in_word_lists_and_raw_locals() {
         "local end : word `i' of `items'\"",
         "global PICK : word 3 of `items'\"",
         "local text `\"`partial'\"'\"'",
+        "local notes `notes' \"`\"gap\"'\" `tail'",
     ] {
         let parsed = parse_module(source).unwrap();
         let [Stmt::Macro(definition)] = parsed.suite().as_slice() else {
@@ -1354,13 +1396,11 @@ fn literal_closers_in_word_lists_and_raw_locals() {
     for source in [
         "matrix rownames target = `names' \"",
         "matrix target = `names'\"",
-        "local notes `notes' \"`\"gap\"'\" `tail'",
         "local n : word count `items' \"",
         "local n : word of `items'\"",
         "local n : word count `items'\"oops",
         "local text = `\"`partial'\"'\"'",
         "local text `\"`partial\"'",
-        "display \"`\"nested\"'\"",
     ] {
         assert_eq!(
             parse_module(source).unwrap_err().error,

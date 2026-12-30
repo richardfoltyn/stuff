@@ -521,24 +521,17 @@ impl<'src> Lexer<'src> {
     }
 
     fn string(&mut self, start: TextSize, compound: bool) {
-        // A quoted single backtick is literal data. Don't let it turn
-        // the closing quote into the start of a compound string.
-        if !compound
-            && self.cursor.rest().strip_prefix("`\"").is_some_and(|tail| {
-                tail.chars()
-                    .next()
-                    .is_none_or(|c| c.is_whitespace() || matches!(c, ',' | ')' | '+' | ';'))
-            })
-        {
-            self.cursor.advance(2);
-            return;
-        }
         let mut depth = usize::from(compound);
         while let Some(c) = self.cursor.first() {
             if is_newline(c) && self.delimiter == Delimiter::Cr {
                 break;
             }
             if self.cursor.eat("`\"") {
+                // In a plain string the backtick is literal and the quote
+                // closes the string. Only compound quotes can nest.
+                if depth == 0 {
+                    return;
+                }
                 depth += 1;
             } else if depth > 0 && self.cursor.eat("\"'") {
                 depth -= 1;
