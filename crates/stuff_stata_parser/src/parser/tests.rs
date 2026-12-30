@@ -412,6 +412,7 @@ fn program_documentation_after_exit_is_unread() {
         panic!()
     };
     assert_eq!(notes.kind, ProtectedKind::Exit);
+    assert_eq!(notes.prefixes, []);
     assert_eq!(&source[notes.header], "exit");
     assert_eq!(&source[notes.body], tail);
     let token = parsed.tokens().last().unwrap();
@@ -631,6 +632,24 @@ fn standalone_modifiers_preserve_return_code_idioms() {
             "{incomplete}"
         );
     }
+}
+
+#[test]
+fn conditional_data_keeps_only_unambiguous_prefixes() {
+    let source = "qui if `x'y cap input x\n1\nend";
+    let parsed = parse_module(source).unwrap();
+    let [Stmt::Protected(node)] = parsed.suite().as_slice() else {
+        panic!()
+    };
+    assert!(node.ambiguous);
+    let [prefix] = node.prefixes.as_slice() else {
+        panic!()
+    };
+    assert_eq!(&source[prefix.name], "qui");
+    assert_eq!(
+        &source[node.unprefixed_range()],
+        " if `x'y cap input x\n1\nend"
+    );
 }
 
 #[test]

@@ -100,7 +100,8 @@ fn equivalent(source: &str, output: &str) {
             ),
             (Stmt::Directive(x), Stmt::Directive(y)) => assert_eq!(x.delimiter, y.delimiter),
             (Stmt::Protected(x), Stmt::Protected(y)) => {
-                assert_eq!((x.kind, &source[x.range]), (y.kind, &output[y.range]));
+                assert_eq!((x.kind, x.ambiguous), (y.kind, y.ambiguous));
+                assert_eq!(&source[x.unprefixed_range()], &output[y.unprefixed_range()]);
             }
             (Stmt::Macro(x), Stmt::Macro(y)) => {
                 assert_eq!((x.kind, &source[x.name]), (y.kind, &output[y.name]));

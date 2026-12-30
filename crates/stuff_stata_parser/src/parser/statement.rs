@@ -126,7 +126,7 @@ impl<'src> Parser<'src> {
             return Stmt::Directive(StmtDirective { range, delimiter });
         }
         if word == "_byobs" && rest.len() == 2 && rest[1].kind() == K::Lbrace {
-            return self.parse_byobs(range);
+            return self.parse_byobs(range, prefixes);
         }
         let block = match word {
             "if" => Some(BlockKind::If),
@@ -152,7 +152,7 @@ impl<'src> Parser<'src> {
                     )
             });
         if let Some(kind) = protected_command(word, rest) {
-            return self.parse_protected(tokens, rest, kind);
+            return Stmt::Protected(self.parse_protected(tokens, rest, prefixes, kind));
         }
         if depth >= 128 && (program || block.is_some()) {
             self.error(ParseErrorType::NestingLimit, range);
@@ -308,7 +308,10 @@ impl<'src> Parser<'src> {
             // name. Don't expose this ambiguous boundary to any edit.
             let (_, rest) = self.prefixes(&body[name_end(body)..]);
             if let Some(kind) = protected_command(&self.head(rest), rest) {
-                return self.parse_protected(tokens, rest, kind);
+                // Only prefixes before the condition are unambiguous.
+                let mut node = self.parse_protected(tokens, rest, prefixes, kind);
+                node.ambiguous = true;
+                return Stmt::Protected(node);
             }
             self.advance();
             return self.parse_command(span(tokens), Vec::new(), tokens);
@@ -642,7 +645,7 @@ impl<'src> Parser<'src> {
     // _byobs has its own update language. The closing line can select
     // observations for the entire body. Neither part is a Stata command
     // that the ordinary command grammar can safely rewrite.
-    fn parse_byobs(&mut self, header: TextRange) -> Stmt {
+    fn parse_byobs(&mut self, header: TextRange, prefixes: Vec<Prefix>) -> Stmt {
         let start = self.boundary.end();
         self.advance();
         while let Some(&first) = self.statement.first() {
@@ -665,13 +668,13 @@ impl<'src> Parser<'src> {
             self.error(ParseErrorType::ExpectedClosingBrace, boundary.range());
             None
         };
-        Stmt::Protected(StmtProtected {
-            range: header.cover(end.unwrap_or(body)),
-            kind: ProtectedKind::Byobs,
+        Stmt::Protected(StmtProtected::new(
+            ProtectedKind::Byobs,
+            prefixes,
             header,
             body,
             end,
-        })
+        ))
     }
 
     fn check_byobs_line(&mut self, line: &[Token]) {
@@ -753,19 +756,19 @@ impl<'src> Parser<'src> {
         tail
     }
 
-    fn parse_protected(&mut self, tokens: &[Token], rest: &[Token], kind: ProtectedKind) -> Stmt {
+    fn parse_protected(
+        &mut self,
+        tokens: &[Token],
+        rest: &[Token],
+        prefixes: Vec<Prefix>,
+        kind: ProtectedKind,
+    ) -> StmtProtected {
         let header = span(tokens);
         if kind != ProtectedKind::Input && rest.len() > 2 {
             let header = span(&tokens[..tokens.len() - rest.len() + 2]);
             let body = span(&rest[2..]);
             self.advance();
-            return Stmt::Protected(StmtProtected {
-                range: header.cover(body),
-                kind,
-                header,
-                body,
-                end: None,
-            });
+            return StmtProtected::new(kind, prefixes, header, body, None);
         }
         let braced =
             kind == ProtectedKind::Mata && rest.last().is_some_and(|t| t.kind() == K::Lbrace);
@@ -797,13 +800,7 @@ impl<'src> Parser<'src> {
             );
             None
         };
-        Stmt::Protected(StmtProtected {
-            range: header.cover(end.unwrap_or(body)),
-            kind,
-            header,
-            body,
-            end,
-        })
+        StmtProtected::new(kind, prefixes, header, body, end)
     }
 
     fn prefixes<'a>(&self, mut tokens: &'a [Token]) -> (Vec<Prefix>, &'a [Token]) {

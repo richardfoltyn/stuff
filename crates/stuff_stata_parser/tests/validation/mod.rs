@@ -73,6 +73,9 @@ impl<'a> Visitor<'a> for Nodes<'a> {
             }
             Stmt::Protected(node) => {
                 self.check(&node.header);
+                for prefix in &node.prefixes {
+                    assert!(node.header.contains_range(prefix.range));
+                }
                 self.check(&node.body);
                 self.optional(node.end);
             }

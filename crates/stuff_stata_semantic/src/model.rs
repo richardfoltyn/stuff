@@ -369,6 +369,8 @@ impl<'a, 'm, F: FnMut(NameKind, TextRange, &'m str)> Visitor<'a> for Resolver<'m
             }
             Stmt::Block(block) if block.kind == BlockKind::Forvalues => self.keyword(block.keyword),
             Stmt::Macro(definition) => self.keyword(definition.keyword),
+            // The opaque conditional tail could invoke a shadowed prefix.
+            Stmt::Protected(node) if node.ambiguous => self.live.clear(),
             _ => {}
         }
         let nested = std::mem::replace(&mut self.nested, true);

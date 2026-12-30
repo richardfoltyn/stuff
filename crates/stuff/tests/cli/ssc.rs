@@ -17,6 +17,7 @@ use stuff_stata_parser::{ParseError, ParseOptions, parse_module, parse_unchecked
 
 #[derive(Default)]
 struct Spans {
+    fixing: bool,
     protected: Vec<TextRange>,
     statements: usize,
     opaque: usize,
@@ -43,7 +44,11 @@ impl<'a> Visitor<'a> for Spans {
             Stmt::Block(block) => {
                 self.names.insert(block.keyword);
             }
-            Stmt::Protected(node) => self.protected.push(node.range),
+            Stmt::Protected(node) => self.protected.push(if self.fixing {
+                node.unprefixed_range()
+            } else {
+                node.range
+            }),
             _ => {}
         }
         visitor::walk_stmt(self, stmt);
@@ -120,7 +125,10 @@ enum Pass {
 
 fn structure(source: &str, pass: Pass) -> Structure<'_> {
     let parsed = parse_module(source).unwrap();
-    let mut spans = Spans::default();
+    let mut spans = Spans {
+        fixing: pass == Pass::Fix,
+        ..Spans::default()
+    };
     spans.visit_body(parsed.suite());
     let mut tokens = Vec::new();
     let mut newline_mode = true;
@@ -439,8 +447,8 @@ fn combined_workflow() {
         }
     }
     assert_eq!(count, 10);
-    assert_eq!(baseline, [857, 2, 36, 262]);
-    assert_eq!(baseline.iter().sum::<usize>(), 1157);
+    assert_eq!(baseline, [860, 2, 36, 262]);
+    assert_eq!(baseline.iter().sum::<usize>(), 1160);
 
     let mut snapshot = String::new();
     let mut ordered = sources;

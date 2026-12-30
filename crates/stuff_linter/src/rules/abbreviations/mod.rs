@@ -11,6 +11,63 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn protected_prefixes_invalidate_program_bindings() {
+        for statement in [
+            "xi: mata: x = 1",
+            "xi: mata {\nx = 1\n}",
+            "xi: python: print(1)",
+            "xi: input x\n1\nend",
+            "xi: _byobs {\nupdate x = 1\n}",
+            "frame `a': mata: x = 1",
+            "qui/*c*/etly mata: x = 1",
+            "if `x'y xi: input x\n1\nend",
+        ] {
+            let source = format!(
+                "program define xi\nprogram drop myprog\nend\nprogram define myprog\nsyntax [, Detail]\nend\nquietly mata: x = 1\nmyprog, d\n{statement}\nmyprog, d\n"
+            );
+            let fixed = lint_fix(
+                Path::new("-"),
+                Noqa::Enabled,
+                UnsafeFixes::Hint,
+                &LinterSettings::default(),
+                &source,
+            )
+            .unwrap();
+            assert!(fixed.result.diagnostics.is_empty(), "{statement}");
+            assert_eq!(
+                fixed.transformed,
+                source.replacen("myprog, d", "myprog, detail", 1)
+            );
+        }
+    }
+
+    #[test]
+    fn protected_prefixes_expand_without_editing_the_body() {
+        for (prefix, expansion, statement) in [
+            ("qui", "quietly", "input name\nqui\nend"),
+            ("qui", "quietly", "if 1 input name\nqui\nend"),
+            ("cap", "capture", "mata: cap = 1"),
+            ("cap", "capture", "if 1 mata: cap = 1"),
+            ("noi", "noisily", "python: print('noi')"),
+            ("bys x:", "bysort x:", "mata {\nbys = 1\n}"),
+            ("qui", "quietly", "_byobs {\nupdate qui = 1\n}"),
+            ("qui", "quietly", "if `x'y cap input x\n1\nend"),
+        ] {
+            let source = format!("{prefix} {statement}\n");
+            let fixed = lint_fix(
+                Path::new("-"),
+                Noqa::Enabled,
+                UnsafeFixes::Hint,
+                &LinterSettings::default(),
+                &source,
+            )
+            .unwrap();
+            assert_eq!(fixed.transformed, format!("{expansion} {statement}\n"));
+            assert!(fixed.result.diagnostics.is_empty());
+        }
+    }
+
+    #[test]
     fn block_comments_inside_identifiers_protect_the_complete_name() {
         let source = r#"sum/*note*/marize x, d/*note*/etail
 sum/* first *//* second */marize x, d

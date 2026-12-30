@@ -31,7 +31,8 @@ impl Stmt {
             Self::If(node) => &node.prefixes,
             Self::Macro(node) => &node.prefixes,
             Self::Command(node) => &node.prefixes,
-            Self::Protected(_) | Self::Directive(_) => &[],
+            Self::Protected(node) => &node.prefixes,
+            Self::Directive(_) => &[],
         }
     }
 }
@@ -158,10 +159,40 @@ impl Ranged for StmtDirective {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StmtProtected {
     pub range: TextRange,
+    pub prefixes: Vec<Prefix>,
+    /// A computed condition obscures the start of the protected command.
+    pub ambiguous: bool,
     pub kind: ProtectedKind,
     pub header: TextRange,
     pub body: TextRange,
     pub end: Option<TextRange>,
+}
+impl StmtProtected {
+    #[must_use]
+    pub fn new(
+        kind: ProtectedKind,
+        prefixes: Vec<Prefix>,
+        header: TextRange,
+        body: TextRange,
+        end: Option<TextRange>,
+    ) -> Self {
+        Self {
+            range: header.cover(end.unwrap_or(body)),
+            prefixes,
+            ambiguous: false,
+            kind,
+            header,
+            body,
+            end,
+        }
+    }
+
+    /// Everything after the last editable prefix, including intervening trivia.
+    #[must_use]
+    pub fn unprefixed_range(&self) -> TextRange {
+        let start = self.prefixes.last().map_or(self.start(), Ranged::end);
+        TextRange::new(start, self.end())
+    }
 }
 impl Ranged for StmtProtected {
     fn range(&self) -> TextRange {

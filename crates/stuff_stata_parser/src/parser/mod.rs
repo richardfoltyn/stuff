@@ -123,13 +123,13 @@ impl<'src> Parser<'src> {
                     .is_empty()
             {
                 let (tail, _) = self.tokens.protected(ProtectedKind::Exit, false);
-                body.push(Stmt::Protected(StmtProtected {
-                    range: first.range().cover(tail.range()),
-                    kind: ProtectedKind::Exit,
-                    header: first.range(),
-                    body: tail.range(),
-                    end: None,
-                }));
+                body.push(Stmt::Protected(StmtProtected::new(
+                    ProtectedKind::Exit,
+                    Vec::new(),
+                    first.range(),
+                    tail.range(),
+                    None,
+                )));
                 break;
             }
             let marker = if first.kind() == TokenKind::Rbrace {
