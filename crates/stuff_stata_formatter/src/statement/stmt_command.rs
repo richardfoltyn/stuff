@@ -1,6 +1,7 @@
 use crate::{
     FormatNodeRule, StataFormatter,
     builders::{Separator, continuation, piece},
+    comments::between,
     expression::{FormatExpr, FormatExprContinuation},
     options::MagicTrailingSemicolon,
     other::{
@@ -158,16 +159,27 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
             break;
         } else if let Some(rhs) = &node.assignment
             && rhs.start() == start
-            && node.qualifier.is_some()
-            && !f.context().preserve_line_breaks
         {
-            let id = f.group_id("assignment");
-            group(&format_with(|f| {
-                FormatExpr(Separator::Space).fmt_fields(rhs, f)
-            }))
-            .with_id(Some(id))
-            .fmt(f)?;
-            assignment = Some(id);
+            let value = format_with(|f: &mut StataFormatter| {
+                if matches!(rhs, Expr::Opaque(_)) {
+                    // Group just the gap after '='. Ruff measures the following
+                    // verbatim text up to its first newline without forcing a
+                    // break merely because the value spans several lines.
+                    let gap = TextRange::new(f.context().cursor, rhs.start());
+                    continuation(f, |sep, f| between(gap, sep, f))?;
+                    f.context_mut().cursor = rhs.start();
+                    piece(rhs.range(), Separator::Keep, f)
+                } else {
+                    FormatExpr(Separator::Space).fmt_fields(rhs, f)
+                }
+            });
+            if node.qualifier.is_some() && !f.context().preserve_line_breaks {
+                let id = f.group_id("assignment");
+                group(&value).with_id(Some(id)).fmt(f)?;
+                assignment = Some(id);
+            } else {
+                value.fmt(f)?;
+            }
         } else if token.kind() == K::Name
             && &source[token.range()] == "if"
             && let Some(expr) = &node.qualifier
@@ -195,7 +207,7 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
                     continuation(f, condition)?;
                 }
             }
-        } else if let Some(expr) = [&node.assignment, &node.expression, &node.qualifier]
+        } else if let Some(expr) = [&node.expression, &node.qualifier]
             .into_iter()
             .flatten()
             .find(|expr| expr.start() == start)

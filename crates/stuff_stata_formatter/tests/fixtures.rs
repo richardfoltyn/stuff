@@ -291,6 +291,84 @@ fn egen_preserves_varlists_and_derived_labels() {
 }
 
 #[test]
+fn opaque_assignments_wrap_after_the_equals_sign() {
+    let head = "by hhidpn (wid), sort: egen byte keep_start =";
+    let rhs = "max((age >= `initial_age' - `initial_age_tol' & age <= `initial_age' + `initial_age_tol'))";
+    let compact = format!("{head} {rhs}\n");
+    let wrapped = format!("{head} ///\n    {rhs}\n");
+    // At 80 columns even the continuation overflows. The RHS stays verbatim.
+    for (width, expected) in [(80, &wrapped), (135, &wrapped), (136, &compact)] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        for source in [&compact, &wrapped] {
+            assert_format(source, expected, &options);
+        }
+    }
+
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(80).unwrap());
+    let assignment = "by hhhid: egen byte tag_mixed = max((black1 != black2) & !missing(black1) & !missing(black2))\n";
+    assert_format(
+        &assignment.replace("byte ", "byte    "),
+        &assignment.replace(" = ", " = ///\n    "),
+        &options,
+    );
+}
+
+#[test]
+fn multiline_opaque_assignments_fit_the_first_physical_line() {
+    let head = "by id: egen double health_quantity =";
+    let rhs = "rowtotal(procedure1 procedure2 ///\n        procedure3)";
+    let inline = format!("{head} {rhs}\n");
+    let wrapped = format!("{head} ///\n    {rhs}\n");
+    for (width, expected) in [(50, &wrapped), (80, &inline)] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        for source in [&inline, &wrapped] {
+            assert_format(source, expected, &options);
+        }
+    }
+}
+
+#[test]
+fn opaque_assignments_keep_qualifiers_and_punctuation() {
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(48).unwrap());
+    let head = "egen double long_measure =";
+    let rhs = "rowtotal(inc*  `more' var2)";
+    for (suffix, expected) in [
+        (" if active", " if active"),
+        (
+            " if eligible & income > 1",
+            " ///\n    if eligible & income > 1",
+        ),
+        (", missing", ", missing"),
+    ] {
+        assert_format(
+            &format!("{head} {rhs}{suffix}\n"),
+            &format!("{head} ///\n    {rhs}{expected}\n"),
+            &options,
+        );
+    }
+    // Computed names can also make a regular assignment opaque.
+    assert_format(
+        "replace long_measure = annual_`measure' + bonus_`measure' if age>50\n",
+        "replace long_measure = ///\n    annual_`measure' + bonus_`measure' ///\n    if age > 50\n",
+        &options,
+    );
+    assert_format(
+        &format!("#delimit ;\n{head} {rhs};\n#delimit cr\n"),
+        &format!("#delimit ;\n{head}\n    {rhs};\n#delimit cr\n"),
+        &options,
+    );
+    for source in [
+        format!("{head} /// keep\n    {rhs}\n"),
+        format!("{head} {rhs} // fmt: skip\n"),
+        format!("#delimit ;\n{head} {rhs}\n    ;\n#delimit cr\n"),
+    ] {
+        assert_format(&source, &source, &options);
+    }
+}
+
+#[test]
 fn empty_suites_and_delimiters() {
     let source = "#delimit ;\nif 1 {; display 1;\n  display 2; };\n#delimit cr\nif 1 {\n // x\n }";
     let expected =
@@ -886,13 +964,6 @@ fn varlist_breaks_count_continuation_markers() {
     ] {
         assert_format(source, source, &narrow);
     }
-
-    let assignment = "by hhhid: egen byte tag_mixed = max((black1 != black2) & !missing(black1) & !missing(black2))\n";
-    assert_format(
-        &assignment.replace("byte ", "byte    "),
-        assignment,
-        &narrow,
-    );
 }
 
 #[test]
