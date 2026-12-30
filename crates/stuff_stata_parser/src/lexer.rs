@@ -274,12 +274,8 @@ impl<'src> Lexer<'src> {
                 self.cursor.eat_while(is_name);
                 K::GlobalMacro
             }
-            '\\' if self
-                .cursor
-                .first()
-                .is_some_and(|c| matches!(c, '$' | '`' | '\\')) =>
-            {
-                self.cursor.bump();
+            '\\' => {
+                self.macro_escape();
                 K::Other
             }
             '(' => K::Lpar,
@@ -427,6 +423,18 @@ impl<'src> Lexer<'src> {
         }
     }
 
+    // Outside a macro, exactly one backslash escapes a macro opener.
+    // Compound quote markers retain their meaning after any number of slashes.
+    fn macro_escape(&mut self) {
+        if self.cursor.first() == Some('\\') {
+            self.cursor.eat_while(|c| c == '\\');
+        } else if self.cursor.rest().starts_with(['`', '$'])
+            && !self.cursor.rest().starts_with("`\"")
+        {
+            self.cursor.bump();
+        }
+    }
+
     fn scan_macro(&mut self, context: MacroContext) -> bool {
         let (open, close) = match context {
             MacroContext::Local | MacroContext::Quoted => ('`', '\''),
@@ -478,9 +486,6 @@ impl<'src> Lexer<'src> {
                         return true;
                     }
                 }
-                '\\' if open == '`' && self.cursor.first() == Some('`') => {
-                    self.cursor.bump();
-                }
                 _ => {}
             }
         }
@@ -503,8 +508,8 @@ impl<'src> Lexer<'src> {
         }
         // A failed probe reaches the next delimiter or EOF. Find all
         // remaining failures in one reverse pass. Successful probes consume
-        // disjoint ranges. An escaped backtick can start its own probe but
-        // does not use up a closing quote inside an enclosing reference.
+        // disjoint ranges. Every nested backtick needs a closing quote,
+        // even when preceded by a backslash.
         let length = (self.cursor.offset() - saved.offset()).to_usize();
         let bytes = &saved.rest().as_bytes()[..length];
         let mut closers = 0;
@@ -515,7 +520,7 @@ impl<'src> Lexer<'src> {
                     self.unmatched
                         .push(saved.offset() + TextSize::try_from(i).unwrap());
                 }
-                b'`' if i == 0 || bytes[i - 1] != b'\\' => closers -= 1,
+                b'`' => closers -= 1,
                 _ => {}
             }
         }
@@ -546,6 +551,8 @@ impl<'src> Lexer<'src> {
                 // A quoted argument inside an extended macro can end in "'
                 // without closing the surrounding compound string.
                 self.quoted_macro();
+            } else if self.cursor.eat("\\") {
+                self.macro_escape();
             } else {
                 self.cursor.bump();
             }

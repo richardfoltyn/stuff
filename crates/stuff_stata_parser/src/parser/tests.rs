@@ -1441,6 +1441,71 @@ fn literal_closers_in_word_lists_and_raw_locals() {
 }
 
 #[test]
+fn nested_macro_openers_ignore_backslashes() {
+    for reference in [
+        r#"`= "\`x'"'"#,
+        r#"`= "\\`x'"'"#,
+        r#"`= "\\\`x'"'"#,
+        r#"`: display "\`x'"'"#,
+        r#"`= "a\`b" + "c'"'"#,
+    ] {
+        let quoted = format!("`\"{reference}\"'");
+        let source = format!("local s {reference}\ndisplay {quoted}\n");
+        let parsed = parse_module(&source).unwrap();
+        let tokens: Vec<_> = parsed
+            .tokens()
+            .iter()
+            .filter(|t| matches!(t.kind(), TokenKind::LocalMacro | TokenKind::String))
+            .map(|t| (t.kind(), &source[t.range()]))
+            .collect();
+        assert_eq!(
+            tokens,
+            [
+                (TokenKind::LocalMacro, reference),
+                (TokenKind::String, quoted.as_str()),
+            ]
+        );
+    }
+    assert_eq!(
+        parse_module(r#"local q1 `= "a\`" + "b"'"#)
+            .unwrap_err()
+            .error,
+        ParseErrorType::UnterminatedMacro
+    );
+}
+
+#[test]
+fn only_one_backslash_escapes_a_top_level_macro() {
+    let source = r#"local a \`x'
+local b \\`y'
+local c \\\`z'
+display ("a \`b" + "c'")
+display ("a \\`b" + "c'")
+display ("a \\\`b" + "c'")
+display `"foo \`"hello"' world"'
+"#;
+    let parsed = parse_module(source).unwrap();
+    let references: Vec<_> = parsed
+        .tokens()
+        .iter()
+        .filter(|t| matches!(t.kind(), TokenKind::LocalMacro | TokenKind::String))
+        .map(|t| &source[t.range()])
+        .collect();
+    assert_eq!(
+        references,
+        [
+            "`y'",
+            "`z'",
+            r#""a \`b""#,
+            r#""c'""#,
+            r#""a \\`b" + "c'""#,
+            r#""a \\\`b" + "c'""#,
+            r#"`"foo \`"hello"' world"'"#,
+        ]
+    );
+}
+
+#[test]
 fn unmatched_ticks_do_not_hide_nested_macros_or_string_ends() {
     let source = "#delimit ;\ndisplay \"a`b\";\ndisplay \"it's\";";
     let parsed = parse_module(source).unwrap();
