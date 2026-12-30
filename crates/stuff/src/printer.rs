@@ -46,6 +46,11 @@ impl Printer<'_> {
         files: &[Diagnostics],
         writer: &mut dyn Write,
     ) -> Result<()> {
+        // Keep the unsupported JSON Lines error and its exit status in silent mode.
+        if self.level == LogLevel::Silent && self.settings.output_format != OutputFormat::JsonLines
+        {
+            return Ok(());
+        }
         let mut groups = BTreeMap::new();
         for diagnostic in files.iter().flat_map(|file| &file.inner) {
             let name = diagnostic.name();

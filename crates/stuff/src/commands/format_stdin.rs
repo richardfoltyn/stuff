@@ -8,6 +8,7 @@ use crate::{
 };
 use anyhow::Result;
 use std::io::{self, Write};
+use stuff_linter::logging::LogLevel;
 use stuff_workspace::resolver::{Resolver, RootProject};
 
 pub(crate) fn format_stdin(
@@ -46,7 +47,7 @@ pub(crate) fn format_stdin(
     let changed = formatted != source;
     match mode {
         FormatMode::Write => io::stdout().lock().write_all(formatted.as_bytes())?,
-        FormatMode::Diff if changed => {
+        FormatMode::Diff if changed && config.log_level > LogLevel::Silent => {
             write_diff(
                 &mut io::stdout().lock(),
                 &diff(&source, &formatted, path),

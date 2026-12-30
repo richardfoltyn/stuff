@@ -231,19 +231,18 @@ fn run_check(
         commands::check_stdin::check_stdin(cli.stdin_filename.as_deref(), root, config, noqa, mode)?
     };
 
-    for patch in files.iter().filter_map(|file| file.diff.as_ref()) {
-        printer::write_diff(
-            &mut io::stdout().lock(),
-            patch,
-            config.color && cli.output_file.is_none(),
-        )?;
-    }
     let printer = printer::Printer {
         settings,
         mode,
         level: config.log_level,
         color: config.color && cli.output_file.is_none(),
     };
+    if cli.diff && config.log_level > LogLevel::Silent {
+        let mut stdout = io::stdout().lock();
+        for patch in files.iter().filter_map(|file| file.diff.as_ref()) {
+            printer::write_diff(&mut stdout, patch, printer.color)?;
+        }
+    }
     let mut stderr = io::stderr();
     let writer: &mut dyn Write = if cli.output_file.is_none() && stdin && mode != FixMode::Generate
     {

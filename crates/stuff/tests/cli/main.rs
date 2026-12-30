@@ -154,6 +154,46 @@ fn rule_and_settings_metadata() {
 }
 
 #[test]
+fn silent_suppresses_diffs_and_statistics() {
+    let test = CliTest::new();
+    let source = b"gen x=1\n";
+    test.write("data.do", source);
+    for args in [
+        &["check", "-s", "--diff", "data.do"][..],
+        &["check", "-s", "--diff", "-"],
+        &["check", "-s", "--statistics", "data.do"],
+        &[
+            "check",
+            "--silent",
+            "--statistics",
+            "--output-format=json",
+            "-",
+        ],
+        &["format", "-s", "--diff", "data.do"],
+        &["format", "-s", "--diff", "-"],
+    ] {
+        let output = test.run(args, source, 1);
+        assert_eq!(output.stdout, b"", "{args:?}");
+        assert_eq!(output.stderr, b"", "{args:?}");
+    }
+    test.run(
+        &[
+            "check",
+            "-s",
+            "--statistics",
+            "--output-format=json-lines",
+            "-",
+        ],
+        source,
+        2,
+    );
+    assert_eq!(
+        test.run(&["format", "-s", "-"], source, 0).stdout,
+        b"gen x = 1\n"
+    );
+}
+
+#[test]
 fn unsupported_and_conflicting_flags() {
     let test = CliTest::new();
     for args in [
