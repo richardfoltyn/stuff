@@ -29,6 +29,7 @@ walkdir = { workspace = true }
 wild = { workspace = true }
 
 [dev-dependencies]
+dunce = { workspace = true }
 lsp-server = { workspace = true }
 lsp-types = { workspace = true }
 proptest = { version = "1.12.0", default-features = false, features = ["std", "handle-panics"] }

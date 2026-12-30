@@ -1,6 +1,7 @@
 # Stuff
 
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
+[![Build binaries](https://github.com/richardfoltyn/stuff/actions/workflows/build-binaries.yml/badge.svg?branch=main&event=push)](https://github.com/richardfoltyn/stuff/actions/workflows/build-binaries.yml)
 
 Stuff is a port of [Ruff](https://github.com/astral-sh/ruff) to Stata. It lints and formats `.do` and `.ado` files without requiring Stata.
 

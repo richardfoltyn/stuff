@@ -66,7 +66,11 @@ impl CliTest {
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!("stuff-cli-{}-{id}", std::process::id()));
         std::fs::create_dir(&path).unwrap();
-        Self(path)
+
+        // Resolve macOS temp directory symlinks and Windows short names before
+        // launching the CLI. Keep ordinary Windows paths free of verbatim prefixes.
+        let path = path.canonicalize().unwrap();
+        Self(dunce::simplified(&path).to_path_buf())
     }
 
     fn write(&self, file: &str, source: impl AsRef<[u8]>) {

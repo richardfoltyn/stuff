@@ -37,6 +37,7 @@ clap = { version = "4.5.3", default-features = false, features = [
     "usage",
 ] }
 crossbeam-channel = "0.5.15"
+dunce = { version = "1.0.5", default-features = false }
 lsp-server = { version = "0.10.0", default-features = false }
 lsp-types = { package = "gen-lsp-types", version = "0.11.0", default-features = false, features = ["url"] }
 globset = { version = "0.4.14", default-features = false }
