@@ -110,7 +110,21 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           overwrite: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+
+      # GitHub can take a moment to list a newly uploaded artifact by ID.
+      - name: Download uploaded archive
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.upload.outputs.artifact-id }}
+          path: target/download/
+      - name: Wait five seconds before retrying
+        if: steps.download.outcome == 'failure'
+        run: sleep 5
+      - name: Retry archive download
+        if: steps.download.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ steps.upload.outputs.artifact-id }}
           path: target/download/
