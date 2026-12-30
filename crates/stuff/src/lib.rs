@@ -164,7 +164,10 @@ pub fn check(args: CheckCommand, global: GlobalConfigArgs) -> Result<ExitStatus>
         Some(project_files_in_path(&cli.files, &root, &config)?)
     };
 
-    if let Some(path) = &cli.output_file {
+    // --add-noqa only writes status and warnings to stderr.
+    if let Some(path) = &cli.output_file
+        && cli.add_noqa.is_none()
+    {
         let inputs = cli
             .files
             .iter()

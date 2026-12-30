@@ -1033,6 +1033,38 @@ fn suppression_guard_and_selection() {
 }
 
 #[test]
+fn add_noqa_leaves_output_file_untouched() {
+    let test = CliTest::new();
+    test.write("report.txt", "previous report\n");
+    for from_env in [false, true] {
+        for report in ["report.txt", "new/report.txt", "sample.do"] {
+            test.write("sample.do", "sum x\n");
+            let mut cmd = command();
+            cmd.current_dir(&test.0)
+                .args(["check", "--isolated", "--add-noqa", "sample.do"]);
+            if from_env {
+                cmd.env("STUFF_OUTPUT_FILE", report);
+            } else {
+                cmd.args(["--output-file", report]);
+            }
+            let output = cmd.output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(output.stdout, b"");
+            assert_eq!(output.stderr, b"Added 1 noqa directive.\n");
+            assert_eq!(
+                fs::read(test.0.join("sample.do")).unwrap(),
+                b"sum x  // noqa: ABR001\n"
+            );
+            assert_eq!(
+                fs::read(test.0.join("report.txt")).unwrap(),
+                b"previous report\n"
+            );
+            assert!(!test.0.join("new").exists());
+        }
+    }
+}
+
+#[test]
 fn statistics_and_output_file() {
     let test = CliTest::new();
     let source = b"* test\nqui sum x, d\n";
@@ -1274,7 +1306,6 @@ fn report_hard_links_rejected_before_writes() {
     for args in [
         &["check", "-o", "report.txt", "src/sample.do"][..],
         &["check", "--fix", "-o", "report.txt", "src"],
-        &["check", "--add-noqa", "-o", "report.txt", "src"],
         &["check", "--show-files", "-o", "report.txt", "src"],
         &["check", "--show-settings", "-o", "report.txt", "src"],
         &[
@@ -1289,15 +1320,22 @@ fn report_hard_links_rejected_before_writes() {
         assert_eq!(fs::read(&path).unwrap(), source);
         assert_eq!(fs::read(test.0.join("report.txt")).unwrap(), source);
     }
+    test.run(&["check", "--add-noqa", "-o", "report.txt", "src"], b"", 0);
+    assert_eq!(fs::read(&path).unwrap(), b"sum x  // noqa: ABR001\n");
+    assert_eq!(fs::read(test.0.join("report.txt")).unwrap(), source);
 }
 
 #[cfg(unix)]
 #[test]
 fn newly_resolvable_report_symlink_cannot_overwrite_input() {
+    let source = "sum x\n";
     for input in ["src/sample.do", "src"] {
-        for flag in ["--fix", "--add-noqa", "-n"] {
+        for (flag, status, expected) in [
+            ("--fix", 2, source),
+            ("--add-noqa", 0, "sum x  // noqa: ABR001\n"),
+            ("-n", 2, source),
+        ] {
             let test = CliTest::new();
-            let source = b"sum x\n";
             test.write("src/sample.do", source);
             std::os::unix::fs::symlink("src/sample.do", test.0.join("report")).unwrap();
             test.run(
@@ -1310,9 +1348,12 @@ fn newly_resolvable_report_symlink_cannot_overwrite_input() {
                     input,
                 ],
                 b"",
-                2,
+                status,
             );
-            assert_eq!(fs::read(test.0.join("src/sample.do")).unwrap(), source);
+            assert_eq!(
+                fs::read_to_string(test.0.join("src/sample.do")).unwrap(),
+                expected
+            );
         }
     }
 }
