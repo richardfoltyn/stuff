@@ -33,7 +33,9 @@ pub fn option(
         ],
         ("describe", Using, false) => &[("short", 1), ("simple", 2), ("varlist", 4)],
         ("regress", Default, false) => &[
-            ("beta", 1),
+            // Stata 18 and 19 regress.ado pass shorter spellings through
+            // without applying beta's display and compatibility checks.
+            ("beta", 4),
             ("hascons", 1),
             ("noconstant", 6),
             ("noheader", 4),

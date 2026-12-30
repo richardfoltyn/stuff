@@ -308,6 +308,28 @@ su x [fw=w]; // other
     }
 
     #[test]
+    fn regress_beta_requires_exact_spelling() {
+        let settings = LinterSettings::for_rule(Rule::AbbreviatedOption);
+        for command in [
+            "regress,",
+            "regress y x,",
+            "regress y x, vce(cluster g1 g2)",
+            "regress y x, vce(hc2 g1)",
+            "regress y x, vce(hc2, dfadjust)",
+            "regress y x, vce(hc3, hansen)",
+            "regress y x, vce(hac nw 1)",
+            "regress y x, dfci",
+            "regress y x, dfpvalues",
+        ] {
+            for option in ["b", "be", "bet"] {
+                let source = format!("{command} {option}\n");
+                let result = lint_only(Path::new("-"), &settings, Noqa::Enabled, &source);
+                assert!(result.diagnostics.is_empty(), "{source}");
+            }
+        }
+    }
+
+    #[test]
     fn command_text() {
         let source = include_str!("../../../resources/test/fixtures/abbreviations/unsafe.do");
         let expected =
