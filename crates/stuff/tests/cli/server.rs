@@ -204,6 +204,51 @@ fn format_unsaved_documents() {
 }
 
 #[test]
+#[cfg(unix)]
+fn symlinks_resolve_settings_independently_of_server_directory() {
+    use std::os::unix::fs::symlink;
+
+    let server = CliTest::new();
+    let docs = CliTest::new();
+    let source = "if 1 {\ndisplay 1\n}\n";
+    docs.write("real/test.do", source);
+    fs::create_dir(docs.0.join("project")).unwrap();
+    symlink("../real/test.do", docs.0.join("project/link.do")).unwrap();
+    symlink("real", docs.0.join("linked")).unwrap();
+    let uri = |name| Uri::from_file_path(docs.0.join(name)).unwrap();
+    let link = uri("project/link.do");
+    let linked = uri("linked/test.do");
+    let unsaved = uri("project/new.ado");
+    with_server(&server, |client| {
+        let assert_indent = |client: &mut Client, uri: &Uri, indent: &str| {
+            client.format_request(uri);
+            let [edit]: [TextEdit; 1] = serde_json::from_value(client.response().unwrap()).unwrap();
+            assert_eq!(edit.new_text, format!("{indent}display 1\n"), "{uri}");
+        };
+        client.open(&link, source);
+        client.open(&linked, source);
+        for config in ["indent-width=2", "exclude=['*.do']", "invalid = ["] {
+            server.write("stuff.toml", config);
+            assert_indent(client, &link, "    ");
+            assert_indent(client, &linked, "    ");
+        }
+
+        // The link's configuration applies to its name alone. An exclusion
+        // matching the target only counts in the target's own project.
+        docs.write(
+            "project/stuff.toml",
+            "indent-width=3\nexclude=['test.do']\n",
+        );
+        assert_indent(client, &link, "   ");
+        client.open(&unsaved, source);
+        assert_indent(client, &unsaved, "   ");
+        docs.write("real/stuff.toml", "exclude=['test.do']\n");
+        client.assert_no_edits(&link);
+        client.assert_no_edits(&linked);
+    });
+}
+
+#[test]
 fn format_ssc_buffers() {
     let test = CliTest::new();
     with_server(&test, |client| {
