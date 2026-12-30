@@ -1,0 +1,6 @@
+Copyright © 2026 Richard Foltyn. All rights reserved.
+
+The Stuff logos in assets/logos/, including the SVG originals and PNG exports,
+are excluded from the MIT License. Except where applicable law or GitHub’s
+Terms of Service permit, copying, modifying, distributing, displaying, or
+otherwise using these logos requires prior written permission from Richard Foltyn.

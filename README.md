@@ -1,7 +1,9 @@
-# Stuff
-
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
 [![Build binaries](https://github.com/richardfoltyn/stuff/actions/workflows/build-binaries.yml/badge.svg?branch=main&event=push)](https://github.com/richardfoltyn/stuff/actions/workflows/build-binaries.yml)
+
+<p align="center">
+  <img src="assets/logos/stuff-logo-256x108.png" alt="Stuff">
+</p>
 
 Stuff is a port of [Ruff](https://github.com/astral-sh/ruff) to Stata. It lints and formats `.do` and `.ado` files without requiring Stata.
 
@@ -70,4 +72,8 @@ The [testing guide](docs/testing.md) covers the offline Rust suite, individual t
 
 ## License
 
-Stuff uses the [MIT License](LICENSE.txt). See [third-party licenses](THIRD-PARTY-LICENSES.txt) for Ruff and the SSC test fixtures.
+Stuff’s code and documentation are licensed under the [MIT License](LICENSE.txt), excluding the logos. See [third-party licenses](THIRD-PARTY-LICENSES.txt) for Ruff and the SSC test fixtures.
+
+Copyright © 2026 Richard Foltyn. All rights reserved.
+
+The Stuff logos in `assets/logos/`, including the SVG originals and PNG exports, are excluded from the MIT License. Except where applicable law or GitHub’s Terms of Service permit, copying, modifying, distributing, displaying, or otherwise using these logos requires prior written permission from Richard Foltyn.
