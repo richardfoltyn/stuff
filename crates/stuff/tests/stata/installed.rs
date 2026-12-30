@@ -323,6 +323,8 @@ fn verify(work: &Path, build: &str, inventory: inventory::Inventory) -> Result<(
 fn unexpected_refusal_fails_without_losing_sibling_results() -> Result<()> {
     let work = std::env::temp_dir().join(format!("stuff-sweep-{}", std::process::id()));
     fs::create_dir(&work)?;
+    // Match the working directory reported by the CLI when macOS symlinks /var.
+    let work = dunce::canonicalize(work)?;
     let mut inventory = inventory::Inventory::default();
     for (name, source) in [
         ("bad.ado", "generate x =\n"),

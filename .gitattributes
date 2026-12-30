@@ -1,3 +1,7 @@
+# Keep byte offsets and snapshot comparisons stable on Windows checkouts.
+crates/*/resources/** text=auto eol=lf
+crates/*/tests/snapshots/** text=auto eol=lf
+
 tests/fixtures/ssc/** -text
 # The imported distributions retain upstream tabs, CRLF and trailing spaces.
 tests/fixtures/ssc/*/** -whitespace
