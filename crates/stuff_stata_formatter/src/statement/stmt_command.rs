@@ -1,7 +1,6 @@
 use crate::{
     FormatNodeRule, StataFormatter,
-    builders::{Separator, piece},
-    comments::between,
+    builders::{Separator, continuation, piece},
     expression::{FormatExpr, FormatExprContinuation},
     options::MagicTrailingSemicolon,
     other::{
@@ -152,7 +151,7 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
             continue;
         }
         if let Some(weight) = weights.next_if(|weight| weight.start() == start) {
-            FormatWeight.fmt_fields(weight, f)?;
+            continuation(f, |sep, f| FormatWeight(sep).fmt_fields(weight, f))?;
         } else if let Some(plot) = plots.next_if(|plot| plot.start() == start) {
             FormatPlot.fmt_fields(plot, f)?;
         } else if Some(start) == first_option {
@@ -180,16 +179,21 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
             if matches!(expr, Expr::BinOp(binary) if matches!(binary.op, Operator::And | Operator::Or))
             {
                 qualifier(token.range(), expr, f)?;
-            } else if let Some(id) = assignment {
-                // Prefer breaking before if. Once the assignment wraps, try
-                // the entire qualifier against its last line.
-                let condition = format_with(|f| {
-                    piece(token.range(), Separator::Soft, f)?;
-                    FormatExpr(Separator::Space).fmt_fields(expr, f)
-                });
-                conditional_group(&condition, tag::Condition::if_group_breaks(id)).fmt(f)?;
             } else {
-                piece(token.range(), Separator::Soft, f)?;
+                let condition = |sep, f: &mut StataFormatter| {
+                    piece(token.range(), sep, f)?;
+                    FormatExpr(Separator::Space).fmt_fields(expr, f)
+                };
+                if let Some(id) = assignment {
+                    // Prefer breaking before if until the assignment itself wraps.
+                    conditional_group(
+                        &format_with(|f| condition(Separator::Soft, f)),
+                        tag::Condition::if_group_breaks(id),
+                    )
+                    .fmt(f)?;
+                } else {
+                    continuation(f, condition)?;
+                }
             }
         } else if let Some(expr) = [&node.assignment, &node.expression, &node.qualifier]
             .into_iter()
@@ -198,23 +202,21 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
         {
             FormatExpr(Separator::Space).fmt_fields(expr, f)?;
         } else if let Some(range) = node.varlist.filter(|r| r.start() == start) {
-            varlist(range, f)?;
+            varlist(range, node.assignment.is_some(), f)?;
         } else if let Some(in_range) = &node.in_range
             && in_range.start() == start
         {
-            piece(in_range.range, Separator::Soft, f)?;
+            continuation(f, |sep, f| piece(in_range.range, sep, f))?;
         } else if let Some(path) = node.using
             && tokens
                 .peek()
                 .is_some_and(|next| next.start() == path.start())
         {
             // The token immediately before the filename is the using keyword.
-            // Let the whole clause fit against the last line of wrapped arguments.
-            group(&format_with(|f| {
-                piece(token.range(), Separator::Soft, f)?;
+            continuation(f, |sep, f| {
+                piece(token.range(), sep, f)?;
                 piece(path, Separator::Space, f)
-            }))
-            .fmt(f)?;
+            })?;
         } else {
             let separator = match token.kind() {
                 K::Comma if first_option.is_some() => Separator::Tight,
@@ -266,7 +268,7 @@ fn qualifier(keyword: TextRange, expr: &Expr, f: &mut StataFormatter) -> FormatR
     .fmt(f)
 }
 
-fn varlist(range: TextRange, f: &mut StataFormatter) -> FormatResult<()> {
+fn varlist(range: TextRange, assignment: bool, f: &mut StataFormatter) -> FormatResult<()> {
     // Whitespace separates names. Keep ranges, wildcards, factor operators,
     // grouped lists and time-series notation intact.
     let tokens = f.context().tokens().in_range(range);
@@ -285,46 +287,20 @@ fn varlist(range: TextRange, f: &mut StataFormatter) -> FormatResult<()> {
         return piece(range, Separator::Space, f);
     }
 
-    if f.context().preserve_line_breaks {
-        for token in f.context().significant(range) {
-            let separator = if token.start() == f.context().cursor {
-                Separator::Tight
-            } else {
-                Separator::Space
-            };
-            piece(token.range(), separator, f)?;
+    // Let the gap formatter preserve annotated and explicitly authored breaks.
+    let mut terms = f.context().significant(range).peekable();
+    while let Some(first) = terms.next() {
+        let mut term = first.range();
+        while let Some(token) = terms.next_if(|t| t.start() == term.end()) {
+            term = term.cover(token.range());
         }
-        return Ok(());
-    }
-
-    // Let the gap formatter keep annotated breaks and indent the following
-    // term. Bare continuations can reflow within each run of terms.
-    let source = f.context().source();
-    for run in
-        tokens.split(|t| t.kind() == K::Continuation && source[t.range()].trim_end() != "///")
-    {
-        let mut terms = run.iter().filter(|t| !t.kind().is_trivia()).peekable();
-        let Some(start) = terms.peek().map(Ranged::start) else {
-            continue;
-        };
-        between(
-            TextRange::new(f.context().cursor, start),
-            Separator::Space,
-            f,
-        )?;
-        f.context_mut().cursor = start;
-        let mut fill = f.fill();
-        while let Some(first) = terms.next() {
-            let mut term = first.range();
-            while let Some(token) = terms.next_if(|t| t.start() == term.end()) {
-                term = term.cover(token.range());
-            }
-            fill.entry(
-                &Separator::Soft,
-                &format_with(|f| piece(term, Separator::Tight, f)),
-            );
+        // An assignment target can include a storage type. Keep it with
+        // the name even when the expression after the equals sign wraps.
+        if assignment || term.start() == range.start() {
+            piece(term, Separator::Space, f)?;
+        } else {
+            continuation(f, |sep, f| piece(term, sep, f))?;
         }
-        fill.finish()?;
     }
     Ok(())
 }
@@ -340,7 +316,7 @@ fn syntax(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> Format
             continue;
         }
         if let Some(weight) = weights.next_if(|weight| weight.start() == start) {
-            FormatWeight.fmt_fields(weight, f)?;
+            FormatWeight(Separator::Space).fmt_fields(weight, f)?;
             previous = Some(K::Rsqb);
             continue;
         }

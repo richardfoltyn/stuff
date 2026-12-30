@@ -1,6 +1,6 @@
 use crate::{
     FormatNodeRule, StataFormatter,
-    builders::{Separator, piece},
+    builders::{Separator, continuation, piece},
 };
 use ruff_formatter::prelude::*;
 use ruff_text_size::{Ranged, TextRange};
@@ -54,16 +54,11 @@ impl FormatNodeRule<OptionArgument> for FormatOptionArgument {
     }
 }
 
-/// Group a break with its option so the printer also measures the next
-/// continuation marker and any closing punctuation before deciding to fit it.
 pub(crate) fn option_continuation(
     item: &OptionArgument,
     f: &mut StataFormatter,
 ) -> FormatResult<()> {
-    group(&format_with(|f| {
-        FormatOptionArgument(Separator::Soft).fmt_fields(item, f)
-    }))
-    .fmt(f)
+    continuation(f, |sep, f| FormatOptionArgument(sep).fmt_fields(item, f))
 }
 
 pub(crate) fn options(

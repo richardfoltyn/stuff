@@ -827,6 +827,114 @@ fn shared_option_continuations() {
 }
 
 #[test]
+fn clauses_after_wrapped_varlists() {
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(80).unwrap());
+    let collapse = "collapse (median) PI=hPI (min) lb=`var' (max) ub=`var' ///\n    (median) mid=`var' (rawsum) weight=hweight ///\n    (rawsum) nobs";
+    for suffix in ["[pw=hweight]", "[pw=hweight], by(bin)"] {
+        let expected = format!("{collapse} {suffix}\n");
+        assert_format(
+            &format!("{collapse} ///\n    {suffix}\n"),
+            &expected,
+            &options,
+        );
+    }
+
+    let first = "regress outcome predictor_one predictor_two predictor_three predictor_four";
+    let last = "predictor_five";
+    for tail in [
+        "if sample == 1",
+        "in 1/10000",
+        "in 1/10",
+        "[pw=hweight], robust",
+        "if sample == 1 in 1/100 [pw=hweight], robust",
+        "if sample == 1 & age > 60 in 1/100 [pw=hweight], robust",
+    ] {
+        let expected = format!("{first} ///\n    {last} {tail}\n");
+        assert_format(&format!("{first} {last} {tail}\n"), &expected, &options);
+    }
+    let expanded = format!(
+        "{first} ///\n    {last} ///\n    if sample == 1 ///\n    in 1/100 ///\n    [pw=hweight], robust\n"
+    );
+    assert_format(
+        &expanded,
+        &format!("{first} ///\n    {last} if sample == 1 in 1/100 [pw=hweight], robust\n"),
+        &options,
+    );
+}
+
+#[test]
+fn varlist_breaks_count_continuation_markers() {
+    let source = "regress outcome predictor_one predictor_two predictor_three predictor_four predictor_five if sample == 1 in 1/100 [pw=hweight], robust\n";
+    // At 46 the second predictor fits only without the marker. The short
+    // last option can still rejoin the preceding line within five columns.
+    let narrow = StataFormatOptions::default().with_line_width(LineWidth::try_from(46).unwrap());
+    assert_format(
+        source,
+        "regress outcome predictor_one ///\n    predictor_two predictor_three ///\n    predictor_four predictor_five ///\n    if sample == 1 in 1/100 [pw=hweight], robust\n",
+        &narrow,
+    );
+    assert_format(
+        source,
+        "regress outcome predictor_one predictor_two ///\n    predictor_three predictor_four ///\n    predictor_five if sample == 1 in 1/100 ///\n    [pw=hweight], robust\n",
+        &narrow
+            .clone()
+            .with_line_width(LineWidth::try_from(47).unwrap()),
+    );
+    for source in [
+        "regress y c.z##i.group /// keep\n    x1-x4 L.x f_* if y == 1 in 2/100\n",
+        "#delimit ;\nregress y c.z##i.group\n    x1-x4 L.x f_* if y == 1 in 2/100\n    ;\n#delimit cr\n",
+    ] {
+        assert_format(source, source, &narrow);
+    }
+
+    let assignment = "by hhhid: egen byte tag_mixed = max((black1 != black2) & !missing(black1) & !missing(black2))\n";
+    assert_format(
+        &assignment.replace("byte ", "byte    "),
+        assignment,
+        &narrow,
+    );
+}
+
+#[test]
+fn clauses_wrap_at_the_last_fitting_break() {
+    let source = "regress y x if sample == 1 in 1/100 [pw=hweight], robust\n";
+    // The range fits on the first line at 39 columns including the marker.
+    for (width, expected) in [
+        (
+            38,
+            "regress y x if sample == 1 ///\n    in 1/100 [pw=hweight], robust\n",
+        ),
+        (
+            39,
+            "regress y x if sample == 1 in 1/100 ///\n    [pw=hweight], robust\n",
+        ),
+        (56, source),
+    ] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        assert_format(source, expected, &options);
+    }
+}
+
+#[test]
+fn clause_wrapping_preserves_trivia_and_weight_spelling() {
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(80).unwrap());
+    let weighted = "regress y `controls' ///\n    x if `touse' in 1/100 [aw=w+1], robust\n";
+    assert_format(weighted, &weighted.replace("w+1", "w + 1"), &options);
+    let observed = format!("{weighted}display e(wexp)\n");
+    assert_format(&observed, &observed, &options);
+    for source in [
+        "regress y /// predictors\n    x if sample == 1 in 1/100 [pw=hweight], robust\n",
+        "regress y x /// sample\n    if sample == 1 /// rows\n    in 1/100 /// weight\n    [pw=hweight], robust\n",
+        "syntax varname [aw pw/] [, Detail]\n",
+        "#delimit ;\ncollapse (mean) avg=x\n    (sum) total=y if sample == 1 in 1/100 [pw=hweight], by(bin);\n#delimit cr\n",
+        "#delimit ;\nregress y x\n    if sample == 1\n    in 1/100 [pw=hweight], robust\n    ;\n#delimit cr\n",
+    ] {
+        assert_format(source, source, &options);
+    }
+}
+
+#[test]
 fn using_after_wrapped_arguments() {
     let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(80).unwrap());
     let head = "use first second third fourth fifth sixth seventh eighth ninth ///\n    tenth eleventh twelfth";
@@ -972,7 +1080,7 @@ fn target_width() {
     );
     assert_format(
         "if 1 {\r\nregress price weight, robust\r\n}\r\n",
-        "if 1 {\r\n\tregress price weight, ///\r\n\t\trobust\r\n}\r\n",
+        "if 1 {\r\n\tregress price ///\r\n\t\tweight, robust\r\n}\r\n",
         &narrow.clone().with_indent_style(IndentStyle::Tab),
     );
     assert_format(

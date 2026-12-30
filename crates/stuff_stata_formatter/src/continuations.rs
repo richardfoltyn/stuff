@@ -4,8 +4,8 @@ use ruff_formatter::{
     prelude::{Document, FormatElement, TextWidth, Width},
 };
 
-/// Measure the actual layout, after the printer has chosen groups and fill
-/// entries. Each logical line marks its chosen soft breaks and then its end.
+/// Measure the actual layout after the printer has chosen where to break.
+/// Each logical line marks its chosen soft breaks and then its end.
 /// Only the last such break can introduce a short final continuation.
 pub(super) fn join(mut printed: Printed, context: &StataFormatContext) -> PrintResult<Printed> {
     let markers = printed.take_sourcemap();

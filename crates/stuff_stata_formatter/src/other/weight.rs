@@ -7,21 +7,14 @@ use ruff_formatter::FormatResult;
 use ruff_text_size::Ranged;
 use stuff_stata_ast::Weight;
 
-pub(crate) struct FormatWeight;
+pub(crate) struct FormatWeight(pub(crate) Separator);
 
 impl FormatNodeRule<Weight> for FormatWeight {
     fn fmt_fields(&self, node: &Weight, f: &mut StataFormatter) -> FormatResult<()> {
         if !node.declaration && f.context().reads.observes_weight(node.start()) {
-            return piece(node.range, Separator::Soft, f);
+            return piece(node.range, self.0, f);
         }
-        punctuation(
-            if node.declaration {
-                Separator::Space
-            } else {
-                Separator::Soft
-            },
-            f,
-        )?;
+        punctuation(self.0, f)?;
         for (i, name) in node.names.iter().enumerate() {
             piece(
                 *name,

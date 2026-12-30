@@ -4,7 +4,7 @@ use ruff_text_size::{Ranged, TextRange};
 use stuff_stata_ast::Delimiter;
 
 /// A soft break in Stata must carry its own continuation marker in CR mode.
-/// The marker and the break use the same group (or fill separator) decision.
+/// The marker and the break use the same group decision.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Separator {
     Keep,
@@ -31,6 +31,16 @@ impl Format<StataFormatContext<'_>> for Separator {
             Self::Keep | Self::Tight => Ok(()),
         }
     }
+}
+
+/// Keep the leading break and the entire item in one group. After an earlier
+/// break Ruff can fit this item against the current line, including the next
+/// continuation marker and any closing punctuation.
+pub(crate) fn continuation<'a>(
+    f: &mut StataFormatter<'a, '_, '_>,
+    fields: impl Fn(Separator, &mut StataFormatter<'a, '_, '_>) -> FormatResult<()>,
+) -> FormatResult<()> {
+    group(&format_with(|f| fields(Separator::Soft, f))).fmt(f)
 }
 
 /// Keep Ruff in LF mode so it does not translate newlines inside protected slices.
