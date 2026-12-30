@@ -70,6 +70,26 @@ impl ExpressionParser<'_> {
         })
     }
 
+    fn parse_name(&mut self, token: Token) -> Expr {
+        // Only a static time-series prefix has a nonnumeric dot. Keep
+        // dotted chains like F.L2.x together as a single operand.
+        let mut range = token.range();
+        while let [dot, name, ..] = &self.tokens[self.position..]
+            && dot.kind() == K::Other
+            && &self.source[dot.range()] == "."
+            && name.kind() == K::Name
+            && dot.start() == range.end()
+            && name.start() == dot.end()
+        {
+            self.position += 2;
+            range = range.cover(name.range());
+        }
+        Expr::Name(ExprName {
+            range,
+            id: self.source[range].to_owned(),
+        })
+    }
+
     fn parse_arguments(&mut self, func: &str, depth: usize) -> Option<Vec<Expr>> {
         let mut arguments = Vec::new();
         if self.eat(K::Rpar) {
@@ -127,10 +147,7 @@ impl ExpressionParser<'_> {
         let text = &self.source[token.range()];
         self.position += 1;
         let mut left = match token.kind() {
-            K::Name => Expr::Name(ExprName {
-                range: token.range(),
-                id: text.to_owned(),
-            }),
+            K::Name => self.parse_name(token),
             K::Number | K::String => self.parse_literal(token),
             K::GlobalMacro | K::LocalMacro => Expr::Macro(ExprMacro {
                 range: token.range(),
@@ -162,21 +179,22 @@ impl ExpressionParser<'_> {
             }
             _ => return None,
         };
-        if matches!(left, Expr::Name(_) | Expr::Macro(_))
-            && self
+        // A time-series operand cannot itself be called or subscripted.
+        if matches!(left, Expr::Name(_) | Expr::Macro(_)) && left.end() == token.end() {
+            if self
                 .current()
                 .is_some_and(|next| next.start() == left.end())
-            && self.eat(K::Lpar)
-        {
-            let arguments = self.parse_arguments(text, depth)?;
-            left = Expr::Call(ExprCall {
-                range: left.range().cover(self.tokens[self.position - 1].range()),
-                func: Box::new(left),
-                arguments,
-            });
-        }
-        if matches!(left, Expr::Name(_) | Expr::Macro(_)) && self.eat(K::Lsqb) {
-            left = self.parse_subscript_expression(left, depth + 1)?;
+                && self.eat(K::Lpar)
+            {
+                let arguments = self.parse_arguments(text, depth)?;
+                left = Expr::Call(ExprCall {
+                    range: left.range().cover(self.tokens[self.position - 1].range()),
+                    func: Box::new(left),
+                    arguments,
+                });
+            } else if self.eat(K::Lsqb) {
+                left = self.parse_subscript_expression(left, depth + 1)?;
+            }
         }
         while let Some(next) = self.current() {
             let Some((op, precedence)) = binary_operator(&self.source[next.range()]) else {

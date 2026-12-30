@@ -179,6 +179,121 @@ fn date_literals_preserve_condition_boundaries() {
 }
 
 #[test]
+fn time_series_qualifier_preserves_logical_structure() {
+    let source = "by id (t): keep if trans_type == ${WIDOW} | ///\n    F.trans_type == ${WIDOW}\n";
+    let parsed = parse_module(source).unwrap();
+    let [Stmt::Command(command)] = parsed.suite().as_slice() else {
+        panic!()
+    };
+    let Some(Expr::BinOp(condition)) = &command.qualifier else {
+        panic!()
+    };
+    assert_eq!(condition.op, Operator::Or);
+    for (term, name) in [
+        (&condition.left, "trans_type"),
+        (&condition.right, "F.trans_type"),
+    ] {
+        let Expr::BinOp(test) = term.as_ref() else {
+            panic!()
+        };
+        assert_eq!(test.op, Operator::Equal);
+        let Expr::Name(operand) = test.left.as_ref() else {
+            panic!()
+        };
+        assert_eq!(operand.id, name);
+        assert_eq!(&source[operand.range], name);
+        assert!(matches!(test.right.as_ref(), Expr::Macro(_)));
+    }
+}
+
+#[test]
+fn time_series_names_in_assignments_and_conditional_commands() {
+    for name in [
+        "L.x",
+        "F2.x",
+        "D.x",
+        "S4.x",
+        "L0.x",
+        "lD2s4.x",
+        "F.L.x",
+        "f.d2.s4.x",
+        "L12.X",
+        "L.x2",
+        "D._foo",
+        "S.école",
+    ] {
+        let source =
+            format!("generate y={name}+1\nif {name}>.a count\nelse if ({name}<.5) display 1");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::Command(command), Stmt::If(first), Stmt::If(second)] = parsed.suite().as_slice()
+        else {
+            panic!("{source}")
+        };
+        let Some(Expr::BinOp(sum)) = &command.assignment else {
+            panic!("{source}")
+        };
+        assert_eq!(sum.op, Operator::Add);
+        assert_eq!(&source[sum.left.range()], name);
+        let Some(Expr::BinOp(test)) = &first.condition else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[test.left.range()], name);
+        assert_eq!(&source[test.right.range()], ".a");
+        assert_eq!(&source[first.body.range()], "count");
+        assert_eq!(&source[second.body.range()], "display 1");
+    }
+}
+
+#[test]
+fn time_series_dots_are_distinct_from_numeric_literals() {
+    let source = "generate a=L.x1e+2\nassert F.x!=. & F.x!=.a & D.x>.5 & S.x<1e+2\n";
+    let parsed = parse_module(source).unwrap();
+    let numbers: Vec<_> = parsed
+        .tokens()
+        .iter()
+        .filter(|t| t.kind() == TokenKind::Number)
+        .map(|t| &source[t.range()])
+        .collect();
+    assert_eq!(numbers, ["2", ".", ".a", ".5", "1e+2"]);
+    let Stmt::Command(command) = &parsed.suite()[0] else {
+        panic!()
+    };
+    let Some(Expr::BinOp(sum)) = &command.assignment else {
+        panic!()
+    };
+    assert_eq!(&source[sum.left.range()], "L.x1e");
+    assert_eq!(sum.op, Operator::Add);
+}
+
+#[test]
+fn time_series_operands_require_a_static_joined_name() {
+    for text in [
+        "i.x",
+        "label.x",
+        "L.2",
+        "L.",
+        "L. x",
+        "L .x",
+        "L.`x'",
+        "L.x`i'",
+        "F.${name}",
+        "L.x.y",
+        "D.x(1)",
+        "F.x[1]",
+    ] {
+        let source = format!("generate y={text}+1");
+        let parsed = parse_module(&source).unwrap();
+        let Stmt::Command(command) = &parsed.suite()[0] else {
+            panic!()
+        };
+        assert!(
+            matches!(command.assignment, Some(Expr::Opaque(_))),
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn expression_precedence() {
     let source = "local x = -2^3^2 + f(1, 2 * 3)";
     let parsed = parse_module(source).unwrap();

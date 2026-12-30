@@ -1,4 +1,4 @@
-use ruff_text_size::{TextLen, TextSize};
+use ruff_text_size::{TextLen, TextRange, TextSize};
 
 #[derive(Debug, Clone)]
 pub(super) struct Cursor<'src> {
@@ -14,6 +14,9 @@ impl<'src> Cursor<'src> {
     }
     pub(super) fn offset(&self) -> TextSize {
         self.source.text_len() - self.rest.text_len()
+    }
+    pub(super) fn text(&self, range: TextRange) -> &'src str {
+        &self.source[range]
     }
     pub(super) fn rest(&self) -> &'src str {
         self.rest

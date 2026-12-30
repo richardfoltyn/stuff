@@ -1,6 +1,6 @@
 use self::cursor::Cursor;
 use crate::{Mode, ParseError, ParseErrorType};
-use ruff_text_size::{TextRange, TextSize};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 use stuff_stata_ast::{
     Delimiter, ProtectedKind,
     token::{Token, TokenKind},
@@ -29,6 +29,13 @@ enum MacroContext {
 
 fn is_name(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
+}
+
+// Each lead, lag or difference can have an order, as in L2D3S12.
+fn is_time_series_operator(text: &str) -> bool {
+    let operator = |b: u8| matches!(b.to_ascii_uppercase(), b'L' | b'F' | b'D' | b'S');
+    let mut bytes = text.bytes();
+    bytes.next().is_some_and(operator) && bytes.all(|b| operator(b) || b.is_ascii_digit())
 }
 fn is_newline(ch: char) -> bool {
     matches!(ch, '\r' | '\n')
@@ -303,6 +310,17 @@ impl<'src> Lexer<'src> {
             '!' | '~' | '<' | '>' => {
                 self.cursor.eat("=");
                 K::Operator
+            }
+            // In L.x1e+2 the dot starts neither a missing value (.x)
+            // nor a number. Keep the variable intact before lexing +2.
+            '.' if self.current.kind() == K::Name
+                && self
+                    .cursor
+                    .first()
+                    .is_some_and(|c| c.is_alphabetic() || c == '_')
+                && is_time_series_operator(self.cursor.text(self.current.range())) =>
+            {
+                K::Other
             }
             '0'..='9' | '.' => {
                 self.number(ch);

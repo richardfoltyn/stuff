@@ -571,6 +571,40 @@ fn qualifier_after_wrapped_assignment() {
 }
 
 #[test]
+fn time_series_qualifiers_wrap_at_logical_operators() {
+    let first = "    by hhhid (wid): keep";
+    let condition = "if trans_type == ${TRANS_TYPE_WIDOW}";
+    let lead = "F.trans_type == ${TRANS_TYPE_WIDOW}";
+    let block = |body: String| format!("frame sample {{\n{body}\n}}\n");
+    let gap = " ///\n        ";
+    let compact = block(format!("{first} {condition} | {lead}"));
+    let original = block(format!("{first} {condition} |{gap}{lead}"));
+    let expanded = block(format!("{first}{gap}{condition} |{gap}{lead}"));
+    let wrapped = block(format!("{first} {condition}{gap}| {lead}"));
+    for (width, expected) in [(80, &wrapped), (150, &compact)] {
+        let options =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        for source in [&compact, &original, &expanded] {
+            assert_format(source, expected, &options);
+        }
+    }
+}
+
+#[test]
+fn time_series_expression_spacing() {
+    let options = StataFormatOptions::default();
+    assert_format(
+        "generate a=L.x+F2.x-D.x*S4.x\nif f.d2.s4.x<.a & L.x!=. count\nreplace y=lD2s4.x+.5 if F.x==1\n",
+        "generate a = L.x + F2.x - D.x * S4.x\nif f.d2.s4.x < .a & L.x != . count\nreplace y = lD2s4.x + .5 if F.x == 1\n",
+        &options,
+    );
+    let source = "generate a = L.`var'+1\nregress y i.group##c.x L(1/3).x\n";
+    assert_format(source, source, &options);
+    let annotated = "keep if x == 1 /// include the next observation\n    | F.x == 2\n";
+    assert_format(annotated, annotated, &options);
+}
+
+#[test]
 fn logical_qualifier_breaks() {
     let head = "replace model_main = 1";
     let first = r#"if model_id_name_lower == "deepseek-v3-3.2""#;
