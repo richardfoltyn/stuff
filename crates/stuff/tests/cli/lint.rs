@@ -975,7 +975,15 @@ fn deferred_results_preserve_later_commands_and_weights() {
     let test = CliTest::new();
     let program = "program define show_result\n    display e(cmdline)\nend";
     let mata = r#"void show_result() { printf("%s", st_global("e(cmdline)")) }"#;
+    let local = "local check display e(cmdline)";
+    let global = "global check display e(cmdline)";
     for (definition, call) in [
+        (local.to_owned(), "`check'"),
+        (local.to_owned(), "if 1 `check'"),
+        (local.to_owned(), "qui `check'"),
+        (global.to_owned(), "$check"),
+        (global.to_owned(), "${check}"),
+        (r#"local check display "\`e(cmdline)'""#.to_owned(), "`check'"),
         (format!("if 1 {program}"), "show_result"),
         (format!("if 0 display 0\nelse {program}"), "show_result"),
         (format!("if 1 if 1 {program}"), "show_result"),
@@ -986,12 +994,12 @@ fn deferred_results_preserve_later_commands_and_weights() {
             "python: show_result()",
         ),
     ] {
-        let commands = format!("reg y x [aw=w+1]\n{call}\n");
+        let commands = format!("reg y x [aw=w+1], nocons\n{call}\n");
         let source = format!("{definition}\n{commands}");
         let input = source.as_bytes();
         let fixed = test.run(&["check", "--select", "ABR", "--fix", "-"], input, 1);
         assert_eq!(fixed.stdout, input, "{definition}");
-        assert!(String::from_utf8_lossy(&fixed.stderr).contains("2 unsafe fixes available"));
+        assert!(String::from_utf8_lossy(&fixed.stderr).contains("3 unsafe fixes available"));
 
         // A weight-only read must protect the expression on its own.
         for source in [source.replace("cmdline", "wexp"), source] {
@@ -999,6 +1007,22 @@ fn deferred_results_preserve_later_commands_and_weights() {
             assert!(formatted.stdout.ends_with(commands.as_bytes()), "{source}");
         }
     }
+}
+
+#[test]
+fn ordinary_macro_arguments_do_not_defer_result_reads() {
+    let test = CliTest::new();
+    let input = b"local x 1\nreg y   x\ndisplay e(cmdline)\ndisplay `x'\nsum   z\n";
+    let fixed = test.run(&["check", "--fix", "-"], input, 1);
+    assert_eq!(
+        fixed.stdout,
+        b"local x 1\nreg y   x\ndisplay e(cmdline)\ndisplay `x'\nsummarize   z\n"
+    );
+    let formatted = test.run(&["format", "-"], input, 0);
+    assert_eq!(
+        formatted.stdout,
+        b"local x 1\nreg y   x\ndisplay e(cmdline)\ndisplay `x'\nsum z\n"
+    );
 }
 
 #[test]

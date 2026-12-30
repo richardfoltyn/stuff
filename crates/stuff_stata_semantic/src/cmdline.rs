@@ -1,5 +1,5 @@
 use crate::NameKind;
-use ruff_text_size::{Ranged, TextSize};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 use stuff_stata_ast::{
     ModModule, ProtectedKind, Stmt,
     token::{Token, TokenKind, Tokens},
@@ -15,12 +15,18 @@ pub struct StoredResultReads {
 
 // Programs and loops can execute out of source order. Embedded code can
 // also define a function that a later command invokes.
-fn may_revisit(stmt: &Stmt) -> bool {
+fn may_revisit(stmt: &Stmt, tokens: &Tokens) -> bool {
     match stmt {
         Stmt::Program(_) | Stmt::Block(_) => true,
-        Stmt::If(branch) => may_revisit(&branch.body),
+        Stmt::If(branch) => may_revisit(&branch.body, tokens),
         Stmt::Protected(node) => matches!(node.kind, ProtectedKind::Mata | ProtectedKind::Python),
-        Stmt::Command(_) | Stmt::Macro(_) | Stmt::Directive(_) => false,
+        // A macro in the command name or a prefix can execute a read
+        // stored earlier by local or global. Ignore ordinary arguments.
+        Stmt::Command(command) => tokens
+            .in_range(TextRange::new(command.start(), command.name.end()))
+            .iter()
+            .any(|token| token.kind().is_macro()),
+        Stmt::Macro(_) | Stmt::Directive(_) => false,
     }
 }
 
@@ -28,7 +34,7 @@ impl StoredResultReads {
     #[must_use]
     pub fn from_tokens(module: &ModModule, tokens: &Tokens, source: &str) -> Self {
         let mut reads = Self::default();
-        let revisit = module.body.iter().any(may_revisit);
+        let revisit = module.body.iter().any(|stmt| may_revisit(stmt, tokens));
         for (index, token) in tokens.iter().enumerate() {
             let text = &source[token.range()];
             let pos = if revisit { module.end() } else { token.start() };
@@ -206,7 +212,6 @@ pub fn last_cmdline_read(module: &ModModule, tokens: &Tokens, source: &str) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ruff_text_size::TextRange;
     use stuff_stata_ast::StmtProtected;
 
     #[test]
@@ -218,7 +223,7 @@ mod tests {
         ] {
             let range = TextRange::default();
             let node = StmtProtected::new(kind, vec![], range, range, None);
-            assert!(!may_revisit(&Stmt::Protected(node)));
+            assert!(!may_revisit(&Stmt::Protected(node), &Tokens::new(vec![])));
         }
     }
 
