@@ -1,4 +1,4 @@
-use crate::comments::Comments;
+use crate::{comments::Comments, other::option_argument::simple_argument};
 use ruff_text_size::{Ranged, TextRange};
 use stuff_stata_ast::{
     Expr, ModModule, OptionArgument, Stmt, StmtCommand,
@@ -90,10 +90,18 @@ impl<'a> Tree<'a> {
         expr.map(|e| ComparableExpr(e, self.source))
     }
 
-    fn options(self, options: &'a [OptionArgument]) -> impl Iterator<Item = (&'a str, bool)> {
-        options
-            .iter()
-            .map(move |o| (&self.source[o.name], o.argument.is_some()))
+    fn options(
+        self,
+        options: &'a [OptionArgument],
+    ) -> impl Iterator<Item = (&'a str, Option<&'a str>)> {
+        options.iter().map(move |o| {
+            let argument = o.argument.map(|range| {
+                let content =
+                    simple_argument(self.tokens.in_range(range)).map_or(range, |(_, body, _)| body);
+                &self.source[content]
+            });
+            (&self.source[o.name], argument)
+        })
     }
 
     // In a varlist the difference between x* and x * is observable.
@@ -270,6 +278,16 @@ mod tests {
             "#d ;\nassert 1\n    ;\n#d cr\n"
         ));
         for (input, invalid) in [
+            (
+                "levelsof x, separate(a ( b ))",
+                "levelsof x, separate(a (b))",
+            ),
+            ("graph bar y, title( ( a ) )", "graph bar y, title(( a ))"),
+            ("graph bar y, title(a  b)", "graph bar y, title(a b)"),
+            (
+                "twoway (scatter y x, mlabel(a ( b )))",
+                "twoway (scatter y x, mlabel(a (b)))",
+            ),
             ("generate x = 1 + 2", "generate x = 1 - 2"),
             (
                 "egen z = rowtotal(x* other)",

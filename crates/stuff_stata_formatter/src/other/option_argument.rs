@@ -5,7 +5,36 @@ use crate::{
 };
 use ruff_formatter::prelude::*;
 use ruff_text_size::{Ranged, TextRange};
-use stuff_stata_ast::{OptionArgument, token::TokenKind as K};
+use stuff_stata_ast::{
+    OptionArgument,
+    token::{Token, TokenKind as K},
+};
+
+/// Only the outer edges of a flat list of names and numbers can be trimmed.
+/// Nested parentheses can be literal text in titles and separators.
+pub(crate) fn simple_argument(tokens: &[Token]) -> Option<(TextRange, TextRange, TextRange)> {
+    let [open, inner @ .., close] = tokens else {
+        return None;
+    };
+    if open.kind() != K::Lpar || close.kind() != K::Rpar {
+        return None;
+    }
+    let mut body: Option<TextRange> = None;
+    for token in inner {
+        match token.kind() {
+            K::Name | K::Number => {
+                body = Some(body.map_or(token.range(), |r| r.cover(token.range())));
+            }
+            K::Whitespace | K::NonLogicalNewline => {}
+            _ => return None,
+        }
+    }
+    Some((
+        open.range(),
+        body.unwrap_or(TextRange::empty(open.end())),
+        close.range(),
+    ))
+}
 
 pub(crate) struct FormatOptionArgument(pub(crate) Separator);
 
@@ -13,26 +42,11 @@ impl FormatNodeRule<OptionArgument> for FormatOptionArgument {
     fn fmt_fields(&self, node: &OptionArgument, f: &mut StataFormatter) -> FormatResult<()> {
         piece(node.name, self.0, f)?;
         if let Some(range) = node.argument {
-            // Arbitrary strings and nested option grammars can capture their
-            // original text. Only trim the edges of simple static arguments.
-            let tokens = f.context().significant(range);
-            if tokens
-                .clone()
-                .all(|t| matches!(t.kind(), K::Name | K::Number | K::Lpar | K::Rpar))
+            if let Some((open, body, close)) = simple_argument(f.context().tokens().in_range(range))
             {
-                let mut previous = None;
-                for token in tokens {
-                    let sep = if previous.is_none()
-                        || previous == Some(K::Lpar)
-                        || token.kind() == K::Rpar
-                    {
-                        Separator::Tight
-                    } else {
-                        Separator::Keep
-                    };
-                    piece(token.range(), sep, f)?;
-                    previous = Some(token.kind());
-                }
+                piece(open, Separator::Tight, f)?;
+                piece(body, Separator::Tight, f)?;
+                piece(close, Separator::Tight, f)?;
             } else {
                 piece(range, Separator::Tight, f)?;
             }

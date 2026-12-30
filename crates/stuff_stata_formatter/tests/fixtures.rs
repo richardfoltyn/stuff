@@ -498,6 +498,26 @@ fn logical_qualifier_breaks() {
 }
 
 #[test]
+fn nested_option_arguments_preserve_literal_spacing() {
+    let options = StataFormatOptions::default();
+    for source in [
+        "levelsof x, separate(a ( b )) local(l1)\n",
+        "twoway (scatter y x), title(hello ( world ))\n",
+        "graph bar y, title( hello ( world ) )\n",
+        "graph bar y, title( ( a ) )\n",
+        "graph bar y, title(a ( b ) c)\n",
+        "twoway (scatter y x, mlabel(a ( b )))\n",
+    ] {
+        assert_format(source, source, &options);
+    }
+    assert_format(
+        "regress y x, vce( cluster id ) opt(   ) level( 90 )\n",
+        "regress y x, vce(cluster id) opt() level(90)\n",
+        &options,
+    );
+}
+
+#[test]
 fn short_final_options() {
     let command =
         r#"        graph export "${GRAPH_DIR}/`prefix'_by_model_`complexity_value'.pdf","#;
