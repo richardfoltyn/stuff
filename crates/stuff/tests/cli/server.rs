@@ -1,5 +1,5 @@
 use super::{CliTest, command, corpus};
-use lsp_server::{ErrorCode, Message, Notification, Request, ResponseError};
+use lsp_server::{ErrorCode, Message, Notification, Request, Response, ResponseError};
 use lsp_types::{Position, TextEdit, Uri};
 use ruff_source_file::LineIndex;
 use serde_json::{Value, json};
@@ -57,6 +57,28 @@ impl Client {
         assert_eq!(self.response().unwrap(), Value::Null);
     }
 
+    fn code_actions(&mut self, uri: &Uri, only: &[&str]) -> Value {
+        self.request(
+            "textDocument/codeAction",
+            json!({
+                "textDocument": {"uri": uri},
+                "range": {"start":{"line":0,"character":0},"end":{"line":0,"character":0}},
+                "context": {"diagnostics": [],"only":only}
+            }),
+        );
+        self.response().unwrap()
+    }
+
+    fn autofix(&mut self, uri: &Uri, version: i32) {
+        self.request(
+            "workspace/executeCommand",
+            json!({
+                "command":"stuff.applyAutofix",
+                "arguments":[{"uri":uri,"version":version}]
+            }),
+        );
+    }
+
     fn assert_matches_cli(&mut self, test: &CliTest, uri: &Uri, source: &str) {
         let path = uri.to_file_path().unwrap();
         let expected = test.run(
@@ -66,17 +88,7 @@ impl Client {
         );
         self.format_request(uri);
         let [edit]: [TextEdit; 1] = serde_json::from_value(self.response().unwrap()).unwrap();
-        // These buffers all end in a newline. Both boundaries must be line starts.
-        let index = LineIndex::from_source_text(source);
-        let offset = |position: Position| {
-            assert_eq!(position.character, 0);
-            index.line_starts()[position.line as usize].to_usize()
-        };
-        let mut output = source.to_owned();
-        output.replace_range(
-            offset(edit.range.start)..offset(edit.range.end),
-            &edit.new_text,
-        );
+        let output = apply_edit(source, &edit);
         assert_eq!(output, String::from_utf8(expected.stdout).unwrap(), "{uri}");
         self.notify(
             "textDocument/didChange",
@@ -86,8 +98,23 @@ impl Client {
     }
 }
 
+// These buffers all end in a newline. Both boundaries must be line starts.
+fn apply_edit(source: &str, edit: &TextEdit) -> String {
+    let index = LineIndex::from_source_text(source);
+    let offset = |position: Position| {
+        assert_eq!(position.character, 0);
+        index.line_starts()[position.line as usize].to_usize()
+    };
+    let mut output = source.to_owned();
+    output.replace_range(
+        offset(edit.range.start)..offset(edit.range.end),
+        &edit.new_text,
+    );
+    output
+}
+
 // Keep the deadline outside the protocol thread so it also covers blocked pipe I/O.
-fn with_server(test: &CliTest, interact: impl FnOnce(&mut Client) + Send) {
+fn with_server(test: &CliTest, capabilities: Value, interact: impl FnOnce(&mut Client) + Send) {
     let stderr = test.0.join("stderr");
     let mut child = command()
         .current_dir(&test.0)
@@ -104,11 +131,19 @@ fn with_server(test: &CliTest, interact: impl FnOnce(&mut Client) + Send) {
     };
     thread::scope(|scope| {
         scope.spawn(move || {
-            client.request("initialize", json!({"capabilities": {}}));
+            client.request("initialize", json!({"capabilities": capabilities}));
             let init = client.response().unwrap();
             assert_eq!(init["serverInfo"]["name"], "stuff");
             assert_eq!(init["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
             assert_eq!(init["capabilities"]["documentFormattingProvider"], true);
+            assert_eq!(
+                init["capabilities"]["codeActionProvider"]["codeActionKinds"],
+                json!(["source.fixAll.stuff"])
+            );
+            assert_eq!(
+                init["capabilities"]["executeCommandProvider"]["commands"],
+                json!(["stuff.applyAutofix"])
+            );
             client.notify("initialized", json!({}));
             interact(&mut client);
             client.request("shutdown", Value::Null);
@@ -162,7 +197,7 @@ fn format_unsaved_documents() {
         "nested/stuff.toml",
         "indent-width=2\nforce-exclude=true\n[format]\nexclude=['skip.ado','generated']\n",
     );
-    with_server(&test, |client| {
+    with_server(&test, json!({}), |client| {
         client.open(&uri, invalid);
         client.assert_no_edits(&uri);
         client.open(&skip, &source);
@@ -219,7 +254,7 @@ fn symlinks_resolve_settings_independently_of_server_directory() {
     let link = uri("project/link.do");
     let linked = uri("linked/test.do");
     let unsaved = uri("project/new.ado");
-    with_server(&server, |client| {
+    with_server(&server, json!({}), |client| {
         let assert_indent = |client: &mut Client, uri: &Uri, indent: &str| {
             client.format_request(uri);
             let [edit]: [TextEdit; 1] = serde_json::from_value(client.response().unwrap()).unwrap();
@@ -251,7 +286,7 @@ fn symlinks_resolve_settings_independently_of_server_directory() {
 #[test]
 fn format_ssc_buffers() {
     let test = CliTest::new();
-    with_server(&test, |client| {
+    with_server(&test, json!({}), |client| {
         for name in [
             "apc/apc_example.do",
             "reghdfe/reghdfe.ado",
@@ -273,4 +308,166 @@ fn format_ssc_buffers() {
             assert!(!path.exists());
         }
     });
+}
+
+#[test]
+fn fix_all_unsaved_document_matches_check_stdin() {
+    let test = CliTest::new();
+    let name = "nested/étude 1.do";
+    let path = test.0.join(name);
+    let uri = Uri::from_file_path(&path).unwrap();
+    let skip = Uri::from_file_path(test.0.join("nested/skip.ado")).unwrap();
+    let source = "display \"🌍\"\r\ngen x=1\r\nqui sum x, d\r\nsu x // noqa: ABR001\r\n";
+    test.write(name, "display 0\n");
+    test.write("stuff.toml", "[lint]\nignore=['ABR001']");
+    test.write(
+        "nested/stuff.toml",
+        "force-exclude=true\n[lint]\nexclude=['skip.ado']\n[format]\nexclude=['*.do']",
+    );
+    let expected = test.run(
+        &[
+            "check",
+            "--fix",
+            "--stdin-filename",
+            path.to_str().unwrap(),
+            "-",
+        ],
+        source.as_bytes(),
+        0,
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&expected.stdout),
+        "display \"🌍\"\r\ngenerate x=1\r\nquietly summarize x, detail\r\nsu x // noqa: ABR001\r\n"
+    );
+
+    // Data support alone cannot defer the edit.
+    let capabilities = json!({"textDocument":{"codeAction":{"dataSupport":true}}});
+    with_server(&test, capabilities, |client| {
+        client.open(&uri, "display 0\r\n");
+        client.notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":source}]
+            }),
+        );
+        client.assert_no_edits(&uri);
+        client.open(&skip, "gen x=1\n");
+        assert_eq!(client.code_actions(&skip, &["source"]), json!([]));
+        client.format_request(&skip);
+        assert!(client.response().unwrap().is_array());
+
+        for kind in [
+            "quickfix",
+            "source.fixAll.other",
+            "source.fix",
+            "source.fixAll.stuff.extra",
+        ] {
+            assert_eq!(client.code_actions(&uri, &[kind]), json!([]));
+        }
+        let actions = client.code_actions(&uri, &["source.fixAll.stuff"]);
+        assert_eq!(actions, client.code_actions(&uri, &["source"]));
+        assert_eq!(
+            actions,
+            client.code_actions(&uri, &["quickfix", "source.fixAll"])
+        );
+        let [action]: [Value; 1] = serde_json::from_value(actions).unwrap();
+        assert_eq!(action["kind"], "source.fixAll.stuff");
+        assert!(action["data"].is_null());
+        let [edit]: [TextEdit; 1] =
+            serde_json::from_value(action["edit"]["changes"][uri.as_str()].clone()).unwrap();
+        assert_eq!(edit.range.start.line, 1);
+        assert_eq!(edit.range.end.line, 3);
+        let output = apply_edit(source, &edit);
+        assert_eq!(output.as_bytes(), expected.stdout);
+        client.notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument":{"uri":uri,"version":3},"contentChanges":[{"text":output}]
+            }),
+        );
+        assert_eq!(client.code_actions(&uri, &["source.fixAll"]), json!([]));
+        client.autofix(&uri, 3);
+        assert_eq!(
+            client.response().unwrap_err().code,
+            ErrorCode::RequestFailed as i32
+        );
+    });
+    assert_eq!(fs::read(path).unwrap(), b"display 0\n");
+}
+
+#[test]
+fn deferred_and_command_fixes_share_the_versioned_edit() {
+    let test = CliTest::new();
+    let path = test.0.join("unsaved.ado");
+    let uri = Uri::from_file_path(&path).unwrap();
+    let source = "qui reg y x [pw=w], nocons l(90)\ndisplay e(cmdline)\n";
+    let capabilities = json!({
+        "workspace":{"applyEdit":true,"workspaceEdit":{"documentChanges":true}},
+        "textDocument":{"codeAction":{"dataSupport":true,"resolveSupport":{"properties":["edit"]}}}
+    });
+    with_server(&test, capabilities, |client| {
+        client.open(&uri, source);
+        let action = client.code_actions(&uri, &["source.fixAll.stuff"])[0].take();
+        assert!(action["edit"].is_null());
+        assert_eq!(action["data"]["uri"], uri.as_str());
+        client.request("codeAction/resolve", action.clone());
+        assert!(client.response().unwrap().get("edit").is_none());
+
+        // The fixer must read the configuration at resolution time.
+        test.write("stuff.toml", "unsafe-fixes = true\n");
+        client.request("codeAction/resolve", action);
+        let resolved = client.response().unwrap();
+        let change = &resolved["edit"]["documentChanges"][0];
+        assert_eq!(change["textDocument"], json!({"uri":uri,"version":1}));
+        let [edit]: [TextEdit; 1] = serde_json::from_value(change["edits"].clone()).unwrap();
+        let expected = test.run(
+            &[
+                "check",
+                "--fix",
+                "--stdin-filename",
+                path.to_str().unwrap(),
+                "-",
+            ],
+            source.as_bytes(),
+            0,
+        );
+        let output = apply_edit(source, &edit);
+        assert_eq!(output.as_bytes(), expected.stdout);
+
+        // A stale command must not send workspace/applyEdit.
+        client.autofix(&uri, 0);
+        assert_eq!(client.response().unwrap(), Value::Null);
+        for applied in [false, true] {
+            client.autofix(&uri, 1);
+            let Message::Request(request) = Message::read(&mut client.stdout).unwrap().unwrap()
+            else {
+                panic!("Expected an apply edit request");
+            };
+            assert_eq!(request.method, "workspace/applyEdit");
+            assert_eq!(request.params["edit"], resolved["edit"]);
+            let result = if applied {
+                json!({"applied":true})
+            } else {
+                json!({"applied":false,"failureReason":"document is read-only"})
+            };
+            Message::from(Response::new_ok(request.id, result))
+                .write(&mut client.stdin)
+                .unwrap();
+            assert_eq!(client.response().unwrap(), Value::Null);
+        }
+        client.notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":output}]
+            }),
+        );
+        client.autofix(&uri, 2);
+        assert_eq!(client.response().unwrap(), Value::Null);
+    });
+    assert!(!path.exists());
+    assert!(
+        fs::read_to_string(test.0.join("stderr"))
+            .unwrap()
+            .contains("document is read-only")
+    );
 }

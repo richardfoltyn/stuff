@@ -1,11 +1,12 @@
 use anyhow::Result;
 use std::path::Path;
+use stuff_linter::settings::{LinterSettings, types::UnsafeFixes};
 use stuff_workspace::{
     FormatterSettings,
     configuration::Configuration,
     resolver::{
-        ConfigurationTransformer, Project, Resolver, RootProject, StuffDiscoveryStrategy,
-        project_file_at_path,
+        ConfigurationTransformer, Project, ResolvedFile, Resolver, RootProject,
+        StuffDiscoveryStrategy, project_file_at_path,
     },
 };
 
@@ -19,7 +20,10 @@ impl ConfigurationTransformer for NoOverrides {
 
 /// Rediscover on each request so edits to project and inherited settings take
 /// effect even in clients that do not send file watch notifications.
-pub(crate) fn resolve(path: &Path) -> Result<Option<FormatterSettings>> {
+fn resolve<T>(
+    path: &Path,
+    settings: impl FnOnce(&ResolvedFile, &Resolver) -> Option<T>,
+) -> Result<Option<T>> {
     // Discover the document and its symlink target independently. Neither
     // should inherit settings from the server's working directory by default.
     let root = RootProject {
@@ -32,6 +36,23 @@ pub(crate) fn resolve(path: &Path) -> Result<Option<FormatterSettings>> {
     };
     let mut resolver = Resolver::new(&root, &NoOverrides)?;
     Ok(project_file_at_path(path, &mut resolver, &NoOverrides)?
-        .filter(|file| !file.excluded_for(&resolver, |s| &s.formatter.exclude))
-        .map(|file| resolver.resolve(file.path()).formatter.clone()))
+        .and_then(|file| settings(&file, &resolver)))
+}
+
+pub(crate) fn formatter(path: &Path) -> Result<Option<FormatterSettings>> {
+    resolve(path, |file, resolver| {
+        (!file.excluded_for(resolver, |s| &s.formatter.exclude))
+            .then(|| resolver.resolve(file.path()).formatter.clone())
+    })
+}
+
+pub(crate) fn linter(path: &Path) -> Result<Option<(LinterSettings, UnsafeFixes)>> {
+    resolve(path, |file, resolver| {
+        (!file.excluded_for(resolver, |s| &s.linter.exclude)).then(|| {
+            (
+                file.linter_settings(resolver).into_owned(),
+                resolver.resolve(file.path()).unsafe_fixes,
+            )
+        })
+    })
 }

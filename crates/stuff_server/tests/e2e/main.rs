@@ -1,4 +1,5 @@
 mod capabilities;
+mod code_action;
 mod formatting;
 mod workspace;
 

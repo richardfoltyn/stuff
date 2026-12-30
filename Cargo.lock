@@ -1139,6 +1139,7 @@ dependencies = [
  "ruff_source_file",
  "ruff_text_size",
  "serde_json",
+ "stuff_linter",
  "stuff_stata_formatter",
  "stuff_workspace",
  "tempfile",

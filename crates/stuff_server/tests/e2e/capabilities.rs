@@ -13,12 +13,17 @@ fn static_registration_and_unknown_requests() {
         json!({
             "positionEncoding":"utf-16",
             "documentFormattingProvider":true,
+            "codeActionProvider":{"codeActionKinds":["source.fixAll.stuff"],"resolveProvider":true},
+            "executeCommandProvider":{"commands":["stuff.applyAutofix"]},
             "textDocumentSync":{"openClose":true,"change":2}
         })
     );
     for (method, code) in [
         ("textDocument/definition", ErrorCode::MethodNotFound),
         ("textDocument/formatting", ErrorCode::InvalidParams),
+        ("textDocument/codeAction", ErrorCode::InvalidParams),
+        ("codeAction/resolve", ErrorCode::InvalidParams),
+        ("workspace/executeCommand", ErrorCode::InvalidParams),
     ] {
         let error = server
             .request(method, json!({}))

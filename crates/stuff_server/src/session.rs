@@ -1,3 +1,5 @@
+mod capabilities;
+
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use anyhow::{Result, ensure};
@@ -5,14 +7,18 @@ use lsp_server::{ErrorCode, RequestId, Response};
 use lsp_types::{TextDocumentContentChangeEvent, TextDocumentItem, Uri};
 
 use crate::{PositionEncoding, TextDocument};
+pub(crate) use capabilities::ResolvedClientCapabilities;
 
 pub(crate) struct Session {
     encoding: PositionEncoding,
+    pub(crate) capabilities: ResolvedClientCapabilities,
+    generation: u64,
     documents: HashMap<Uri, OpenDocument>,
     pending: HashMap<RequestId, Arc<DocumentSnapshot>>,
 }
 
 struct OpenDocument {
+    generation: u64,
     path: PathBuf,
     text: Arc<TextDocument>,
     // Keep the client's latest version even when an edit could not be applied.
@@ -26,16 +32,30 @@ impl OpenDocument {
 }
 
 pub(crate) struct DocumentSnapshot {
+    pub(crate) generation: u64,
+    pub(crate) capabilities: ResolvedClientCapabilities,
     pub(crate) uri: Uri,
     pub(crate) path: PathBuf,
     pub(crate) document: Arc<TextDocument>,
     pub(crate) encoding: PositionEncoding,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum RequestStatus {
+    Cancelled,
+    Stale,
+    Current,
+}
+
 impl Session {
-    pub(crate) fn new(encoding: PositionEncoding) -> Self {
+    pub(crate) fn new(
+        encoding: PositionEncoding,
+        capabilities: ResolvedClientCapabilities,
+    ) -> Self {
         Self {
             encoding,
+            capabilities,
+            generation: 0,
             documents: HashMap::new(),
             pending: HashMap::new(),
         }
@@ -64,9 +84,12 @@ impl Session {
         ) {
             return;
         }
+        // A deferred action may outlive this open document and its version number.
+        self.generation += 1;
         self.documents.insert(
             uri,
             OpenDocument {
+                generation: self.generation,
                 path,
                 text: Arc::new(TextDocument::new(text, version)),
                 client_version: version,
@@ -120,6 +143,8 @@ impl Session {
             .get(&uri)
             .filter(|open| open.is_synchronized())?;
         let snapshot = Arc::new(DocumentSnapshot {
+            generation: open.generation,
+            capabilities: self.capabilities,
             uri,
             path: open.path.clone(),
             document: open.text.clone(),
@@ -145,20 +170,24 @@ impl Session {
     pub(crate) fn complete(
         &mut self,
         snapshot: &Arc<DocumentSnapshot>,
-        response: Response,
-    ) -> Option<Response> {
+        id: &RequestId,
+    ) -> RequestStatus {
         // A cancelled request ID can already belong to a newer request.
-        if !Arc::ptr_eq(self.pending.get(&response.id)?, snapshot) {
-            return None;
+        if !self
+            .pending
+            .get(id)
+            .is_some_and(|job| Arc::ptr_eq(job, snapshot))
+        {
+            return RequestStatus::Cancelled;
         }
-        self.pending.remove(&response.id);
+        self.pending.remove(id);
         // Closing and reopening a document can reuse its version number.
         if self.documents.get(&snapshot.uri).is_some_and(|open| {
             open.is_synchronized() && Arc::ptr_eq(&open.text, &snapshot.document)
         }) {
-            Some(response)
+            RequestStatus::Current
         } else {
-            Some(Response::new_ok(response.id, ()))
+            RequestStatus::Stale
         }
     }
 }
@@ -171,7 +200,10 @@ mod tests {
     fn open() -> (Session, TextDocumentItem) {
         let uri = Uri::from_file_path(std::env::temp_dir().join("demo.do")).unwrap();
         let item = TextDocumentItem::new(uri, "stata".into(), 1, "gen x=1".into());
-        let mut session = Session::new(PositionEncoding::UTF16);
+        let mut session = Session::new(
+            PositionEncoding::UTF16,
+            ResolvedClientCapabilities::default(),
+        );
         session.open_text_document(item.clone());
         (session, item)
     }
@@ -183,20 +215,14 @@ mod tests {
         let snapshot = session.take_snapshot(1.into(), uri.clone()).unwrap();
         session.close_document(&uri);
         session.open_text_document(item);
-        let response = session
-            .complete(&snapshot, Response::new_ok(1.into(), "stale"))
-            .unwrap();
-        assert!(response.response_result.unwrap().is_null());
+        assert_eq!(session.complete(&snapshot, &1.into()), RequestStatus::Stale);
 
         let snapshot = session.take_snapshot(2.into(), uri.clone()).unwrap();
         let change = TextDocumentContentChangeWholeDocument::new("display 1".into());
         session
             .update_text_document(&uri, vec![change.into()], 2)
             .unwrap();
-        let response = session
-            .complete(&snapshot, Response::new_ok(2.into(), "stale"))
-            .unwrap();
-        assert!(response.response_result.unwrap().is_null());
+        assert_eq!(session.complete(&snapshot, &2.into()), RequestStatus::Stale);
     }
 
     #[test]
@@ -211,18 +237,7 @@ mod tests {
         );
         assert!(session.cancel(id.clone()).is_none());
         let next = session.take_snapshot(id.clone(), item.uri).unwrap();
-        assert!(
-            session
-                .complete(&first, Response::new_ok(id.clone(), ()))
-                .is_none()
-        );
-        assert_eq!(
-            session
-                .complete(&next, Response::new_ok(id, "ok"))
-                .unwrap()
-                .response_result
-                .unwrap(),
-            "ok"
-        );
+        assert_eq!(session.complete(&first, &id), RequestStatus::Cancelled);
+        assert_eq!(session.complete(&next, &id), RequestStatus::Current);
     }
 }

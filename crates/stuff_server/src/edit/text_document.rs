@@ -1,6 +1,6 @@
-use super::{PositionEncoding, RangeExt};
+use super::{PositionEncoding, RangeExt, Replacement, ToRangeExt};
 use anyhow::{Context, Result, ensure};
-use lsp_types::TextDocumentContentChangeEvent;
+use lsp_types::{TextDocumentContentChangeEvent, TextEdit};
 use ruff_source_file::LineIndex;
 
 /// A synchronized version of an open editor buffer.
@@ -27,12 +27,23 @@ impl TextDocument {
         &self.contents
     }
 
-    pub(crate) fn index(&self) -> &LineIndex {
-        &self.index
-    }
-
     pub(crate) fn version(&self) -> i32 {
         self.version
+    }
+
+    pub(crate) fn edit(&self, modified: &str, encoding: PositionEncoding) -> TextEdit {
+        let replacement = Replacement::between(
+            &self.contents,
+            self.index.line_starts(),
+            modified,
+            LineIndex::from_source_text(modified).line_starts(),
+        );
+        TextEdit {
+            range: replacement
+                .source_range
+                .to_range(&self.contents, &self.index, encoding),
+            new_text: modified[replacement.modified_range].to_owned(),
+        }
     }
 
     /// Apply a single notification atomically. Each range refers to the result

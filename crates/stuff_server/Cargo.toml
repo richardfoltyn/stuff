@@ -6,6 +6,7 @@ rust-version = { workspace = true }
 license = { workspace = true }
 
 [dependencies]
+stuff_linter = { workspace = true }
 stuff_stata_formatter = { workspace = true }
 stuff_workspace = { workspace = true }
 

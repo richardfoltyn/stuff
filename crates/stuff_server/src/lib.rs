@@ -2,16 +2,25 @@
 //!
 //! `stuff server` exchanges LSP messages over stdio. Clients synchronize local
 //! `.do` and `.ado` buffers with language ID `stata` through `textDocument/didOpen`,
-//! `textDocument/didChange`, and `textDocument/didClose`. The only editing request
-//! is `textDocument/formatting`. It formats the entire buffer, returns at most
-//! one edit spanning the changed lines, and never writes to the source file.
+//! `textDocument/didChange`, and `textDocument/didClose`. The server works on the
+//! entire synchronized buffer and never writes to the source file.
 //!
-//! Each request resolves project settings by document path. The server ignores
-//! global CLI configuration overrides and always uses the built-in formatter.
+//! - `textDocument/formatting` formats the document without applying lint fixes.
+//! - `textDocument/codeAction` offers `source.fixAll.stuff` independently of
+//!   diagnostics. Clients supporting both action data and deferred edits call
+//!   `codeAction/resolve` to obtain the edit. Others receive it immediately.
+//! - `workspace/executeCommand` accepts `stuff.applyAutofix` with a single
+//!   `{ "uri": ..., "version": ... }` argument and requires `workspace/applyEdit`.
+//!
+//! Fix All uses the same iterative fixer as `stuff check --fix`. Each request
+//! resolves project settings by document path, including `unsafe-fixes` (off by
+//! default). The server ignores global CLI overrides. It does not publish
+//! diagnostics or provide individual quick fixes.
 
 use anyhow::Result;
 
 mod edit;
+mod fix;
 mod format;
 mod resolve;
 mod server;
@@ -20,7 +29,12 @@ mod session;
 pub use edit::{PositionEncoding, TextDocument};
 pub use server::{ConnectionInitializer, Server};
 
-/// The client's workspace trust policy. Only in-process formatting is supported.
+const SOURCE_FIX_ALL_STUFF: lsp_types::CodeActionKind =
+    lsp_types::CodeActionKind::new("source.fixAll.stuff");
+const APPLY_AUTOFIX: &str = "stuff.applyAutofix";
+const FIX_ALL_TITLE: &str = "Stuff: Fix all auto-fixable problems";
+
+/// The client's workspace trust policy. Both backends run in process.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorkspaceTrust {
     Trusted,

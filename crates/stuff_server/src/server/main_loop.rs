@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
 use crossbeam_channel::{select_biased, unbounded};
-use lsp_server::{Message, Request};
+use lsp_server::Message;
 use lsp_types::{
     DocumentFormattingRequest, ExitNotification, Notification as _, RegistrationRequest,
     Request as _,
@@ -12,8 +12,7 @@ use super::{Server, api};
 impl Server {
     pub(super) fn main_loop(&mut self) -> Result<()> {
         if self.dynamic_formatting {
-            let registration = Request::new(
-                0.into(),
+            let registration = self.outgoing.register(
                 RegistrationRequest::METHOD.to_string(),
                 json!({
                     "registrations": [{
@@ -24,6 +23,7 @@ impl Server {
                         }
                     }]
                 }),
+                RegistrationRequest::METHOD,
             );
             self.connection.sender.send(registration.into())?;
         }
@@ -31,8 +31,8 @@ impl Server {
             let (jobs, worker) = unbounded();
             let (results, completed) = unbounded();
             std::thread::Builder::new()
-                .name("stuff:format".to_owned())
-                .spawn_scoped(scope, move || api::format_worker(&worker, &results))?;
+                .name("stuff:document".to_owned())
+                .spawn_scoped(scope, move || api::document_worker(&worker, &results))?;
             loop {
                 // Prioritize changes and cancellations already waiting on the transport.
                 select_biased! {
@@ -47,18 +47,9 @@ impl Server {
                                 eprintln!("Invalid LSP notification: {err:#}");
                             }
                         }
-                        Message::Response(response) => {
-                            if let Err(error) = response.response_result {
-                                eprintln!("Registration failed: {}", error.message);
-                            }
-                        }
+                        Message::Response(response) => self.response(response),
                     },
-                    recv(completed) -> result => {
-                        let (snapshot, response) = result?;
-                        if let Some(response) = self.session.complete(&snapshot, response) {
-                            self.connection.sender.send(response.into())?;
-                        }
-                    }
+                    recv(completed) -> result => self.complete(result?)?,
                 }
             }
         })

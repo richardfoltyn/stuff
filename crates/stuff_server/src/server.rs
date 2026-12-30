@@ -3,18 +3,20 @@ mod connection;
 mod main_loop;
 
 use anyhow::Result;
-use lsp_server::Connection;
+use lsp_server::{Connection, Outgoing, ReqQueue};
 use lsp_types::{
-    ClientCapabilities, ServerCapabilities, TextDocumentSyncKind, TextDocumentSyncOptions,
+    ClientCapabilities, CodeActionOptions, ExecuteCommandOptions, LspRequestMethod,
+    ServerCapabilities, TextDocumentSyncKind, TextDocumentSyncOptions,
 };
 
-use crate::session::Session;
-use crate::{PositionEncoding, WorkspaceTrust};
+use crate::session::{ResolvedClientCapabilities, Session};
+use crate::{APPLY_AUTOFIX, PositionEncoding, SOURCE_FIX_ALL_STUFF, WorkspaceTrust};
 
 pub use connection::ConnectionInitializer;
 
 pub struct Server {
     connection: Connection,
+    outgoing: Outgoing<LspRequestMethod<'static>>,
     session: Session,
     dynamic_formatting: bool,
     shutdown_requested: bool,
@@ -49,6 +51,18 @@ impl Server {
                 .into(),
             ),
             document_formatting_provider: (!dynamic_formatting).then(|| true.into()),
+            code_action_provider: Some(
+                CodeActionOptions {
+                    code_action_kinds: Some(vec![SOURCE_FIX_ALL_STUFF]),
+                    resolve_provider: Some(true),
+                    ..Default::default()
+                }
+                .into(),
+            ),
+            execute_command_provider: Some(ExecuteCommandOptions {
+                commands: vec![APPLY_AUTOFIX.into()],
+                ..Default::default()
+            }),
             ..Default::default()
         };
         let connection =
@@ -57,7 +71,11 @@ impl Server {
         // cannot enable external commands via initialization options.
         Ok(Self {
             connection,
-            session: Session::new(encoding),
+            outgoing: ReqQueue::<(), _>::default().outgoing,
+            session: Session::new(
+                encoding,
+                ResolvedClientCapabilities::new(&params.capabilities),
+            ),
             dynamic_formatting,
             shutdown_requested: false,
         })
