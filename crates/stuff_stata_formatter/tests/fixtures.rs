@@ -61,6 +61,14 @@ end
 }
 
 #[test]
+fn comments_in_delimiter_directives() {
+    let source = "# /* c */ delimit ;\ncount;\n#delimit cr /* c */ ;\ncount\n\
+                  #delimit /* c */ ;\ncount;\n#delimit /* c */ cr\ncount\n\
+                  #delimit /* c */\ncount;\n#delimit cr ;\ncount\n";
+    assert_format(source, source, &StataFormatOptions::default());
+}
+
+#[test]
 fn multiline_macro_references_preserve_their_contents() {
     let source = r#"if 1 {
     local x = `= 1 /* it's "x */ + 2'

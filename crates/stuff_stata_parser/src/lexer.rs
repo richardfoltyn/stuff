@@ -246,7 +246,7 @@ impl<'src> Lexer<'src> {
         }
         self.cursor.bump();
         match ch {
-            ';' if self.delimiter == Delimiter::Semicolon => K::Semicolon,
+            ';' if !self.directive && self.delimiter == Delimiter::Semicolon => K::Semicolon,
             '"' => {
                 self.string(start, false);
                 K::String
@@ -330,34 +330,53 @@ impl<'src> Lexer<'src> {
     fn directive(&mut self) -> bool {
         let mut cursor = self.cursor.clone();
         cursor.bump();
-        cursor.eat_while(is_space);
+        Self::directive_trivia(&mut cursor);
         let keyword = cursor.rest();
         cursor.eat_while(is_name);
         let keyword = &keyword[..keyword.len() - cursor.rest().len()];
         if keyword.is_empty() || !"delimit".starts_with(keyword) {
             return false;
         }
-        let keyword_end = cursor.clone();
-        cursor.eat_while(is_space);
-        let start = self.cursor.offset();
-        if cursor.first().is_none_or(is_newline)
-            || cursor.offset() != keyword_end.offset() && cursor.rest().starts_with("//")
-        {
-            cursor = keyword_end;
-            self.delimiter = Delimiter::Semicolon;
-        } else if cursor.eat(";") {
-            self.delimiter = Delimiter::Semicolon;
-        } else if cursor.eat("cr") {
-            self.delimiter = Delimiter::Cr;
-            cursor.eat(";");
+
+        // Include only internal trivia in the directive. Trailing comments
+        // must remain visible to the formatter and suppression rules.
+        self.cursor = cursor.clone();
+        let mut spaced = Self::directive_trivia(&mut cursor);
+        let delimiter = if cursor.eat("cr") && !cursor.first().is_some_and(is_name) {
+            self.cursor = cursor.clone();
+            spaced = Self::directive_trivia(&mut cursor);
+            Delimiter::Cr
         } else {
-            self.cursor = cursor;
-            self.error(ParseErrorType::InvalidDelimiter, start);
-            return true;
+            Delimiter::Semicolon
+        };
+        if cursor.eat(";") {
+            self.cursor = cursor.clone();
+            spaced = Self::directive_trivia(&mut cursor);
         }
-        self.cursor = cursor;
-        // A directive always ends at the physical newline, even when it selects semicolons.
+
+        // Commit the change only after checking the whole directive. The
+        // parser diagnoses unexpected tokens under the original delimiter.
+        if cursor.first().is_none_or(is_newline) || spaced && cursor.rest().starts_with("//") {
+            self.delimiter = delimiter;
+        } else if cursor.rest().starts_with("//") {
+            // An adjacent block comment doesn't supply the required space.
+            self.cursor = cursor;
+        }
         true
+    }
+
+    /// Return whether the next character immediately follows whitespace.
+    fn directive_trivia(cursor: &mut Cursor<'_>) -> bool {
+        loop {
+            let spaced = cursor.first().is_some_and(is_space);
+            cursor.eat_while(is_space);
+            let mut comment = cursor.clone();
+            if !comment.eat("/*") || !comment.block_comment_body() {
+                // Leave an unclosed comment for the regular lexer to diagnose.
+                return spaced;
+            }
+            *cursor = comment;
+        }
     }
 
     fn star_comment(&mut self) {

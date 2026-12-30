@@ -532,8 +532,16 @@ fn short_delimiter_directives() {
 
 #[test]
 fn bare_delimiter_and_terminated_cr() {
-    for header in ["#delimit", "#d", "#de // switch"] {
-        let source = format!("{header}\ndisplay 1\n+ 2;\n#delimit cr;\ncount\ncount");
+    for (header, footer) in [
+        ("#delimit", "#delimit cr;"),
+        ("#d", "#delimit cr ;"),
+        ("#de // switch", "#delimit cr /* c */ ;"),
+        ("#delimit /* c */ ;", "#delimit /* c */ cr"),
+        ("#delimit /* c */", "#d cr /* c */"),
+        ("# /* c */ delimit ;", "#d /* nested /* c */\n */ cr ;"),
+        ("#d /* c */ // switch", "#d cr ; // reset"),
+    ] {
+        let source = format!("{header}\ndisplay 1\n+ 2;\n{footer}\ncount\ncount");
         let parsed = parse_module(&source).unwrap();
         let [
             Stmt::Directive(start),
@@ -549,10 +557,37 @@ fn bare_delimiter_and_terminated_cr() {
         assert_eq!(end.delimiter, Delimiter::Cr);
         assert_eq!(&source[display.range], "display 1\n+ 2");
     }
-    for invalid in ["#d x", "#delimit crx", "#d cr; extra", "#d ; extra"] {
+}
+
+#[test]
+fn malformed_directives_keep_the_previous_delimiter() {
+    for invalid in [
+        "#d x",
+        "#delimit crx",
+        "#d cr; extra",
+        "#d ; extra",
+        "#d ;;",
+        "#d /* c */// text",
+    ] {
+        for (prefix, delimiter) in [("", Delimiter::Cr), ("#d ;\n", Delimiter::Semicolon)] {
+            let source = format!("{prefix}{invalid}\n");
+            let parsed = parse_unchecked(&source, ParseOptions::default());
+            assert_eq!(
+                parsed.errors()[0].error,
+                ParseErrorType::InvalidDelimiter,
+                "{source}"
+            );
+            let stuff_stata_ast::Mod::Module(module) = parsed.syntax();
+            let Some(Stmt::Directive(directive)) = module.body.last() else {
+                panic!("{source}");
+            };
+            assert_eq!(directive.delimiter, delimiter, "{source}");
+        }
+    }
+    for source in ["# /* unclosed", "#delimit /* unclosed", "#d cr /* unclosed"] {
         assert_eq!(
-            parse_module(invalid).unwrap_err().error,
-            ParseErrorType::InvalidDelimiter
+            parse_module(source).unwrap_err().error,
+            ParseErrorType::UnterminatedComment
         );
     }
 }
