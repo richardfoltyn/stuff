@@ -111,12 +111,52 @@ pub(super) fn resolve_option<'a>(
     name: &str,
     argument: bool,
 ) -> Option<&'a str> {
-    let mut matches = bindings
-        .iter()
-        .filter(|binding| binding.minimum <= name.len() && binding.name.starts_with(name));
-    let selected = matches.next()?;
-    if matches.next().is_some() || selected.argument != argument {
-        return None;
+    let unique = |spelling: &str| {
+        let mut matches = bindings.iter().filter(|binding| {
+            binding.argument == argument
+                && binding.minimum <= spelling.len()
+                && binding.name.starts_with(spelling)
+        });
+        let selected = matches.next()?;
+        matches.next().is_none().then_some(selected.name.as_str())
+    };
+    let full = unique(name)?;
+    // Expanding fo to foo can also satisfy FOObar's minimum. Stata
+    // then uses declaration order, so require both spellings to be unique.
+    if full != name {
+        unique(full)?;
     }
-    Some(&selected.name)
+    Some(full)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn option_expansion_requires_a_unique_target() {
+        let mut table = [
+            OptionBinding {
+                name: "foobar".into(),
+                minimum: 3,
+                argument: true,
+            },
+            OptionBinding {
+                name: "foo".into(),
+                minimum: 1,
+                argument: true,
+            },
+        ];
+        for _ in 0..2 {
+            assert_eq!(resolve_option(&table, "fo", true), None);
+            assert_eq!(resolve_option(&table, "foo", true), None);
+            assert_eq!(resolve_option(&table, "foob", true), Some("foobar"));
+            table.reverse();
+        }
+        table[1].argument = false;
+        assert_eq!(resolve_option(&table, "fo", false), Some("foo"));
+        assert_eq!(resolve_option(&table, "foo", false), Some("foo"));
+        assert_eq!(resolve_option(&table, "foo", true), Some("foobar"));
+        assert_eq!(resolve_option(&table, "fo", true), None);
+    }
 }

@@ -436,6 +436,34 @@ sum reg [aw=w], d
     }
 
     #[test]
+    fn local_option_expansions_preserve_the_selected_binding() {
+        for (options, call, expected) in [
+            ("FOObar Foo", "fo", "fo"),
+            ("FOObar Foo", "foo", "foo"),
+            ("Foo FOObar", "fo", "fo"),
+            ("Foo FOObar", "foo", "foo"),
+            ("FOObar(integer 1) Foo", "fo", "foo"),
+            ("FOObar(integer 1) Foo", "foo", "foo"),
+            ("FOObar(integer 1) Foo", "foo(2)", "foobar(2)"),
+            ("FOObar Foo(integer 1)", "fo(2)", "foo(2)"),
+            ("FOObar Foo(integer 1)", "foo(2)", "foo(2)"),
+        ] {
+            let program = format!("program define demo\nsyntax [, {options}]\nend\n");
+            let source = format!("{program}demo, {call}\n");
+            let fixed = lint_fix(
+                Path::new("-"),
+                Noqa::Enabled,
+                UnsafeFixes::Hint,
+                &LinterSettings::default(),
+                &source,
+            )
+            .unwrap();
+            assert_eq!(fixed.transformed, format!("{program}demo, {expected}\n"));
+            assert!(fixed.result.diagnostics.is_empty(), "{source}");
+        }
+    }
+
+    #[test]
     fn ambiguous_bindings() {
         for source in [
             "program define demo\nsyntax [, Detail]\nsyntax [, Density]\nend\ndemo, d\n",
