@@ -139,6 +139,7 @@ reg y x [pw=w], nocons
             "assert strpos(e(cmd/*x*/line), \"[pw=\") > 0",
             "local text `e(cmd/*x*/line)'",
             "local text `=e(cmd/* /*)*/ */line)'",
+            r#"local s `=length(`"a " b"') + length(e(cmd/*c*/line))'"#,
             "local text `: di e(cmd/*c*/line)'",
             "local text ${g`=length(e(cmd/*c*/line))'}",
             "local text `=e/*c*/(cmdline)'",

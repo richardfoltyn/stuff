@@ -177,23 +177,31 @@ impl StoredResultReads {
 fn without_block_comments(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
-    let mut depth = 0;
+    let mut comment_depth: usize = 0;
     let mut quoted = false;
+    let mut compound_depth: usize = 0;
     let mut slash_allowed = false;
     while let Some(c) = chars.next() {
-        if !quoted && c == '/' && chars.next_if_eq(&'*').is_some() {
-            depth += 1;
-        } else if depth > 0 {
+        let unquoted = !quoted && compound_depth == 0;
+        if unquoted && c == '/' && chars.next_if_eq(&'*').is_some() {
+            comment_depth += 1;
+        } else if comment_depth > 0 {
             if c == '*' && chars.next_if_eq(&'/').is_some() {
-                depth -= 1;
+                comment_depth -= 1;
             }
-        } else if !quoted && slash_allowed && c == '/' && chars.next_if_eq(&'/').is_some() {
+        } else if unquoted && slash_allowed && c == '/' && chars.next_if_eq(&'/').is_some() {
             result.push_str("//");
             result.extend(chars.by_ref().take_while(|c| !matches!(c, '\r' | '\n')));
             result.push('\n');
             continue;
+        } else if !quoted && c == '`' && chars.next_if_eq(&'"').is_some() {
+            compound_depth += 1;
+            result.push_str("`\"");
+        } else if compound_depth > 0 && c == '"' && chars.next_if_eq(&'\'').is_some() {
+            compound_depth -= 1;
+            result.push_str("\"'");
         } else {
-            if c == '"' {
+            if compound_depth == 0 && c == '"' {
                 quoted = !quoted;
             }
             result.push(c);
@@ -255,6 +263,24 @@ mod tests {
                 TokenKind::LocalMacro,
                 false,
                 true,
+            ),
+            (
+                r#"`=length(`"a " b"') + length(e(w/*c*/exp))'"#,
+                TokenKind::LocalMacro,
+                false,
+                true,
+            ),
+            (
+                r#"`=length(`"`"a " b"'"') + length(r(cmd/*c*/line))'"#,
+                TokenKind::LocalMacro,
+                true,
+                false,
+            ),
+            (
+                r#"`=length(`"/*"') + length(`" // "') + length(e(cmd/*c*/line))'"#,
+                TokenKind::LocalMacro,
+                true,
+                false,
             ),
             ("\"`: di r(cmdline)'\"", TokenKind::String, true, false),
             ("\"`: di e(wexp)'\"", TokenKind::String, false, true),
