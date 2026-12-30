@@ -882,6 +882,37 @@ fn command_text_applicability() {
 }
 
 #[test]
+fn deferred_results_preserve_later_commands_and_weights() {
+    let test = CliTest::new();
+    let program = "program define show_result\n    display e(cmdline)\nend";
+    let mata = r#"void show_result() { printf("%s", st_global("e(cmdline)")) }"#;
+    for (definition, call) in [
+        (format!("if 1 {program}"), "show_result"),
+        (format!("if 0 display 0\nelse {program}"), "show_result"),
+        (format!("if 1 if 1 {program}"), "show_result"),
+        (format!("mata:\n{mata}\nend"), "mata: show_result()"),
+        (format!("mata {{\n{mata}\n}}"), "mata: show_result()"),
+        (
+            "python:\nfrom sfi import Macro\ndef show_result():\n    print(Macro.getGlobal('e(cmdline)'))\nend".to_owned(),
+            "python: show_result()",
+        ),
+    ] {
+        let commands = format!("reg y x [aw=w+1]\n{call}\n");
+        let source = format!("{definition}\n{commands}");
+        let input = source.as_bytes();
+        let fixed = test.run(&["check", "--select", "ABR", "--fix", "-"], input, 1);
+        assert_eq!(fixed.stdout, input, "{definition}");
+        assert!(String::from_utf8_lossy(&fixed.stderr).contains("2 unsafe fixes available"));
+
+        // A weight-only read must protect the expression on its own.
+        for source in [source.replace("cmdline", "wexp"), source] {
+            let formatted = test.run(&["format", "-"], source.as_bytes(), 0);
+            assert!(formatted.stdout.ends_with(commands.as_bytes()), "{source}");
+        }
+    }
+}
+
+#[test]
 fn automatic_suppressions() {
     let test = CliTest::new();
     let input = concat!(
