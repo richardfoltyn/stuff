@@ -80,8 +80,12 @@ impl Indexer {
         let &(line, suffix) = self.noqa.get(i)?;
         line.contains(offset).then_some(suffix)
     }
+    /// Returns true if the range shares at least one byte with a physical noqa line.
     #[must_use]
     pub fn intersects_noqa(&self, range: TextRange) -> bool {
+        if range.is_empty() {
+            return false;
+        }
         let i = self
             .noqa
             .partition_point(|(line, _)| line.end() <= range.start());
@@ -96,5 +100,26 @@ impl Indexer {
     #[must_use]
     pub fn protected_ranges(&self) -> &[TextRange] {
         &self.protected_ranges
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stuff_stata_ast::token::Token;
+
+    #[test]
+    fn intersects_noqa_requires_shared_bytes() {
+        let source = "\n// noqa\n";
+        let line = TextRange::new(1.into(), 8.into());
+        let tokens = Tokens::new(vec![Token::new(TokenKind::Comment, line)]);
+        let index = Indexer::from_tokens(&tokens, source);
+
+        for offset in [1, 4, 8] {
+            assert!(!index.intersects_noqa(TextRange::empty(offset.into())));
+        }
+        assert!(!index.intersects_noqa(TextRange::up_to(line.start())));
+        assert!(!index.intersects_noqa(TextRange::new(line.end(), source.text_len())));
+        assert!(index.intersects_noqa(line));
     }
 }
