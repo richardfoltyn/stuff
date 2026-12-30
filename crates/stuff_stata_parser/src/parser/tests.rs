@@ -1697,6 +1697,14 @@ fn macro_references_span_comments_and_non_logical_newlines() {
         ("#delimit ;\n", "`=1 // '\r\n+ 2'", TokenKind::LocalMacro),
         ("#delimit ;\n", "${a\n// }\n}", TokenKind::GlobalMacro),
         ("", "\"`a/*b'\"", TokenKind::String),
+        ("", r#""a`b" /* don't */ "it's""#, TokenKind::String),
+        ("", "\"a`b\" /// don't\r\n    \"it's\"", TokenKind::String),
+        ("", r#"`"a`b" /* don't */ "'"#, TokenKind::String),
+        (
+            "#delimit ;\n",
+            "\"a`b\" // don't\n\"it's\"",
+            TokenKind::String,
+        ),
         (
             "#delimit ;\n",
             "\"`=length(\n\"foo\")'\"",
@@ -1724,6 +1732,43 @@ fn macro_references_span_comments_and_non_logical_newlines() {
         parse_module("display \"`a ///\n'\"").unwrap_err().error,
         ParseErrorType::UnterminatedString
     );
+}
+
+#[test]
+fn apostrophes_in_comments_do_not_close_quoted_macros() {
+    let source = r#"local x "foo`bar" // user's input
+display "`x'"
+display "a`b" /* don't fail */
+display "a`b" /// don't
+    "more"
+display "a`b`c" /* don't */
+"#;
+    let parsed = parse_module(source).unwrap();
+    let tokens: Vec<_> = parsed
+        .tokens()
+        .iter()
+        .filter(|t| t.kind() == TokenKind::String || t.kind().is_comment())
+        .map(|t| (t.kind(), &source[t.range()]))
+        .collect();
+    assert_eq!(
+        tokens,
+        [
+            (TokenKind::String, r#""foo`bar""#),
+            (TokenKind::Comment, "// user's input"),
+            (TokenKind::String, r#""`x'""#),
+            (TokenKind::String, r#""a`b""#),
+            (TokenKind::BlockComment, "/* don't fail */"),
+            (TokenKind::String, r#""a`b""#),
+            (TokenKind::Continuation, "/// don't"),
+            (TokenKind::String, r#""more""#),
+            (TokenKind::String, r#""a`b`c""#),
+            (TokenKind::BlockComment, "/* don't */"),
+        ]
+    );
+
+    let parsed = parse_unchecked("display \"a`b\" /* don't", ParseOptions::default());
+    let [error] = parsed.errors() else { panic!() };
+    assert_eq!(error.error, ParseErrorType::UnterminatedComment);
 }
 
 #[test]

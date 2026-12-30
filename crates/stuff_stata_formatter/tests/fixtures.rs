@@ -1478,6 +1478,15 @@ fn noqa_requires_a_complete_marker() {
 }
 
 #[test]
+fn comments_after_literal_backticks_preserve_spacing() {
+    assert_format(
+        "local x = \"a`b\" // it's \" +   1\ndisplay \"`x'\"\n",
+        "local x = \"a`b\"  // it's \" +   1\ndisplay \"`x'\"\n",
+        &StataFormatOptions::default(),
+    );
+}
+
+#[test]
 fn slashes_after_block_comments_preserve_macro_values() {
     let source = r#"local x http:/*c*///example.com
 display "`x'"
