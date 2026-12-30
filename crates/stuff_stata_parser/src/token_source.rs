@@ -71,23 +71,20 @@ impl<'src> TokenSource<'src> {
                 continue;
             }
             separated = kind.is_trivia();
-            if kind == TokenKind::NonLogicalNewline
+            if !kind.is_trivia() {
+                tokens.push(token);
+                if kind == TokenKind::Colon {
+                    // A leading /// can defer the first inline code until
+                    // the next physical line.
+                    embedded = self.inline_language(tokens);
+                }
+            }
+            if matches!(kind, TokenKind::Colon | TokenKind::NonLogicalNewline)
                 && let Some(language) = embedded
                 && let Some(body) = self.lexer.inline_protected(language)
             {
                 self.tokens.push(body);
                 tokens.push(body);
-            }
-            if !kind.is_trivia() {
-                tokens.push(token);
-                if kind == TokenKind::Colon
-                    && let Some(language) = self.inline_language(tokens)
-                    && let Some(body) = self.lexer.inline_protected(language)
-                {
-                    embedded = Some(language);
-                    self.tokens.push(body);
-                    tokens.push(body);
-                }
             }
         }
     }

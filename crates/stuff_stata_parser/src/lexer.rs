@@ -76,8 +76,11 @@ impl<'src> Lexer<'src> {
         }
         self.cursor = cursor;
         let mut quoted = None;
+        let mut python_comment = false;
         while let Some(c) = self.cursor.first() {
-            if quoted.is_none() && kind == ProtectedKind::Mata && is_space(c) {
+            // Stata handles spaced // and /// before handing the line to
+            // either language, even in a Python # comment.
+            if quoted.is_none() && is_space(c) {
                 let mut next = self.cursor.clone();
                 next.eat_while(is_space);
                 if next.rest().starts_with("//") {
@@ -91,9 +94,12 @@ impl<'src> Lexer<'src> {
                     break;
                 }
                 self.cursor.newline();
+                python_comment = false;
                 continue;
             }
-            if let Some(q) = quoted {
+            if python_comment {
+                self.cursor.bump();
+            } else if let Some(q) = quoted {
                 self.cursor.bump();
                 if c == q {
                     quoted = None;
@@ -107,13 +113,12 @@ impl<'src> Lexer<'src> {
                 let comment = self.cursor.offset();
                 self.cursor.advance(2);
                 self.block_comment(comment);
-            } else if kind == ProtectedKind::Mata && self.cursor.rest().starts_with("//")
-                || kind == ProtectedKind::Python && c == '#'
-            {
+            } else if kind == ProtectedKind::Mata && self.cursor.rest().starts_with("//") {
                 self.cursor.eat_while(|ch| !is_newline(ch));
             } else if c == ';' && self.delimiter == Delimiter::Semicolon {
                 break;
             } else {
+                python_comment = kind == ProtectedKind::Python && c == '#';
                 self.cursor.bump();
             }
         }

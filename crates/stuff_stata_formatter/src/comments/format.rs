@@ -188,7 +188,15 @@ pub(crate) fn leading(
         let own = cursor == TextSize::default()
             || &source[..cursor.to_usize()] == "\u{feff}"
             || raw.contains(['\n', '\r']);
-        if own && stuff_stata_index::is_section_fence(&source[token.range()]) {
+        // Keep continued Mata and Python lines verbatim through the
+        // trailing comment, just like the preceding physical lines.
+        let continued_code = !own && kind == K::Comment && {
+            let all = f.context().tokens();
+            let before = all.partition_point(|t| t.end() <= cursor);
+            matches!(&all[..before], [.., newline, body]
+                if newline.kind() == K::NonLogicalNewline && body.kind() == K::Protected)
+        };
+        if continued_code || own && stuff_stata_index::is_section_fence(&source[token.range()]) {
             verbatim(TextRange::new(cursor, token.end()), f);
             cursor = token.end();
             blank = false;

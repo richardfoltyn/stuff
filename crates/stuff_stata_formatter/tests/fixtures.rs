@@ -61,6 +61,31 @@ end
 }
 
 #[test]
+fn inline_languages_keep_continuations_verbatim() {
+    let source = r#"python: x = len('a') + ///
+    len('"')
+python: x = 1 + ///
+    2
+python: ///
+    x = '"'
+python: x = 1 # comment ///
+    "unclosed
+python: x = 5  // 2
+python: x = 5//2
+mata: ///
+    x = "a" // comment
+mata: ///
+    /* comment */
+x = 1
+end
+mata: // comment
+x = 1
+end
+"#;
+    assert_format(source, source, &StataFormatOptions::default());
+}
+
+#[test]
 fn comments_in_delimiter_directives() {
     let source = "# /* c */ delimit ;\ncount;\n#delimit cr /* c */ ;\ncount\n\
                   #delimit /* c */ ;\ncount;\n#delimit /* c */ cr\ncount\n\

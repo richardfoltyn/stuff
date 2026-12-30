@@ -202,6 +202,70 @@ fn protected_python() {
 }
 
 #[test]
+fn inline_languages_protect_continued_lines() {
+    for (header, tail, kind) in [
+        (
+            "python: x = len('a') +",
+            "    len('\"')",
+            ProtectedKind::Python,
+        ),
+        ("python:", "    x = '\"'", ProtectedKind::Python),
+        (
+            "python: x = 1 # don't stop",
+            "    ignored",
+            ProtectedKind::Python,
+        ),
+        ("mata:", "    x = \"a\"", ProtectedKind::Mata),
+    ] {
+        let source = format!("{header} ///\r\n{tail} // comment\r\ncount");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::Protected(node), Stmt::Command(_)] = parsed.suite().as_slice() else {
+            panic!()
+        };
+        assert_eq!(node.kind, kind);
+        assert!(node.end.is_none());
+        let index = Indexer::from_tokens(parsed.tokens(), &source);
+        assert_eq!(&source[*index.protected_ranges().last().unwrap()], tail);
+        let comments: Vec<_> = parsed
+            .tokens()
+            .iter()
+            .filter(|t| t.kind().is_comment())
+            .map(|t| (t.kind(), &source[t.range()]))
+            .collect();
+        assert_eq!(
+            comments,
+            [
+                (TokenKind::Continuation, "///"),
+                (TokenKind::Comment, "// comment")
+            ]
+        );
+    }
+
+    for header in ["mata: ///\n    /* comment */", "mata: // comment"] {
+        let source = format!("{header}\nx = 1\nend\ncount");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::Protected(node), Stmt::Command(_)] = parsed.suite().as_slice() else {
+            panic!()
+        };
+        assert_eq!(&source[node.body], "x = 1\n");
+        assert_eq!(&source[node.end.unwrap()], "end");
+    }
+}
+
+#[test]
+fn inline_python_distinguishes_floor_division_from_stata_comments() {
+    let source = "python: x = 5 // 2\npython: x = 5//2\npython: print(' /// ')\n";
+    let parsed = parse_module(source).unwrap();
+    let index = Indexer::from_tokens(parsed.tokens(), source);
+    let bodies: Vec<_> = index
+        .protected_ranges()
+        .iter()
+        .map(|&r| &source[r])
+        .collect();
+    assert_eq!(bodies, [" x = 5", " x = 5//2", " print(' /// ')"]);
+}
+
+#[test]
 fn recovery_at_semicolon() {
     let source = "#delim ;\nreg x [pw=]; count; #delim cr\ncount";
     let parsed = parse_unchecked(source, ParseOptions::default());
