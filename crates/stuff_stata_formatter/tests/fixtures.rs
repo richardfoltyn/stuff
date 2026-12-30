@@ -1247,6 +1247,52 @@ fn endings_and_suppressed_bytes() {
 }
 
 #[test]
+fn metadata_preserves_statements_terminating_on_its_line() {
+    for mode in [
+        MagicTrailingSemicolon::Respect,
+        MagicTrailingSemicolon::Ignore,
+    ] {
+        let options = StataFormatOptions::default().with_magic_trailing_semicolon(mode);
+        for prefix in [
+            "gen a=1\n    ;",
+            "gen a=1\n    + 2; gen y=1;",
+            "gen a=1\n    ; gen y=1;",
+        ] {
+            let source =
+                format!("#delimit ;\ngen x=0;\n{prefix} *! note;\ngen z=2;\n#delimit cr\n");
+            let expected = source.replace("x=0", "x = 0").replace("z=2", "z = 2");
+            assert_format(&source, &expected, &options);
+        }
+    }
+}
+
+#[test]
+fn suppression_directives_before_a_terminator_are_ignored() {
+    let options = StataFormatOptions::default();
+    for (open, indent, close) in [("", "", ""), ("if 1 {;\n", "    ", "};\n")] {
+        let source = format!(
+            "#delimit ;\n{open}{indent}gen x=1\n{indent}    // fmt: off\n{indent}    ;\n{indent}gen y=2;\n{indent}// fmt: on\n{close}#delimit cr\n"
+        );
+        assert_format(&source, &source.replace('=', " = "), &options);
+        let source = format!(
+            "#delimit ;\n{open}{indent}// fmt: off\n{indent}gen x=1\n{indent}    // fmt: on\n{indent}    ;\n{indent}gen y=2;\n{close}#delimit cr\n"
+        );
+        assert_format(&source, &source, &options);
+    }
+}
+
+#[test]
+fn suppression_directives_after_a_continuation_are_ignored() {
+    let options = StataFormatOptions::default();
+    let source = "gen x=1 ///\n// fmt: off\ngen y=2\n// fmt: on\n";
+    assert_format(source, &source.replace('=', " = "), &options);
+    let source = "// fmt: off\ngen x=1 ///\n// fmt: on\ngen y=2\n";
+    assert_format(source, source, &options);
+    let source = "mata: ///\n// fmt: off\nx = 1\nend\ngen y=2\n";
+    assert_format(source, &source.replace("y=2", "y = 2"), &options);
+}
+
+#[test]
 fn skip_follows_multiline_block_trivia() {
     let options = StataFormatOptions::default();
     for gap in [" /*abc\n*/ ", " /*a /*b*/\r\n*/ /*c*/ "] {

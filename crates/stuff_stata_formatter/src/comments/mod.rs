@@ -18,6 +18,10 @@ impl<'a> Comments<'a> {
         let mut suppressed = Vec::new();
         let mut off = None;
         let statements = index.statement_ranges();
+        let preceding = |offset| {
+            let i = statements.partition_point(|stmt| stmt.start() < offset);
+            statements[..i].last().copied()
+        };
         for token in tokens
             .iter()
             .filter(|t| matches!(t.kind(), TokenKind::StarComment | TokenKind::Comment))
@@ -33,8 +37,7 @@ impl<'a> Comments<'a> {
             } else {
                 continue;
             };
-            let i = statements.partition_point(|r| r.start() < token.start());
-            let previous = i.checked_sub(1).map(|pos| statements[pos]);
+            let previous = preceding(token.start());
             if previous.is_some_and(|stmt| stmt.end() > token.start()) {
                 continue;
             }
@@ -44,16 +47,19 @@ impl<'a> Comments<'a> {
                 .trim()
                 .is_empty();
             let Some(action) = directive else {
-                // In semicolon mode *! can follow other statements. Their
-                // layout determines the metadata column too.
+                // Preserve the entire prefix of the metadata line, including
+                // any statement that started earlier and terminates on it.
                 if !own && off.is_none() {
-                    let start = previous
-                        .filter(|stmt| stmt.end() >= line)
-                        .map_or(line, |stmt| line.min(stmt.start()));
+                    let start = preceding(line)
+                        .filter(|stmt| open_at(tokens, *stmt, line))
+                        .map_or(line, TextRange::start);
                     suppressed.push(TextRange::new(start, token.end()));
                 }
                 continue;
             };
+            if own && previous.is_some_and(|stmt| open_at(tokens, stmt, token.start())) {
+                continue;
+            }
             match (action, own, off) {
                 ("off", true, None) => off = Some(line),
                 ("on", true, Some(start)) => {
@@ -112,6 +118,16 @@ impl<'a> Comments<'a> {
     pub(crate) fn suppressed_ranges(&self) -> &[TextRange] {
         &self.suppressed
     }
+}
+
+// Indexed ranges stop at the last code token. Trailing trivia, including
+// continued lines, still belongs to the statement until its terminator.
+fn open_at(tokens: &Tokens, stmt: TextRange, offset: TextSize) -> bool {
+    stmt.end() >= offset
+        || tokens
+            .in_range(TextRange::new(stmt.end(), offset))
+            .iter()
+            .all(|token| token.kind().is_trivia())
 }
 
 // A block comment may span physical lines without ending a statement.
