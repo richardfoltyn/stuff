@@ -216,6 +216,12 @@ fn inline_languages_protect_continued_lines() {
             ProtectedKind::Python,
         ),
         ("mata:", "    x = \"a\"", ProtectedKind::Mata),
+        (r#"mata: x = "C:\" +"#, "    gen", ProtectedKind::Mata),
+        (
+            r#"mata: x = `"inner `"nested"' " /// literal"' +"#,
+            "    gen",
+            ProtectedKind::Mata,
+        ),
     ] {
         let source = format!("{header} ///\r\n{tail} // comment\r\ncount");
         let parsed = parse_module(&source).unwrap();
@@ -250,6 +256,30 @@ fn inline_languages_protect_continued_lines() {
         assert_eq!(&source[node.body], "x = 1\n");
         assert_eq!(&source[node.end.unwrap()], "end");
     }
+}
+
+#[test]
+fn embedded_quotes_preserve_statement_boundaries() {
+    for (language, value) in [
+        ("mata", r#""C:\""#),
+        ("mata", r#"`"inner " tail"'"#),
+        ("python", r#""C:\\\"""#),
+    ] {
+        let source = format!("#delimit ;\n{language}: x = {value};\ndisplay \"ok\";");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::Directive(_), Stmt::Protected(node), next] = parsed.suite().as_slice() else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[node.body], format!(" x = {value}"));
+        assert_eq!(&source[next.range()], "display \"ok\"");
+    }
+
+    let source = "mata:\nx = `\"inner \" /// literal\"'\nend\ncount";
+    let parsed = parse_module(source).unwrap();
+    let [Stmt::Protected(node), Stmt::Command(_)] = parsed.suite().as_slice() else {
+        panic!()
+    };
+    assert_eq!(&source[node.end.unwrap()], "end");
 }
 
 #[test]

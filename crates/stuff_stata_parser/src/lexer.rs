@@ -103,9 +103,11 @@ impl<'src> Lexer<'src> {
                 self.cursor.bump();
                 if c == q {
                     quoted = None;
-                } else if c == '\\' {
+                } else if c == '\\' && kind == ProtectedKind::Python {
                     self.cursor.bump();
                 }
+            } else if kind == ProtectedKind::Mata && self.cursor.eat("`\"") {
+                self.mata_compound_string();
             } else if c == '"' || kind == ProtectedKind::Python && c == '\'' {
                 quoted = Some(c);
                 self.cursor.bump();
@@ -551,6 +553,29 @@ impl<'src> Lexer<'src> {
         self.error(ParseErrorType::UnterminatedString, start);
     }
 
+    // A bare double quote inside compound Mata quotes is literal. In
+    // particular, it cannot expose a following /// as a continuation.
+    fn mata_compound_string(&mut self) {
+        let mut depth = 1;
+        while let Some(c) = self.cursor.first() {
+            if self.delimiter == Delimiter::Cr && is_newline(c)
+                || self.delimiter == Delimiter::Semicolon && c == ';'
+            {
+                break;
+            }
+            if self.cursor.eat("`\"") {
+                depth += 1;
+            } else if self.cursor.eat("\"'") {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            } else {
+                self.cursor.bump();
+            }
+        }
+    }
+
     /// Embedded source is never lexed as Stata. Keep the closing marker for the parser.
     pub(crate) fn protected(&mut self, kind: ProtectedKind, braced: bool) -> (Token, bool) {
         let start = self.cursor.offset();
@@ -614,6 +639,8 @@ impl<'src> Lexer<'src> {
                     } else if c == '\\' && kind == ProtectedKind::Python {
                         self.cursor.bump();
                     }
+                } else if kind == ProtectedKind::Mata && self.cursor.eat("`\"") {
+                    self.mata_compound_string();
                 } else if kind == ProtectedKind::Mata && self.cursor.eat("/*") {
                     self.cursor.block_comment_body();
                 } else if kind == ProtectedKind::Python && self.cursor.eat("\"\"\"") {
