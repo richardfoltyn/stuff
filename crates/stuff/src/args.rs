@@ -159,6 +159,8 @@ pub enum Command {
     /// quotes around part of a statement, spacing changes can alter the string.
     /// Append `// fmt: skip` to that statement to preserve its exact text.
     Format(FormatCommand),
+    /// Run the language server over standard input and output.
+    Server(ServerCommand),
     /// Print or install the bundled stuff-formatter agent skill.
     #[command(subcommand)]
     Skills(SkillsCommand),
@@ -365,6 +367,23 @@ pub struct FormatArguments {
 pub enum HelpFormat {
     Text,
     Json,
+}
+
+#[derive(Debug, Clone, Copy, clap::Parser)]
+pub struct ServerCommand {
+    /// Treat workspaces as untrusted. Stuff always uses the built-in formatter.
+    #[arg(long)]
+    untrusted_workspace: bool,
+}
+
+impl ServerCommand {
+    pub(crate) fn resolve_workspace_trust(self) -> stuff_server::WorkspaceTrust {
+        if self.untrusted_workspace {
+            stuff_server::WorkspaceTrust::Untrusted
+        } else {
+            stuff_server::WorkspaceTrust::Trusted
+        }
+    }
 }
 
 #[derive(Default)]

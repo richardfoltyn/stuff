@@ -3,13 +3,10 @@ use std::{
     io::{self, Read, Write},
     path::Path,
 };
-use stuff_linter::{
-    fs::{matches_target, normalize_path},
-    settings::types::FilePattern,
-};
+use stuff_linter::settings::types::FilePattern;
 use stuff_workspace::{
     Settings,
-    resolver::{ResolvedFile, Resolver, RootProject, StuffDiscoveryStrategy, project_file_at_path},
+    resolver::{ResolvedFile, Resolver, RootProject, project_file_at_path},
 };
 
 pub(crate) fn read_from_stdin() -> io::Result<Vec<u8>> {
@@ -22,19 +19,12 @@ pub(crate) fn parrot_stdin() -> io::Result<()> {
     io::stdout().lock().write_all(&read_from_stdin()?)
 }
 
-/// Keep the invocation settings from the lexical stdin name. For real
-/// aliases, discover both names just as a file invocation from the cwd would.
-/// Otherwise the lexical project can leak onto an unconfigured target.
 pub(crate) fn discovery_root(
     path: Option<&Path>,
     root: &RootProject,
     config: &ConfigArguments,
 ) -> anyhow::Result<Option<RootProject>> {
-    if root.strategy == StuffDiscoveryStrategy::Hierarchical
-        && let Some(path) = path
-        && let Ok(target) = path.canonicalize()
-        && !matches_target(&normalize_path(path), &target)
-    {
+    if path.is_some_and(|path| root.needs_cwd_fallback(path)) {
         return crate::resolve::resolve(config, None).map(Some);
     }
     Ok(None)

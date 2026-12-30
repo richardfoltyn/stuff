@@ -94,6 +94,7 @@ pub fn run_command(
         }
         Command::Check(args) => check(*args, global_options),
         Command::Format(args) => format(args, global_options),
+        Command::Server(args) => commands::server::run_server(args.resolve_workspace_trust()),
     }
 }
 

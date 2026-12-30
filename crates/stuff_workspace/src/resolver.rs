@@ -23,6 +23,39 @@ pub struct RootProject {
     pub project: Project,
 }
 
+impl RootProject {
+    /// Discover a project for an editor buffer or stdin, including new files.
+    ///
+    /// # Errors
+    /// Returns an error if the directory or configuration is inaccessible or invalid.
+    pub fn discover(
+        path: Option<&Path>,
+        transformer: &dyn ConfigurationTransformer,
+    ) -> Result<Self> {
+        let cwd = std::env::current_dir()?;
+        let start = path.map_or_else(|| cwd.clone(), |path| normalize_path(&cwd.join(path)));
+        let project = if let Some(config) = find_settings_toml(&start) {
+            resolve_root_settings(&config, transformer, ConfigurationOrigin::Ancestor)?
+        } else {
+            Project::resolve(Configuration::default(), &cwd, transformer)?
+        };
+        Ok(Self {
+            strategy: StuffDiscoveryStrategy::Hierarchical,
+            project,
+        })
+    }
+
+    /// For aliases, discover both names from the working directory so the
+    /// lexical project does not leak onto an unconfigured target.
+    #[must_use]
+    pub fn needs_cwd_fallback(&self, path: &Path) -> bool {
+        self.strategy == StuffDiscoveryStrategy::Hierarchical
+            && path
+                .canonicalize()
+                .is_ok_and(|target| !matches_target(&normalize_path(path), &target))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StuffDiscoveryStrategy {
     Fixed,

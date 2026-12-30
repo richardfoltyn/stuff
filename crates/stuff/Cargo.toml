@@ -9,6 +9,7 @@ license = { workspace = true }
 stuff_stata_formatter = { workspace = true }
 stuff_linter = { workspace = true, features = ["clap"] }
 stuff_workspace = { workspace = true }
+stuff_server = { workspace = true }
 similar = { workspace = true }
 rayon = { workspace = true }
 
@@ -28,6 +29,8 @@ walkdir = { workspace = true }
 wild = { workspace = true }
 
 [dev-dependencies]
+lsp-server = { workspace = true }
+lsp-types = { workspace = true }
 proptest = { version = "1.12.0", default-features = false, features = ["std", "handle-panics"] }
 stuff_stata_parser = { workspace = true }
 stuff_stata_ast = { workspace = true }

@@ -13,6 +13,10 @@
 - `crates/stuff_stata_*` covers the AST, parser, trivia, indexing, command metadata, semantic analysis and formatting. `crates/stuff_linter` owns rules, suppressions and fixes.
 - `fuzz/` is a separate Cargo workspace for libFuzzer targets covering parsing, fixes, formatting and the combined workflow.
 
+## Documentation
+
+- Treat the root `README.md` as Stuff's landing page for prospective users. Show why they should use Stuff and how to get started. Leave out implementation details and features that end users never interact with.
+
 ## Checks
 
 - Use Rust 1.98 or later. On a fresh machine, run `cargo fetch --locked` before working offline.

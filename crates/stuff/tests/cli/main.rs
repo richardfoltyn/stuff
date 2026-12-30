@@ -5,6 +5,7 @@ mod cache;
 mod corpus;
 mod format;
 mod lint;
+mod server;
 mod skills;
 mod ssc;
 mod version;

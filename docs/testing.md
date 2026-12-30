@@ -62,6 +62,8 @@ Each command runs one integration test target. The parser and formatter both hav
 | --- | --- |
 | Parser fixtures, token reconstruction, and protected ranges | `cargo test -p stuff_stata_parser --test fixtures --locked --offline` |
 | Formatter fixtures and second-pass stability | `cargo test -p stuff_stata_formatter --test fixtures --locked --offline` |
+| Language server synchronization and formatting with an in-memory client | `cargo test -p stuff_server --locked --offline` |
+| Language server over stdio, including CLI comparisons on SSC files | `cargo test -p stuff --test cli --locked --offline server::` |
 | CLI arguments, configuration, linting, fixes, formatting, and caching | `cargo test -p stuff --test cli --locked --offline` |
 | Generated inputs, parser limits, and recovery | `cargo test -p stuff --test property --locked --offline` |
 | Pinned SSC package inventory and hashes | `cargo test -p stuff --test ssc --locked --offline` |

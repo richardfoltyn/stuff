@@ -10,6 +10,7 @@ license = "MIT"
 [workspace.dependencies]
 stuff_linter = { path = "crates/stuff_linter" }
 stuff_workspace = { path = "crates/stuff_workspace" }
+stuff_server = { path = "crates/stuff_server" }
 stuff_stata_formatter = { path = "crates/stuff_stata_formatter" }
 stuff_stata_ast = { path = "crates/stuff_stata_ast" }
 stuff_stata_stdlib = { path = "crates/stuff_stata_stdlib" }
@@ -35,6 +36,9 @@ clap = { version = "4.5.3", default-features = false, features = [
     "suggestions",
     "usage",
 ] }
+crossbeam-channel = "0.5.15"
+lsp-server = { version = "0.10.0", default-features = false }
+lsp-types = { package = "gen-lsp-types", version = "0.11.0", default-features = false, features = ["url"] }
 globset = { version = "0.4.14", default-features = false }
 ignore = { version = "0.4.30", default-features = false }
 rayon = { version = "1.10.0", default-features = false }
