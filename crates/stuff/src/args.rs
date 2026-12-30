@@ -159,11 +159,48 @@ pub enum Command {
     /// quotes around part of a statement, spacing changes can alter the string.
     /// Append `// fmt: skip` to that statement to preserve its exact text.
     Format(FormatCommand),
+    /// Print or install the bundled stuff-formatter agent skill.
+    #[command(subcommand)]
+    Skills(SkillsCommand),
     /// Display Stuff's version
     Version {
         #[arg(long, value_enum, default_value = "text")]
         output_format: HelpFormat,
     },
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum SkillsCommand {
+    /// Print the bundled SKILL.md to stdout without installing it.
+    Get,
+    /// Install stuff-formatter/SKILL.md under .agents/skills in the current directory.
+    Install(SkillsInstallCommand),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct SkillsInstallCommand {
+    /// Use the home directory instead of the current directory.
+    #[arg(long)]
+    pub(crate) global: bool,
+    /// Select the agent directory. Claude Code uses .claude/skills. Other agents use .agents/skills.
+    #[arg(long, value_enum)]
+    pub(crate) agent: Option<SkillAgent>,
+    /// Install under DIR/stuff-formatter/ instead of an agent's default skills directory.
+    #[arg(long, value_name = "DIR", conflicts_with_all = ["agent", "global"])]
+    pub(crate) path: Option<PathBuf>,
+    /// Replace an existing SKILL.md if its contents differ.
+    #[arg(long)]
+    pub(crate) force: bool,
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub(crate) enum SkillAgent {
+    Claude,
+    Codex,
+    Agy,
+    #[value(name = "opencode")]
+    OpenCode,
+    Pi,
 }
 
 #[derive(Debug, Clone, clap::Args)]

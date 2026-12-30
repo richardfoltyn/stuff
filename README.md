@@ -26,6 +26,7 @@ bysort foreign: summarize price if large == 1, detail
 ## Why Stuff?
 
 - Stuff uses Rust for speed and memory safety. It checks files in parallel and skips unchanged files on repeat runs. On a Ryzen 9 5900X, `stuff format` took about 180 ms to format roughly 4,000 `.ado` files shipped with Stata 19.
+- Stuff is agent-friendly. Its [bundled skill](#agent-skill) shows coding agents how to lint and format Stata files using only the installed binary.
 - GPT-6.3 Astra wrote Stuff.
 - Integration tests compare syntax trees before and after formatting for 26 popular SSC packages (`estout`, `reghdfe`, `ivreghdfe`, etc.) and the `.do` and `.ado` files shipped with Stata 18 and 19. For SSC packages, the tests also compare results in Stata before and after formatting and safe fixes.
 
@@ -51,6 +52,16 @@ stuff format --check .           # Check formatting without writing files
 ```
 
 See the [lint rules and examples](docs/rules.md) or run `stuff rule --all`.
+
+## Agent skill
+
+Run this command from the project root to install the [stuff-formatter skill](.agents/skills/stuff-formatter/SKILL.md) in `.agents/skills/`.
+
+```sh
+stuff skills install
+```
+
+See `stuff skills --help` for commands and `stuff skills install --help` for installation options.
 
 ## Testing
 

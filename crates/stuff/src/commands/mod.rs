@@ -9,6 +9,7 @@ pub(crate) mod linter;
 pub(crate) mod rule;
 pub(crate) mod show_files;
 pub(crate) mod show_settings;
+pub(crate) mod skills;
 pub(crate) mod version;
 
 /// Catch an unwind only within a single file's worker. Return the failure to

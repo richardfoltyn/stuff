@@ -140,7 +140,11 @@ pub(crate) fn check_writable(path: &Path) -> Result<fs::Permissions> {
 }
 
 /// Stage beside the source so an interrupted or failed write cannot truncate it.
-pub(crate) fn write_if_unchanged(path: &Path, original: &str, modified: &str) -> Result<()> {
+pub(crate) fn write_if_unchanged(
+    path: &Path,
+    original: impl AsRef<[u8]>,
+    modified: &str,
+) -> Result<()> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let permissions = check_writable(path)?;
     let temp = path.with_file_name(format!(
@@ -155,7 +159,7 @@ pub(crate) fn write_if_unchanged(path: &Path, original: &str, modified: &str) ->
         file.flush()?;
         drop(file);
         ensure!(
-            fs::read(path)? == original.as_bytes(),
+            fs::read(path)? == original.as_ref(),
             "File changed during processing"
         );
         fs::rename(&temp, path)?;

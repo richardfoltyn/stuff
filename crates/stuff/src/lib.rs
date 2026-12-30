@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 use crate::args::{
     Args, CheckArguments, CheckCommand, Command, ConfigArguments, FormatCommand, GlobalConfigArgs,
+    SkillsCommand,
 };
 use anyhow::{Result, ensure};
 use std::{
@@ -77,6 +78,14 @@ pub fn run_command(
         }
         Command::Clean => {
             commands::clean::clean(global_options.log_level())?;
+            Ok(ExitStatus::Success)
+        }
+        Command::Skills(SkillsCommand::Get) => {
+            commands::skills::get()?;
+            Ok(ExitStatus::Success)
+        }
+        Command::Skills(SkillsCommand::Install(args)) => {
+            commands::skills::install(args, global_options.log_level())?;
             Ok(ExitStatus::Success)
         }
         Command::Version { output_format } => {
