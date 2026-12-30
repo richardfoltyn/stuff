@@ -136,14 +136,16 @@ impl<'src> Lexer<'src> {
         self.errors
     }
 
+    fn unterminated_string(&self, range: TextRange) -> bool {
+        self.errors.last().is_some_and(|error| {
+            error.error == ParseErrorType::UnterminatedString && error.location == range
+        })
+    }
+
     /// Only the command grammar can distinguish literal text extending to the
     /// end of a command from a broken string expression.
     pub(crate) fn accept_line_literal(&mut self, range: TextRange) {
-        if self.delimiter == Delimiter::Cr
-            && self.errors.last().is_some_and(|error| {
-                error.error == ParseErrorType::UnterminatedString && error.location == range
-            })
-        {
+        if self.delimiter == Delimiter::Cr && self.unterminated_string(range) {
             self.errors.pop();
         }
     }
@@ -164,7 +166,12 @@ impl<'src> Lexer<'src> {
         } else {
             self.lex_token(start, mata_end)
         };
-        self.current = Token::new(kind, TextRange::new(start, self.cursor.offset()));
+        let range = TextRange::new(start, self.cursor.offset());
+        self.current = if kind == TokenKind::String && self.unterminated_string(range) {
+            Token::unclosed_string(range)
+        } else {
+            Token::new(kind, range)
+        };
         if kind.is_boundary() {
             self.statement_start = true;
         } else if !kind.is_trivia() {

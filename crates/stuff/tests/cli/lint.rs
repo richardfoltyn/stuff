@@ -967,6 +967,45 @@ fn automatic_suppressions() {
 }
 
 #[test]
+fn automatic_suppressions_skip_line_literals() {
+    let test = CliTest::new();
+    let literals = concat!(
+        "di \"hello\r\n",
+        "la var x \"my label\n",
+        "di `\"hello\"\n",
+        "loc x `\"a `\"b\"'\n",
+        "loc x hello\"\n",
+        "ret loc x hello\"\n",
+        "qui if 1 {\"\n}\n",
+    );
+    let closed = concat!(
+        "di \"hello\"\n",
+        "di \"\"\n",
+        "di \"hello`\"\n",
+        "di \"`\"\n",
+        "di `\"hello\"'\n",
+        "di `\"\"'\n",
+    );
+    test.write("mixed.do", format!("{literals}{closed}"));
+    test.write("other.do", "sum x\ndi \"no newline");
+    let result = test.run(&["check", "--add-noqa"], b"", 0);
+    let log = String::from_utf8(result.stderr).unwrap();
+    for row in 1..=7 {
+        assert!(log.contains(&format!("Skipped mixed.do:{row} ")), "{log}");
+    }
+    assert!(log.contains("Skipped other.do:2 "), "{log}");
+    assert!(log.contains("Added 7 noqa directives."), "{log}");
+    assert_eq!(
+        fs::read_to_string(test.0.join("mixed.do")).unwrap(),
+        format!("{literals}{}", closed.replace('\n', "  // noqa: ABR001\n"))
+    );
+    assert_eq!(
+        fs::read_to_string(test.0.join("other.do")).unwrap(),
+        "sum x  // noqa: ABR001\ndi \"no newline"
+    );
+}
+
+#[test]
 fn suppression_guard_and_selection() {
     let test = CliTest::new();
     test.write("file.do", "reg y x [aw=w], nocons\n");

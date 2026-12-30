@@ -85,6 +85,10 @@ fn insertion(
         return None;
     }
     let token = spans.last()?;
+    // An accepted line literal would absorb the appended comment.
+    if token.is_unclosed_string() {
+        return None;
+    }
     let text = &source[token.range()];
     let suffix = match token.kind() {
         TokenKind::Comment => {

@@ -6,12 +6,30 @@ pub use tokens::Tokens;
 pub struct Token {
     kind: TokenKind,
     range: TextRange,
+    unclosed_string: bool,
 }
 
 impl Token {
     #[must_use]
     pub const fn new(kind: TokenKind, range: TextRange) -> Self {
-        Self { kind, range }
+        Self {
+            kind,
+            range,
+            unclosed_string: false,
+        }
+    }
+    #[must_use]
+    pub const fn unclosed_string(range: TextRange) -> Self {
+        Self {
+            kind: TokenKind::String,
+            range,
+            unclosed_string: true,
+        }
+    }
+    /// Some commands accept a string that consumes the rest of the line.
+    #[must_use]
+    pub const fn is_unclosed_string(&self) -> bool {
+        self.unclosed_string
     }
     #[must_use]
     pub const fn kind(&self) -> TokenKind {
