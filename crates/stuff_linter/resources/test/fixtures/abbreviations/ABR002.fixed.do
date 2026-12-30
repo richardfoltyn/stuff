@@ -13,7 +13,18 @@ tab id x, g(reg)
 tab id-xx, col
 la de yesno 1 "d", add
 label copy abc def, a
-reg y x, nocon l v(robust) other(d, nocons)
+reg y x, noconstant l v(robust) other(d, nocons)
+regress y x, no
+regress y x, noconstant
+regress y x, noconstant
+logit y x, noc
+logit y x, noco
+logit y x, noconstant
+logit y x, noconstant
+probit y x, noc
+probit y x, noco
+probit y x, noconstant
+probit y x, noconstant
 sum x, d(arg)
 sum x, de`suffix'
 sum x, `options' d

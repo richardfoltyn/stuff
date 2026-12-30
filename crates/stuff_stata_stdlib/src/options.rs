@@ -37,13 +37,13 @@ pub fn option(
             // without applying beta's display and compatibility checks.
             ("beta", 4),
             ("hascons", 1),
-            ("noconstant", 6),
+            ("noconstant", 3),
             ("noheader", 4),
             ("notable", 5),
             ("robust", 1),
         ],
         ("regress", Default, true) => &[("cluster", 2), ("depname", 3), ("eform", 2), ("level", 1)],
-        ("logit" | "probit", Default, false) => &[("noconstant", 6)],
+        ("logit" | "probit", Default, false) => &[("noconstant", 5)],
         ("logit" | "probit" | "mean" | "total", Default, true) => &[("level", 1)],
         ("generate", Default, true) => &[("after", 1), ("before", 1)],
         ("replace", Default, false) => &[("nopromote", 3)],
@@ -80,4 +80,24 @@ pub fn option(
         _ => return None,
     };
     resolve(name, entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noconstant_abbreviations() {
+        let full = "noconstant";
+        for (command, shortest) in [("regress", "noc"), ("logit", "nocon"), ("probit", "nocon")] {
+            for end in 1..=full.len() {
+                let name = &full[..end];
+                assert_eq!(
+                    option(command, None, Variant::Default, name, false),
+                    (end >= shortest.len()).then_some(full),
+                    "{command}, {name}"
+                );
+            }
+        }
+    }
 }
