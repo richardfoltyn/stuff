@@ -92,7 +92,7 @@ impl StoredResultReads {
     // constructs a name, while "`e(`name')'" actually looks up the result.
     fn embedded(&mut self, text: &str, kind: TokenKind, pos: TextSize) {
         let stripped;
-        let text = if kind == TokenKind::LocalMacro && text.contains("/*") {
+        let text = if kind.is_macro() && text.contains("/*") {
             stripped = without_block_comments(text);
             &stripped
         } else {
@@ -121,7 +121,7 @@ impl StoredResultReads {
                 // markers cannot make the scan quadratic.
                 let end = tail.find(['(', ')', '`', '$']).unwrap_or(tail.len());
                 let key = tail[..end].trim();
-                if kind == TokenKind::LocalMacro && key.contains("///") {
+                if kind.is_macro() && key.contains("///") {
                     // A continuation can hide the key, even behind an
                     // annotation containing a closing parenthesis.
                     self.cmdline = Some(pos);
@@ -166,7 +166,7 @@ impl StoredResultReads {
     }
 }
 
-// Stata removes nested block comments before expanding a local macro.
+// Stata removes nested block comments before expanding a macro.
 // Quotes and block delimiters in a line comment have no effect.
 fn without_block_comments(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
