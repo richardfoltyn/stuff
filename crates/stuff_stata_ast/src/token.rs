@@ -1,3 +1,4 @@
+use crate::Delimiter;
 use ruff_text_size::{Ranged, TextRange};
 mod tokens;
 pub use tokens::Tokens;
@@ -8,6 +9,7 @@ pub struct Token {
     range: TextRange,
     unclosed_string: bool,
     comment_to_eof: bool,
+    cr_star_comment: bool,
 }
 
 impl Token {
@@ -18,6 +20,7 @@ impl Token {
             range,
             unclosed_string: false,
             comment_to_eof: matches!(kind, TokenKind::BlockCommentToEof),
+            cr_star_comment: false,
         }
     }
     #[must_use]
@@ -28,11 +31,21 @@ impl Token {
         }
     }
     #[must_use]
-    pub const fn star_comment(range: TextRange, comment_to_eof: bool) -> Self {
+    pub const fn star_comment(
+        range: TextRange,
+        delimiter: Delimiter,
+        comment_to_eof: bool,
+    ) -> Self {
         Self {
             comment_to_eof,
+            cr_star_comment: matches!(delimiter, Delimiter::Cr),
             ..Self::new(TokenKind::StarComment, range)
         }
+    }
+    /// A star comment lexed with the newline delimiter in effect.
+    #[must_use]
+    pub const fn is_cr_star_comment(&self) -> bool {
+        self.cr_star_comment
     }
     /// The comment runs through EOF, including any final line ending.
     #[must_use]

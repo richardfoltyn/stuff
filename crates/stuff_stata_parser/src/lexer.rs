@@ -166,7 +166,11 @@ impl<'src> Lexer<'src> {
         let start = self.cursor.offset();
         if self.statement_start && self.cursor.rest().starts_with('*') {
             let to_eof = self.star_comment();
-            self.current = Token::star_comment(TextRange::new(start, self.cursor.offset()), to_eof);
+            self.current = Token::star_comment(
+                TextRange::new(start, self.cursor.offset()),
+                self.delimiter,
+                to_eof,
+            );
             return TokenKind::StarComment;
         }
         let kind = if parse_characters && self.literal_backtick() {

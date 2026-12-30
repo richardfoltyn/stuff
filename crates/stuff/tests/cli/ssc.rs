@@ -131,7 +131,6 @@ fn structure(source: &str, pass: Pass) -> Structure<'_> {
     };
     spans.visit_body(parsed.suite());
     let mut tokens = Vec::new();
-    let mut newline_mode = true;
     let mut statement = false;
     let mut macro_edges = Vec::new();
     for (i, token) in parsed.tokens().iter().enumerate() {
@@ -169,14 +168,7 @@ fn structure(source: &str, pass: Pass) -> Structure<'_> {
             tokens.push((token.kind(), Cow::Borrowed(text)));
             continue;
         }
-        if token.kind() == TokenKind::Directive {
-            newline_mode = text.ends_with("cr");
-        }
-        if token.kind() == TokenKind::StarComment
-            && newline_mode
-            && !text.starts_with("*!")
-            && !text.contains(['\n', '\r'])
-        {
+        if token.is_cr_star_comment() && !text.starts_with("*!") && !text.contains(['\n', '\r']) {
             let body = &text[1..];
             let space = if body.is_empty() || body.starts_with(char::is_whitespace) {
                 ""

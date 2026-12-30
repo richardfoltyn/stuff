@@ -4,6 +4,7 @@ pub(crate) mod rules;
 mod tests {
     use crate::{
         linter::{lint_fix, lint_only},
+        message::Diagnostic,
         registry::Rule,
         settings::{LinterSettings, flags::Noqa, types::UnsafeFixes},
     };
@@ -59,6 +60,53 @@ mod tests {
                 source.replacen('*', "//", 1)
             };
             assert_eq!(fixed.transformed, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn star_comments_follow_the_lexer_delimiter() {
+        let settings = LinterSettings::for_rule(Rule::StarComment);
+        for reset in [
+            "#delimit cr ;",
+            "#delimit cr\t;",
+            "#delimit cr /* c */ ;",
+            "#delimit /* a */ cr /* b */ ;",
+        ] {
+            let source = format!("#delimit /* cr */ ;\n* keep;\n{reset}\n* change\n");
+            let result = lint_only(Path::new("-"), &settings, Noqa::Enabled, &source);
+            let [diagnostic] = result.diagnostics.as_slice() else {
+                panic!("{source}");
+            };
+            assert_eq!(diagnostic.code(), "C001");
+            assert_eq!(
+                diagnostic.range.start().to_usize(),
+                source.find("* change").unwrap()
+            );
+            let fixed = lint_fix(
+                Path::new("-"),
+                Noqa::Enabled,
+                UnsafeFixes::Hint,
+                &settings,
+                &source,
+            )
+            .unwrap();
+            assert_eq!(fixed.transformed, source.replace("* change", "// change"));
+        }
+    }
+
+    #[test]
+    fn invalid_directives_preserve_the_star_comment_delimiter() {
+        let settings = LinterSettings::for_rule(Rule::StarComment);
+        for (source, expected) in [
+            (
+                "#delimit ;\n#delimit cr foo\n* keep;\n",
+                &["invalid-syntax"][..],
+            ),
+            ("#delimit foo\n* report\n", &["invalid-syntax", "C001"][..]),
+        ] {
+            let result = lint_only(Path::new("-"), &settings, Noqa::Enabled, source);
+            let codes: Vec<_> = result.diagnostics.iter().map(Diagnostic::code).collect();
+            assert_eq!(codes, expected, "{source}");
         }
     }
 
