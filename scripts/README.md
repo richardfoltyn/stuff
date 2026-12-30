@@ -1,4 +1,31 @@
-# Cross-platform checks
+# Development environment
+
+## Fedora 45 setup
+
+From the repository root, run [the bootstrap script](bootstrap-fedora.sh) as your regular user.
+
+```sh
+scripts/bootstrap-fedora.sh
+```
+
+The script uses `sudo dnf install` for the following packages. Pass `--yes` to skip the DNF confirmation.
+
+- `rust`, `cargo`, and `gcc` compile and link Stuff.
+- `rust-src` provides the standard library sources that rust-analyzer needs in editors such as Zed.
+- `rustfmt` formats Rust code. `clippy` checks Rust and `ShellCheck` checks Bash scripts.
+- `git` manages the checkout and `gh` provides the GitHub CLI. The maintenance scripts use `python3`.
+
+The script then runs `cargo fetch --locked` as your user. After setup, you can build and check the workspace offline.
+
+```sh
+cargo build --locked --offline -p stuff
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+```
+
+See the [testing guide](../docs/testing.md) for the full suite.
+
+## Cross-platform checks
 
 On x86-64 Fedora 45, start Docker Engine with Buildx available. Run these commands from the repository root.
 
@@ -8,7 +35,7 @@ scripts/cross.sh build
 scripts/cross.sh test
 ```
 
-## Docker image
+### Docker image
 
 Setup builds one local image for both targets. Its tag is `stuff-cross:<uid>-<gid>`, using your numeric user and group IDs so you own the build outputs. Run `docker image ls stuff-cross` to see it.
 
@@ -16,7 +43,7 @@ The [Dockerfile](cross/Dockerfile) pins the official `rust:1.100.0-slim-trixie` 
 
 Setup also fetches the locked Rust dependencies. Repeat it after changing the Dockerfile or `Cargo.lock`, or after deleting `target/cross/`. Other commands run offline in disposable containers with the checkout mounted read-only. The image and the Cargo cache under `target/cross/` persist between runs.
 
-## Running checks
+### Running checks
 
 Build and test default to both targets. Pass `windows` or `arm64` to select one.
 
