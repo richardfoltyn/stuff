@@ -89,8 +89,56 @@ fn invalid_source_and_bad_edits_do_not_kill_session() {
     assert_eq!(server.format(&uri).response_result.unwrap(), Value::Null);
     server.change(&uri, 4, json!([{"text":"gen x=1\n"}]));
     assert!(server.format(&uri).response_result.unwrap().is_array());
-    server.change(&uri, 5, json!([{"range":{"start":-1},"text":"gen y=2\n"}]));
-    assert_eq!(server.format(&uri).response_result.unwrap(), Value::Null);
+}
+
+#[test]
+fn null_range_replaces_the_document_and_restores_sync() {
+    let temp = tempfile::tempdir().unwrap();
+    let uri = Uri::from_file_path(temp.path().join("replace.do")).unwrap();
+    for mut changes in [
+        json!([{"range":null,"text":"gen y=2\n"}]),
+        json!([{"range":null,"rangeLength":null,"text":"gen y=2\n"}]),
+    ] {
+        let mut server = TestServer::new(json!({}), WorkspaceTrust::Untrusted);
+        server.open(&uri, "gen x=1\n");
+        server.change(&uri, 2, changes.clone());
+        assert_eq!(
+            server.format(&uri).response_result.unwrap()[0]["newText"],
+            "gen y = 2\n"
+        );
+
+        server.change(&uri, 3, json!([{"range":{"start":-1},"text":"gen z=3\n"}]));
+        assert_eq!(server.format(&uri).response_result.unwrap(), Value::Null);
+        changes[0]["text"] = json!("gen recovered=4\n");
+        server.change(&uri, 4, changes);
+        assert_eq!(
+            server.format(&uri).response_result.unwrap()[0]["newText"],
+            "gen recovered = 4\n"
+        );
+    }
+}
+
+#[test]
+fn malformed_non_null_ranges_invalidate_the_document() {
+    let temp = tempfile::tempdir().unwrap();
+    let uri = Uri::from_file_path(temp.path().join("broken.do")).unwrap();
+    for range in [
+        json!({"start":-1}),
+        json!({}),
+        json!([]),
+        json!(123),
+        json!(false),
+        json!(""),
+    ] {
+        let mut server = TestServer::new(json!({}), WorkspaceTrust::Untrusted);
+        server.open(&uri, "gen x=1\n");
+        server.change(&uri, 2, json!([{"range":range,"text":"gen y=2\n"}]));
+        assert_eq!(
+            server.format(&uri).response_result.unwrap(),
+            Value::Null,
+            "{range}"
+        );
+    }
 }
 
 #[test]

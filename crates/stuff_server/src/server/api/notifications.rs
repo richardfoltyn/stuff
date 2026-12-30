@@ -49,7 +49,7 @@ impl Server {
 }
 
 // The generated untagged enum accepts a malformed range as a full replacement.
-// Require the partial variant whenever the client provided a range.
+// Only a missing or null range indicates a whole-document replacement.
 fn content_changes(params: &mut Value) -> Result<Vec<TextDocumentContentChangeEvent>> {
     let changes = params
         .get_mut("contentChanges")
@@ -58,11 +58,11 @@ fn content_changes(params: &mut Value) -> Result<Vec<TextDocumentContentChangeEv
     changes
         .drain(..)
         .map(|change| {
-            if change.get("range").is_some() {
-                let edit: TextDocumentContentChangePartial = serde_json::from_value(change)?;
+            if change["range"].is_null() {
+                let edit: TextDocumentContentChangeWholeDocument = serde_json::from_value(change)?;
                 Ok(edit.into())
             } else {
-                let edit: TextDocumentContentChangeWholeDocument = serde_json::from_value(change)?;
+                let edit: TextDocumentContentChangePartial = serde_json::from_value(change)?;
                 Ok(edit.into())
             }
         })
