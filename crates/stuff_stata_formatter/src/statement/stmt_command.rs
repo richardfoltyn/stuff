@@ -151,6 +151,7 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
         if start < f.context().cursor {
             continue;
         }
+        let next = tokens.peek().map(Ranged::start);
         if let Some(weight) = weights.next_if(|weight| weight.start() == start) {
             continuation(f, |sep, f| FormatWeight(sep).fmt_fields(weight, f))?;
         } else if let Some(plot) = plots.next_if(|plot| plot.start() == start) {
@@ -184,9 +185,7 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
             && &source[token.range()] == "if"
             && let Some(expr) = &node.qualifier
             && !f.context().preserve_line_breaks
-            && tokens
-                .peek()
-                .is_some_and(|next| next.start() == expr.start())
+            && next == Some(expr.start())
         {
             if matches!(expr, Expr::BinOp(binary) if matches!(binary.op, Operator::And | Operator::Or))
             {
@@ -220,9 +219,7 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
         {
             continuation(f, |sep, f| piece(in_range.range, sep, f))?;
         } else if let Some(path) = node.using
-            && tokens
-                .peek()
-                .is_some_and(|next| next.start() == path.start())
+            && next == Some(path.start())
         {
             // The token immediately before the filename is the using keyword.
             continuation(f, |sep, f| {
@@ -231,7 +228,7 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
             })?;
         } else {
             let separator = match token.kind() {
-                K::Comma if first_option.is_some() => Separator::Tight,
+                K::Comma if first_option.is_some() && next == first_option => Separator::Tight,
                 K::Equal if node.assignment.is_some() => Separator::Space,
                 K::Name if node.assignment.is_some() && node.subcommand == Some(token.range()) => {
                     Separator::Space

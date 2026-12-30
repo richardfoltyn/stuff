@@ -122,21 +122,35 @@ impl<'a> Tree<'a> {
     }
 
     fn raw_arguments(self, command: &StmtCommand) -> Option<&'a str> {
-        if command.varlist.is_none()
-            && command.expression.is_none()
-            && command.assignment.is_none()
-            && command.qualifier.is_none()
-            && command.in_range.is_none()
-            && command.using.is_none()
-            && command.weights.is_empty()
-            && command.options.is_empty()
-            && command.plots.is_empty()
-            && &self.source[command.name] != "syntax"
+        let args = command.arguments?;
+        if command.varlist.is_some()
+            || command.expression.is_some()
+            || command.assignment.is_some()
+            || command.qualifier.is_some()
+            || command.in_range.is_some()
+            || !command.weights.is_empty()
+            || !command.plots.is_empty()
+            || &self.source[command.name] == "syntax"
         {
-            command.arguments.map(|range| &self.source[range])
-        } else {
-            None
+            return None;
         }
+        let Some(start) = command
+            .using
+            .map(TextRange::start)
+            .or_else(|| command.options.first().map(Ranged::start))
+        else {
+            return Some(&self.source[args]);
+        };
+        // Skip the clause marker (`using` or the option comma) and its
+        // surrounding trivia. The preceding arguments are still literal.
+        let last = self
+            .tokens
+            .in_range(TextRange::new(args.start(), start))
+            .iter()
+            .rev()
+            .filter(|t| !t.kind().is_trivia())
+            .nth(1)?;
+        Some(&self.source[TextRange::new(args.start(), last.end())])
     }
 
     fn same_command(self, a: &'a StmtCommand, other: Self, b: &'a StmtCommand) -> bool {
@@ -315,6 +329,19 @@ mod tests {
             ("program p,  plugin", "program p, plugin"),
             ("display x // a note", "display x // a  note"),
             ("custom a  b", "custom a b"),
+            ("do f.do (a , b), nostop", "do f.do (a, b), nostop"),
+            (
+                "run f.do [a , b], /* note */ nostop",
+                "run f.do [a, b], /* note */ nostop",
+            ),
+            (
+                "graph twoway (scatter y x, title(a , b)), name(g)",
+                "graph twoway (scatter y x, title(a, b)), name(g)",
+            ),
+            (
+                "export delimited a  b using f.csv, replace",
+                "export delimited a b using f.csv, replace",
+            ),
             ("matrix M = (1, 2)", "matrix M = (1, 3)"),
             ("input x\n1\nend", "input x\n  1\nend"),
             ("mata: a=1", "mata: a = 1"),

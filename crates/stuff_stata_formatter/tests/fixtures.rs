@@ -1362,6 +1362,21 @@ esttab q04 q04_int q04p q04p_int q08_btc q08_btc_int
 }
 
 #[test]
+fn only_the_option_comma_tightens_after_raw_arguments() {
+    let options = StataFormatOptions::default();
+    for (head, tail) in [
+        ("do f.do (a , b)", "nostop"),
+        ("do f.do [a , b]", "nostop"),
+        ("run f.do (a , b)", "/* note */ nostop"),
+        ("graph twoway (scatter y x, title(a , b))", "name(g)"),
+        ("export delimited (a , b) using f.csv", "replace"),
+    ] {
+        let expected = format!("{head}, {tail}\n");
+        assert_format(&format!("{head} , {tail}\n"), &expected, &options);
+    }
+}
+
+#[test]
 fn magic_trailing_semicolon_keeps_raw_argument_gaps() {
     assert_format(
         "#d ;\ndisplay \"alpha\"\n  \"beta\"\n;\n#d cr\n",
