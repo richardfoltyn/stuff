@@ -77,7 +77,7 @@ impl<'src> Parser<'src> {
         loop {
             self.boundary = self
                 .tokens
-                .statement(&mut self.statement, self.percent_macros);
+                .statement(&mut self.statement, self.percent_macros, false);
             if !self.statement.is_empty() || self.boundary.kind() == TokenKind::EndOfFile {
                 break;
             }

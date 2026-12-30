@@ -148,7 +148,12 @@ impl<'src> Lexer<'src> {
         }
     }
 
-    pub(crate) fn next_token(&mut self, parse_characters: bool, percent_macros: bool) -> TokenKind {
+    pub(crate) fn next_token(
+        &mut self,
+        parse_characters: bool,
+        percent_macros: bool,
+        mata_end: bool,
+    ) -> TokenKind {
         let start = self.cursor.offset();
         let kind = if parse_characters && self.cursor.rest().starts_with("`)") {
             // A bare backtick can itself be the delimiter in gettoken.
@@ -157,7 +162,7 @@ impl<'src> Lexer<'src> {
         } else if percent_macros && self.percent_macro() {
             TokenKind::LocalMacro
         } else {
-            self.lex_token(start)
+            self.lex_token(start, mata_end)
         };
         self.current = Token::new(kind, TextRange::new(start, self.cursor.offset()));
         if kind.is_boundary() {
@@ -189,7 +194,7 @@ impl<'src> Lexer<'src> {
             location: TextRange::new(start, self.cursor.offset()),
         });
     }
-    fn lex_token(&mut self, start: TextSize) -> TokenKind {
+    fn lex_token(&mut self, start: TextSize, mata_end: bool) -> TokenKind {
         use TokenKind as K;
         let Some(ch) = self.cursor.first() else {
             return K::EndOfFile;
@@ -202,7 +207,7 @@ impl<'src> Lexer<'src> {
                 return K::Newline;
             }
             let continued = std::mem::take(&mut self.continuation);
-            return if continued || self.delimiter == Delimiter::Semicolon {
+            return if continued || self.delimiter == Delimiter::Semicolon && !mata_end {
                 K::NonLogicalNewline
             } else {
                 K::Newline
@@ -591,6 +596,7 @@ impl<'src> Lexer<'src> {
         }
         let mut found = false;
         let mut depth = usize::from(braced);
+        let mut needs_semicolon = braced && self.delimiter == Delimiter::Semicolon;
         let mut continued = false;
         let mut triple = None;
         while !self.cursor.rest().is_empty() {
@@ -624,6 +630,9 @@ impl<'src> Lexer<'src> {
                             || self.delimiter == Delimiter::Semicolon && rest.starts_with(';')
                     })
                 {
+                    if needs_semicolon {
+                        self.error(ParseErrorType::MissingSemicolon, start);
+                    }
                     found = true;
                     break;
                 }
@@ -670,6 +679,7 @@ impl<'src> Lexer<'src> {
                     depth = depth.saturating_sub(1);
                     self.cursor.bump();
                 } else if self.delimiter == Delimiter::Semicolon && self.cursor.eat(";") {
+                    needs_semicolon = false;
                     break;
                 } else {
                     self.cursor.bump();

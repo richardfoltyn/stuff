@@ -35,7 +35,12 @@ impl<'src> TokenSource<'src> {
         self.lexer.accept_line_literal(token.range());
     }
 
-    pub(crate) fn statement(&mut self, tokens: &mut Vec<Token>, percent_macros: bool) -> Token {
+    pub(crate) fn statement(
+        &mut self,
+        tokens: &mut Vec<Token>,
+        percent_macros: bool,
+        mata_end: bool,
+    ) -> Token {
         tokens.clear();
         let mut embedded = None;
         let mut separated = true;
@@ -47,7 +52,9 @@ impl<'src> TokenSource<'src> {
                         && &self.source[option.range()] == "parse"
                         && &self.source[command.range()] == "gettoken"
             );
-            let kind = self.lexer.next_token(parse_characters, percent_macros);
+            let kind = self
+                .lexer
+                .next_token(parse_characters, percent_macros, mata_end);
             let token = self.lexer.current();
             if kind != TokenKind::EndOfFile {
                 self.tokens.push(token);
@@ -76,7 +83,14 @@ impl<'src> TokenSource<'src> {
                 if kind == TokenKind::Colon {
                     // A leading /// can defer the first inline code until
                     // the next physical line.
-                    embedded = self.inline_language(tokens);
+                    embedded = self.embedded_language(tokens);
+                } else if kind == TokenKind::Lbrace
+                    && self.delimiter() == Delimiter::Semicolon
+                    && self.embedded_language(tokens) == Some(ProtectedKind::Mata)
+                {
+                    // The first semicolon belongs to Mata. Hand off the body
+                    // immediately, before lexing any of it as Stata.
+                    return token;
                 }
             }
             if matches!(kind, TokenKind::Colon | TokenKind::NonLogicalNewline)
@@ -109,8 +123,8 @@ impl<'src> TokenSource<'src> {
         )
     }
 
-    fn inline_language(&self, tokens: &[Token]) -> Option<ProtectedKind> {
-        let [before @ .., name, _colon] = tokens else {
+    fn embedded_language(&self, tokens: &[Token]) -> Option<ProtectedKind> {
+        let [before @ .., name, _marker] = tokens else {
             return None;
         };
         let language = embedded_language(&self.keyword(*name))?;

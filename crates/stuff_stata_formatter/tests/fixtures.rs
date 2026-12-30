@@ -61,6 +61,16 @@ end
 }
 
 #[test]
+fn semicolon_delimited_mata_blocks_preserve_embedded_code() {
+    let source = "#delimit ;\nmata {\n x=1;\n   y=2;\n};\nquietly m {\n if (1) {\n  gen=42;\n }\n x=2\n}\ngenerate z=1;\n#delimit cr\n";
+    assert_format(
+        source,
+        &source.replace("z=1", "z = 1"),
+        &StataFormatOptions::default(),
+    );
+}
+
+#[test]
 fn inline_languages_keep_continuations_verbatim() {
     let source = r#"python: x = len('a') + ///
     len('"')

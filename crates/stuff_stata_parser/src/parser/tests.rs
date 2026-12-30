@@ -776,6 +776,41 @@ fn conditional_data_uses_protected_statement_boundaries() {
 }
 
 #[test]
+fn braced_mata_under_semicolon_delimiters() {
+    for (header, body, end) in [
+        ("mata {", "\n    x = 1;\n    y = 2;\n", "};"),
+        ("quietly mata {", "\n    x = 1;\n    y = 2\n", "}"),
+        ("m {", " x = 1; y = 2; ", "};"),
+        (
+            "if 1 quietly mata {",
+            "\n    if (1) {\n        gen = 42;\n    }\n    y = 2\n",
+            "}",
+        ),
+    ] {
+        let source = format!("#delimit ;\n{header}{body}{end}\ndisplay 1;");
+        let parsed = parse_module(&source).unwrap();
+        let [Stmt::Directive(_), block, Stmt::Command(next)] = parsed.suite().as_slice() else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[block.range()], format!("{header}{body}}}"));
+        assert_eq!(&source[next.range], "display 1");
+        let index = Indexer::from_tokens(parsed.tokens(), &source);
+        let [range] = index.protected_ranges() else {
+            panic!("{source}")
+        };
+        assert_eq!(&source[*range], body);
+        assert_eq!(index.statement_ranges().last(), Some(&next.range));
+    }
+    parse_module("#delimit ;\nmata {\nx = 1;\n}").unwrap();
+    assert_eq!(
+        parse_module("#delimit ;\nmata {\nx = 1\n}\ndisplay 1;")
+            .unwrap_err()
+            .error,
+        ParseErrorType::MissingSemicolon
+    );
+}
+
+#[test]
 fn mata_comments_and_block_terminators() {
     for (header, end) in [
         ("mata {", "}"),
