@@ -67,43 +67,51 @@ pub(super) fn bindings(
         }
     }
 
-    syntax
-        .options
-        .iter()
-        .map(|option| {
-            let spelling = &source[option.name];
-            if !spelling.is_ascii() {
+    let mut table = Vec::with_capacity(syntax.options.len());
+    for option in &syntax.options {
+        if let Some(argument) = option.argument {
+            // Reject optional arguments and dynamic specifications.
+            let spec = source[argument].strip_prefix('(')?.strip_suffix(')')?;
+            if !matches!(
+                spec.split_whitespace().next()?,
+                "integer" | "real" | "string" | "name" | "varname" | "varlist" | "numlist"
+            ) {
                 return None;
             }
-            let base = spelling
-                .strip_prefix("no")
-                .filter(|base| base.starts_with(|c: char| c.is_ascii_uppercase()))
-                .unwrap_or(spelling);
-            let required = base.bytes().take_while(u8::is_ascii_uppercase).count();
-            if base[required..].bytes().any(|c| c.is_ascii_uppercase()) {
-                return None;
-            }
-            if let Some(argument) = option.argument {
-                // Reject optional arguments and dynamic specifications.
-                let spec = source[argument].strip_prefix('(')?.strip_suffix(')')?;
-                if !matches!(
-                    spec.split_whitespace().next()?,
-                    "integer" | "real" | "string" | "name" | "varname" | "varlist" | "numlist"
-                ) {
-                    return None;
-                }
-            }
-            Some(OptionBinding {
-                name: spelling.to_ascii_lowercase(),
-                minimum: if required == 0 {
-                    spelling.len()
-                } else {
-                    spelling.len() - base.len() + required
-                },
-                argument: option.argument.is_some(),
-            })
-        })
-        .collect()
+        }
+        bind_option(&mut table, &source[option.name], option.argument.is_some())?;
+    }
+    Some(table)
+}
+
+fn bind_option(table: &mut Vec<OptionBinding>, spelling: &str, argument: bool) -> Option<()> {
+    if !spelling.is_ascii() || spelling == "no" {
+        return None;
+    }
+    // A lowercase no on a flag declares both forms. Both participate
+    // in abbreviation matching, even when the name is all lowercase.
+    let base = spelling
+        .strip_prefix("no")
+        .filter(|_| !argument)
+        .unwrap_or(spelling);
+    let required = base.bytes().take_while(u8::is_ascii_uppercase).count();
+    if base[required..].bytes().any(|c| c.is_ascii_uppercase()) {
+        return None;
+    }
+    let minimum = if required == 0 { base.len() } else { required };
+    if base != spelling {
+        table.push(OptionBinding {
+            name: spelling.to_ascii_lowercase(),
+            minimum: 2 + minimum,
+            argument: false,
+        });
+    }
+    table.push(OptionBinding {
+        name: base.to_ascii_lowercase(),
+        minimum,
+        argument,
+    });
+    Some(())
 }
 
 pub(super) fn resolve_option<'a>(
@@ -132,6 +140,29 @@ pub(super) fn resolve_option<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn negation_only_applies_to_lowercase_no_on_flags() {
+        for spelling in ["noDETAIL", "nodetail"] {
+            let mut table = Vec::new();
+            bind_option(&mut table, spelling, false).unwrap();
+            for name in ["detail", "nodetail"] {
+                assert_eq!(resolve_option(&table, name, false), Some(name));
+            }
+            for name in ["det", "nodet"] {
+                assert_eq!(resolve_option(&table, name, false), None);
+            }
+        }
+        let mut table = Vec::new();
+        bind_option(&mut table, "NOdetail", false).unwrap();
+        assert_eq!(resolve_option(&table, "no", false), Some("nodetail"));
+        assert_eq!(resolve_option(&table, "detail", false), None);
+        bind_option(&mut table, "noopt", true).unwrap();
+        assert_eq!(resolve_option(&table, "noopt", true), Some("noopt"));
+        assert_eq!(resolve_option(&table, "opt", true), None);
+        assert!(bind_option(&mut table, "noOpt", true).is_none());
+        assert!(bind_option(&mut table, "no", false).is_none());
+    }
 
     #[test]
     fn option_expansion_requires_a_unique_target() {

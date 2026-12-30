@@ -447,6 +447,20 @@ sum reg [aw=w], d
             ("FOObar(integer 1) Foo", "foo(2)", "foobar(2)"),
             ("FOObar Foo(integer 1)", "fo(2)", "foo(2)"),
             ("FOObar Foo(integer 1)", "foo(2)", "foo(2)"),
+            ("noDetail Data", "d", "d"),
+            ("Data noDetail", "d", "d"),
+            ("noDetail Data", "da", "data"),
+            ("noDetail Data", "det", "detail"),
+            ("noDetail Data", "nod", "nodetail"),
+            ("noDetail Data", "data", "data"),
+            ("nodetail DETail2", "detail", "detail"),
+            ("nodetail DETail2", "detail2", "detail2"),
+            ("nodetail DETail2", "nodetail", "nodetail"),
+            ("noDETAIL", "det", "det"),
+            ("NOdetail", "no", "nodetail"),
+            ("NOFoo", "nof", "nofoo"),
+            ("no Data", "d", "d"),
+            ("noOpt(integer 1)", "noo(2)", "noo(2)"),
         ] {
             let program = format!("program define demo\nsyntax [, {options}]\nend\n");
             let source = format!("{program}demo, {call}\n");
