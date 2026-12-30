@@ -148,7 +148,8 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
     let mut plots = node.plots.iter().peekable();
     let first_option = node.options.first().map(Ranged::start);
     let mut assignment = None;
-    for token in f.context().significant(args) {
+    let mut tokens = f.context().significant(args).peekable();
+    while let Some(token) = tokens.next() {
         let start = token.start();
         if start < f.context().cursor {
             continue;
@@ -175,9 +176,8 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
             && &source[token.range()] == "if"
             && let Some(expr) = &node.qualifier
             && !f.context().preserve_line_breaks
-            && f.context()
-                .significant(TextRange::new(token.end(), args.end()))
-                .next()
+            && tokens
+                .peek()
                 .is_some_and(|next| next.start() == expr.start())
         {
             if matches!(expr, Expr::BinOp(binary) if matches!(binary.op, Operator::And | Operator::Or))
@@ -206,8 +206,18 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
             && in_range.start() == start
         {
             piece(in_range.range, Separator::Soft, f)?;
-        } else if let Some(range) = node.using.filter(|r| r.start() == start) {
-            piece(range, Separator::Space, f)?;
+        } else if let Some(path) = node.using
+            && tokens
+                .peek()
+                .is_some_and(|next| next.start() == path.start())
+        {
+            // The token immediately before the filename is the using keyword.
+            // Let the whole clause fit against the last line of wrapped arguments.
+            group(&format_with(|f| {
+                piece(token.range(), Separator::Soft, f)?;
+                piece(path, Separator::Space, f)
+            }))
+            .fmt(f)?;
         } else {
             let separator = match token.kind() {
                 K::Comma if first_option.is_some() => Separator::Tight,
@@ -215,10 +225,7 @@ fn arguments(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> For
                 K::Name if node.assignment.is_some() && node.subcommand == Some(token.range()) => {
                     Separator::Space
                 }
-                K::Name
-                    if &source[token.range()] == "if" && node.qualifier.is_some()
-                        || &source[token.range()] == "using" && node.using.is_some() =>
-                {
+                K::Name if &source[token.range()] == "if" && node.qualifier.is_some() => {
                     Separator::Soft
                 }
                 _ => Separator::Keep,

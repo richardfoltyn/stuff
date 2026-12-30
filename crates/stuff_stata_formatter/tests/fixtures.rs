@@ -725,6 +725,33 @@ fn short_final_continuations() {
 }
 
 #[test]
+fn using_after_wrapped_arguments() {
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(80).unwrap());
+    let head = "use first second third fourth fifth sixth seventh eighth ninth ///\n    tenth eleventh twelfth";
+    let clause = r#"using "${INPUT_FILE}""#;
+    for suffix in ["", ", clear", ", clear nolabel"] {
+        let expected = format!("{head} {clause}{suffix}\n");
+        let split = format!("{head} ///\n    {clause}{suffix}\n");
+        assert_format(&expected, &expected, &options);
+        assert_format(&split, &expected, &options);
+    }
+
+    let long = r#"using "${INPUT_FILE}/long/long/path/observations.dta", clear"#;
+    assert_format(
+        &format!("{head} {long}\n"),
+        &format!("{head} ///\n    {long}\n"),
+        &options,
+    );
+    for source in [
+        "merge 1:1 first second /// ids\n    third fourth using \"records.dta\", nogen keep(master)\n",
+        "use x y /// before using\n    using \"data.dta\", clear\n",
+        "#d ;\nuse x y\n    using \"data.dta\", clear\n    ;\n#d cr\n",
+    ] {
+        assert_format(source, source, &options);
+    }
+}
+
+#[test]
 fn first_option_after_wrapped_arguments() {
     let head = "    tabulate model_id_name treatment";
     let qualifier = r#"if system_prompt_id_name == "`prt'" & valid_response,"#;
