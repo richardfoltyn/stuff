@@ -958,6 +958,10 @@ fn command_text_and_local_calls() {
     for input in [
         "regress y   x [pw = z],   level(95)\nassert e(cmdline) != \"\"\n",
         "quietly regress y [aw=1+y]\ndisplay \"`e(wexp)'\"\n",
+        "reg y   x [aw=w+1]\ndisplay \"`: di e(cmdline)'\"\n",
+        "reg y   x [aw=w+1]\nlocal text `=e(cmd/*c*/line)'\n",
+        "reg y x [aw=w+1]\ndisplay \"`: di e(wexp)'\"\n",
+        "reg y x [aw=w+1]\nlocal n `=length(e(w/*c*/exp))'\n",
         "quietly regress y [aw = 1+y]\ndisplay e(w/* split */exp)\n",
         "quietly regress price mpg [pw = weight]\nlocal field cmdline\nassert strpos(e(`field'), \"[pw=\") > 0\n",
         "quietly regress price mpg [pw = weight]\ndisplay \"`e(`field')'\"\n",

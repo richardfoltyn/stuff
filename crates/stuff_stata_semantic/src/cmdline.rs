@@ -84,31 +84,43 @@ impl StoredResultReads {
     // the whole read in one token. A literal string like "e(`name')" only
     // constructs a name, while "`e(`name')'" actually looks up the result.
     fn embedded(&mut self, text: &str, kind: TokenKind, pos: TextSize) {
-        if kind == TokenKind::LocalMacro
-            && text.contains("/*")
-            && (text.contains("`e") || text.contains("`r"))
-        {
-            self.cmdline = Some(pos);
-        }
+        let stripped;
+        let text = if kind == TokenKind::LocalMacro && text.contains("/*") {
+            stripped = without_block_comments(text);
+            &stripped
+        } else {
+            text
+        };
+        // In strings, only direct expansions or evaluated and extended
+        // macros can read results. Search the prefix just once per string.
+        let expansion = if kind == TokenKind::String {
+            text.as_bytes()
+                .windows(2)
+                .position(|pair| matches!(pair, b"`=" | b"`:"))
+                .unwrap_or(text.len())
+        } else {
+            0
+        };
         for marker in ["e(", "r("] {
             for (index, _) in text.match_indices(marker) {
                 let before = &text[..index];
                 if before.ends_with(|c: char| c.is_alphanumeric() || c == '_')
-                    || kind == TokenKind::String && !before.ends_with('`') && !before.contains("`=")
+                    || index < expansion && !before.ends_with('`')
                 {
                     continue;
                 }
                 let tail = &text[index + marker.len()..];
-                let key = tail.split(')').next().unwrap_or_default().trim();
+                // Stop at a nested call as well, so even repeated incomplete
+                // markers cannot make the scan quadratic.
+                let end = tail.find(['(', ')', '`', '$']).unwrap_or(tail.len());
+                let key = tail[..end].trim();
                 if kind == TokenKind::LocalMacro && key.contains("///") {
                     // A continuation can hide the key, even behind an
                     // annotation containing a closing parenthesis.
                     self.cmdline = Some(pos);
                     self.wexp = Some(pos);
-                } else if let Some((prefix, _)) = key.split_once(['`', '$']) {
-                    self.key(prefix.trim_end(), true, pos);
                 } else {
-                    self.key(key, false, pos);
+                    self.key(key, tail[end..].starts_with(['`', '$']), pos);
                 }
             }
         }
@@ -147,8 +159,90 @@ impl StoredResultReads {
     }
 }
 
+// Stata removes nested block comments before expanding a local macro.
+// Quotes and block delimiters in a line comment have no effect.
+fn without_block_comments(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut depth = 0;
+    let mut quoted = false;
+    let mut slash_allowed = false;
+    while let Some(c) = chars.next() {
+        if !quoted && c == '/' && chars.next_if_eq(&'*').is_some() {
+            depth += 1;
+        } else if depth > 0 {
+            if c == '*' && chars.next_if_eq(&'/').is_some() {
+                depth -= 1;
+            }
+        } else if !quoted && slash_allowed && c == '/' && chars.next_if_eq(&'/').is_some() {
+            result.push_str("//");
+            result.extend(chars.by_ref().take_while(|c| !matches!(c, '\r' | '\n')));
+            result.push('\n');
+            continue;
+        } else {
+            if c == '"' {
+                quoted = !quoted;
+            }
+            result.push(c);
+        }
+        slash_allowed = c.is_whitespace();
+    }
+    result
+}
+
 /// The last source position where a command may still be observed.
 #[must_use]
 pub fn last_cmdline_read(module: &ModModule, tokens: &Tokens, source: &str) -> Option<TextSize> {
     StoredResultReads::from_tokens(module, tokens, source).last_cmdline_read()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_result_keys() {
+        let pos = TextSize::new(1);
+        for (text, kind, cmdline, weight) in [
+            ("`e(w/*c*/exp)'", TokenKind::LocalMacro, false, true),
+            (
+                "`=length(r(w/* /*)*/ */exp))'",
+                TokenKind::LocalMacro,
+                false,
+                true,
+            ),
+            (
+                "`: di e/*x*/(cmd/*)*/line)'",
+                TokenKind::LocalMacro,
+                true,
+                false,
+            ),
+            (
+                "`=e(o/*cmdline*/ther)'",
+                TokenKind::LocalMacro,
+                false,
+                false,
+            ),
+            (
+                "`=length(\"/*\") + e(w/*c*/exp)'",
+                TokenKind::LocalMacro,
+                false,
+                true,
+            ),
+            ("\"`: di r(cmdline)'\"", TokenKind::String, true, false),
+            ("\"`: di e(wexp)'\"", TokenKind::String, false, true),
+            ("\"`e(cmd/*c*/line)'\"", TokenKind::String, false, false),
+            (
+                "\"e(cmdline) `: di r(wexp)'\"",
+                TokenKind::String,
+                false,
+                true,
+            ),
+        ] {
+            let mut reads = StoredResultReads::default();
+            reads.embedded(text, kind, pos);
+            assert_eq!(reads.last_cmdline_read(), cmdline.then_some(pos), "{text}");
+            assert_eq!(reads.observes_weight(TextSize::default()), weight, "{text}");
+        }
+    }
 }
