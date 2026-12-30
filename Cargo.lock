@@ -1213,10 +1213,12 @@ name = "stuff_workspace"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "dunce",
  "ignore",
  "serde",
  "stuff_linter",
  "stuff_stata_formatter",
+ "tempfile",
  "toml",
 ]
 

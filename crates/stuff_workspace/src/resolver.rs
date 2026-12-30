@@ -12,7 +12,7 @@ use std::{
     sync::Mutex,
 };
 use stuff_linter::{
-    fs::{matches_target, normalize_path},
+    fs::{matches_target, normalize_path, path_for_match},
     registry::Rule,
     settings::{LinterSettings, types::FilePattern},
 };
@@ -84,6 +84,12 @@ impl Project {
         self.config_path.as_deref()
     }
 
+    fn config_directory(&self) -> Option<Cow<'_, Path>> {
+        self.config_path()
+            .and_then(Path::parent)
+            .map(path_for_match)
+    }
+
     fn matches_exclusion(&self, path: &Path, patterns: &[FilePattern]) -> bool {
         if patterns.is_empty() {
             return false;
@@ -91,12 +97,14 @@ impl Project {
         // An explicit --config resolves patterns relative to the working
         // directory. Outside it, bound the search at the config directory
         // if possible, otherwise check just the leaf.
-        let project_root = &self.settings.file_resolver.project_root;
-        let root = if path.starts_with(project_root) {
-            Some(project_root.as_path())
+        let path = path_for_match(path);
+        let project_root = path_for_match(&self.settings.file_resolver.project_root);
+        let config_dir = self.config_directory();
+        let root = if path.starts_with(&project_root) {
+            Some(project_root.as_ref())
         } else {
-            self.config_path()
-                .and_then(Path::parent)
+            config_dir
+                .as_deref()
                 .filter(|root| path.starts_with(root))
                 .or_else(|| path.parent())
         };
@@ -129,8 +137,7 @@ pub fn resolve_root_settings(
     while let Some(file) = next {
         // A linked config inherits the directory of its lexical name. Use
         // the canonical identity only to detect cycles through other links.
-        let identity = file
-            .canonicalize()
+        let identity = dunce::canonicalize(&file)
             .with_context(|| format!("Failed to load configuration {}", file.display()))?;
         ensure!(
             seen.insert(identity),
@@ -201,10 +208,11 @@ impl<'a> Resolver<'a> {
         if !path.is_absolute() || (self.projects.is_empty() && self.fallback.is_none()) {
             return &self.root.project;
         }
-        let invocation = self.root.project.config_path().and_then(Path::parent);
-        path.ancestors()
+        let invocation = self.root.project.config_directory();
+        path_for_match(path)
+            .ancestors()
             .find_map(|dir| {
-                if Some(dir) == invocation {
+                if Some(dir) == invocation.as_deref() {
                     Some(&self.root.project)
                 } else {
                     self.projects.get(dir)
@@ -224,12 +232,12 @@ impl<'a> Resolver<'a> {
     ) -> Result<Option<PathBuf>> {
         self.discover(path, true, transformer)?;
         if !self.included(path) {
-            if let Ok(target) = input.canonicalize() {
+            if let Ok(target) = dunce::canonicalize(input) {
                 excluded.insert(target);
             }
             return Ok(None);
         }
-        let target = match input.canonicalize() {
+        let target = match dunce::canonicalize(input) {
             Ok(target) => target,
             Err(error) => {
                 errors.insert(path.to_owned(), error.to_string());
@@ -295,13 +303,14 @@ impl<'a> Resolver<'a> {
             settings_toml(path)
         };
         if let Some(config) = config {
-            let directory = config.parent().context("Missing configuration directory")?;
-            if !self.projects.contains_key(directory)
-                && self.root.project.config_path() != Some(&config)
+            let directory =
+                path_for_match(config.parent().context("Missing configuration directory")?);
+            if !self.projects.contains_key(directory.as_ref())
+                && self.root.project.config_directory().as_deref() != Some(directory.as_ref())
             {
                 let project =
                     resolve_root_settings(&config, transformer, ConfigurationOrigin::Ancestor)?;
-                self.projects.insert(directory.to_owned(), project);
+                self.projects.insert(directory.into_owned(), project);
             }
         }
         Ok(())
@@ -400,12 +409,15 @@ impl ResolvedFile {
             _ => &[],
         };
         let target = self.target();
-        (target != self.path()).then_some(target).into_iter().chain(
-            additional
-                .iter()
-                .map(|(path, _)| path.as_path())
-                .filter(move |&path| path != target),
-        )
+        (!matches_target(self.path(), target))
+            .then_some(target)
+            .into_iter()
+            .chain(
+                additional
+                    .iter()
+                    .map(|(path, _)| path.as_path())
+                    .filter(move |&path| !matches_target(path, target)),
+            )
     }
 
     /// A link must not re-enable a rule or auto-fix disabled on its target.
@@ -445,7 +457,7 @@ pub fn project_file_at_path(
     if !resolver.included(&path) {
         return Ok(None);
     }
-    let target = match input.canonicalize() {
+    let target = match dunce::canonicalize(input) {
         Ok(target) => target,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(Some(ResolvedFile::Root(path)));
@@ -502,7 +514,7 @@ fn visit_entry(
                 names.extend(
                     paths
                         .iter()
-                        .filter(|p| *p != root)
+                        .filter(|p| !matches_target(p, root))
                         .map(|p| p.join(relative)),
                 );
             }
@@ -613,14 +625,14 @@ pub fn project_files_in_path<'a>(
         }
     }
     let mut pending = Walks::new();
-    for (target, paths) in &directories {
+    directories.retain(|target, paths| {
         let options = WalkOptions {
-            respect_gitignore: resolver.respect_gitignore(target, paths),
-            direct: paths.contains(target),
+            respect_gitignore: resolver.respect_gitignore(target, paths.iter()),
+            direct: paths.iter().any(|path| matches_target(path, target)),
         };
         pending.entry(options).or_default().insert(target.clone());
-    }
-    directories.retain(|target, paths| paths.len() > 1 || !paths.contains(target));
+        paths.len() > 1 || !options.direct
+    });
     while let Some((options, mut roots)) = pending.pop_first()
         && let Some(first) = roots.pop_first()
     {
@@ -687,6 +699,69 @@ pub fn project_files_in_path<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    struct NoOpTransformer;
+
+    impl ConfigurationTransformer for NoOpTransformer {
+        fn transform(&self, configuration: Configuration) -> Configuration {
+            configuration
+        }
+    }
+
+    #[test]
+    fn walk_reuses_ancestor_and_nested_projects() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let outer = dunce::canonicalize(temp.path())?;
+        let subdir = outer.join("project");
+        let nested = subdir.join("nested");
+        let file = subdir.join("build").join("a.do");
+        fs::create_dir_all(subdir.join("build"))?;
+        fs::create_dir_all(&nested)?;
+        fs::write(outer.join("stuff.toml"), "exclude = []")?;
+        fs::write(nested.join("stuff.toml"), "")?;
+        fs::write(&file, "sum x\n")?;
+        let root = RootProject {
+            strategy: StuffDiscoveryStrategy::Hierarchical,
+            project: Project::resolve(
+                Configuration::default(),
+                &std::env::current_dir()?,
+                &NoOpTransformer,
+            )?,
+        };
+        let (files, resolver) =
+            project_files_in_path(&[subdir], &root, &NoOpTransformer)?.into_files()?;
+        assert_eq!(files.len(), 1);
+        assert!(matches!(&files[0], ResolvedFile::Nested(path) if path == &file));
+        assert_eq!(
+            resolver.projects.into_keys().collect::<Vec<_>>(),
+            [outer, nested]
+        );
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn verbatim_targets_share_patterns_and_aliases() -> Result<()> {
+        for (root, verbatim) in [
+            (r"C:\project", r"\\?\C:\project"),
+            (r"\\server\share\project", r"\\?\UNC\server\share\project"),
+        ] {
+            let root = Path::new(root);
+            let target = Path::new(verbatim).join(r"vendor\a.do");
+            let project = Project::resolve(Configuration::default(), root, &NoOpTransformer)?;
+            for pattern in ["vendor", "vendor/*.do"] {
+                assert!(project.matches_exclusion(&target, &[FilePattern::new(pattern, root)?]));
+            }
+            let link = root.join("z.do");
+            let file = ResolvedFile::from_candidates(
+                target,
+                BTreeMap::from([(root.join(r"vendor\a.do"), true), (link.clone(), true)]),
+            );
+            assert_eq!(file.other_paths().collect::<Vec<_>>(), [link.as_path()]);
+        }
+        Ok(())
+    }
 
     #[test]
     fn rooted_exclusion() {

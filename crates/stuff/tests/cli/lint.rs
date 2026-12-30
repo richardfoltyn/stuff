@@ -575,17 +575,56 @@ fn normalize_paths_before_matching_patterns() {
     test.run(&["check", "project[01]"], b"", 0);
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn honor_both_names_of_explicit_symlinks() {
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_file as symlink;
     let test = CliTest::new();
     let input = "if 1 {\nsummarize x [aw=w]\n}\n";
     test.write("data/real.do", input);
     test.write("alias/stuff.toml", "indent-width=2\n");
     let real = test.0.join("data/real.do");
     let link = test.0.join("alias/link.do");
-    symlink(&real, &link).unwrap();
+    let result = symlink(&real, &link);
+    // Creating file links requires developer mode or the symlink privilege.
+    #[cfg(windows)]
+    if result
+        .as_ref()
+        .is_err_and(|error| error.raw_os_error() == Some(1314))
+    {
+        return;
+    }
+    result.unwrap();
+    test.write(
+        "config.toml",
+        "[lint]\nexclude=['data']\n[format]\nexclude=['data/*.do']\n",
+    );
+    for (flag, value) in [
+        ("--config", "config.toml"),
+        ("--exclude", "data/*.do"),
+        ("--per-file-ignores", "data/*.do:ABR003"),
+    ] {
+        test.run(&["check", flag, value, "alias/link.do"], b"", 0);
+    }
+    test.run(
+        &["format", "--check", "--config=config.toml", "alias/link.do"],
+        b"",
+        0,
+    );
+    let report = test.run(
+        &["check", "--show-settings", "data/real.do", "alias/link.do"],
+        b"",
+        0,
+    );
+    let settings = String::from_utf8(report.stdout).unwrap();
+    assert_eq!(
+        settings.matches("Also applying restrictions for:").count(),
+        1
+    );
+    assert!(settings.contains(&real.display().to_string()));
     for path in ["alias/link.do", "data/real.do"] {
         test.run(
             &[
