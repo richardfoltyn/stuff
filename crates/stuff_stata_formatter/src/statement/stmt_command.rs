@@ -5,7 +5,7 @@ use crate::{
     expression::{FormatExpr, FormatExprContinuation},
     options::MagicTrailingSemicolon,
     other::{
-        option_argument::{FormatOptionArgument, options},
+        option_argument::{FormatOptionArgument, option_continuation, options},
         plot::FormatPlot,
         weight::FormatWeight,
     },
@@ -104,10 +104,7 @@ fn arguments_with_options(
         format_with(|f| FormatOptionArgument(Separator::Soft).fmt_fields(second, f)).memoized();
     let rest = format_with(|f: &mut StataFormatter| {
         for item in rest {
-            group(&format_with(|f| {
-                FormatOptionArgument(Separator::Soft).fmt_fields(item, f)
-            }))
-            .fmt(f)?;
+            option_continuation(item, f)?;
         }
         Ok(())
     })
@@ -348,12 +345,13 @@ fn syntax(node: &StmtCommand, args: TextRange, f: &mut StataFormatter) -> Format
             continue;
         }
         if let Some(option) = options.next_if(|opt| opt.start() == start) {
-            let sep = if previous == Some(K::Lsqb) {
-                Separator::Tight
-            } else {
-                Separator::Soft
-            };
-            FormatOptionArgument(sep).fmt_fields(option, f)?;
+            // Punctuation starts a new run. Only consecutive options can
+            // share a continuation without crossing declaration brackets.
+            match previous {
+                Some(K::Name) => option_continuation(option, f)?,
+                Some(K::Lsqb) => FormatOptionArgument(Separator::Tight).fmt_fields(option, f)?,
+                _ => FormatOptionArgument(Separator::Soft).fmt_fields(option, f)?,
+            }
             previous = Some(K::Name);
             continue;
         }

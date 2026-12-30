@@ -725,6 +725,74 @@ fn short_final_continuations() {
 }
 
 #[test]
+fn syntax_options_fill_continuations() {
+    let options = "generate(name) age_lb(integer) age_ub(integer) nquantiles(integer)";
+    let declaration = |gap: &str, items: &str| {
+        format!("program define example\n    syntax varname,{gap}{items}\nend\n")
+    };
+    let gap = " ///\n        ";
+    let compact = declaration(" ", options);
+    let wrapped = declaration(gap, options);
+    let expanded = declaration(gap, &options.replace(' ', gap));
+    // The first two options occupy 38 columns plus four for the next marker.
+    let split = wrapped.replace(" age_ub", &format!("{gap}age_ub"));
+    let boundary = split.replace(" nquantiles", &format!("{gap}nquantiles"));
+    for (width, expected) in [
+        (41, &expanded),
+        (42, &boundary),
+        (43, &split),
+        (80, &wrapped),
+        (85, &wrapped),
+        (86, &compact),
+    ] {
+        let settings =
+            StataFormatOptions::default().with_line_width(LineWidth::try_from(width).unwrap());
+        for source in [&compact, &expanded] {
+            assert_format(source, expected, &settings);
+        }
+    }
+}
+
+#[test]
+fn syntax_options_keep_declaration_boundaries() {
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(80).unwrap());
+    let expected = r"program define example
+    syntax varname [, ///
+        generate(name) age_lb(integer) age_ub(integer) nquantiles(integer)]
+    syntax varname [aw pw/], ///
+        generate(name) age_lb(integer) ///
+        [age_ub(integer) nquantiles(integer) *]
+    syntax varname, ///
+        generate(name) age_lb(integer) /// keep
+        age_ub(integer) nquantiles(integer)
+end
+";
+    assert_format(&expected.replace(" ///\n        ", " "), expected, &options);
+    let authored = "#delimit ;\nsyntax varname,\n    generate(name)\n    age_lb(integer)\n    age_ub(integer)\n    nquantiles(integer)\n    ;\n#delimit cr\n";
+    assert_format(authored, authored, &options);
+}
+
+#[test]
+fn shared_option_continuations() {
+    let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(55).unwrap());
+    for head in ["syntax varname,", "regress outcome predictor,"] {
+        let items = "noconstant noheader notable noomitted baselevels";
+        assert_format(
+            &format!("{head} {items}\n"),
+            &format!("{head} ///\n    {items}\n"),
+            &options,
+        );
+    }
+    // At 53 columns msize(tiny) would fit only without the following marker.
+    let plot = "twoway ///\n    (scatter y x, mcolor(navy) msymbol(o) ///\n    msize(tiny) mlwidth(none))\n";
+    assert_format(
+        &plot.replace(" ///\n    ", " "),
+        plot,
+        &options.with_line_width(LineWidth::try_from(53).unwrap()),
+    );
+}
+
+#[test]
 fn using_after_wrapped_arguments() {
     let options = StataFormatOptions::default().with_line_width(LineWidth::try_from(80).unwrap());
     let head = "use first second third fourth fifth sixth seventh eighth ninth ///\n    tenth eleventh twelfth";

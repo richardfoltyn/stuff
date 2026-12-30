@@ -1,7 +1,6 @@
 use crate::{
     FormatNodeRule, StataFormatter,
     builders::{Separator, piece},
-    comments::between,
 };
 use ruff_formatter::prelude::*;
 use ruff_text_size::{Ranged, TextRange};
@@ -55,38 +54,28 @@ impl FormatNodeRule<OptionArgument> for FormatOptionArgument {
     }
 }
 
-/// A normal option list fills as many options as will fit per continuation.
-/// Separators with attached comments must stay outside the fill.
+/// Group a break with its option so the printer also measures the next
+/// continuation marker and any closing punctuation before deciding to fit it.
+pub(crate) fn option_continuation(
+    item: &OptionArgument,
+    f: &mut StataFormatter,
+) -> FormatResult<()> {
+    group(&format_with(|f| {
+        FormatOptionArgument(Separator::Soft).fmt_fields(item, f)
+    }))
+    .fmt(f)
+}
+
 pub(crate) fn options(
     items: &[OptionArgument],
     first: Separator,
     f: &mut StataFormatter,
 ) -> FormatResult<()> {
-    let Some(head) = items.first() else {
-        return Ok(());
-    };
-    let source = f.context().source();
-    if f.context().preserve_line_breaks
-        || f.context()
-            .comments
-            .in_gap(head.range.cover(items.last().unwrap().range))
-            .iter()
-            .any(|&r| source[r].trim_end() != "///")
-    {
-        for (i, item) in items.iter().enumerate() {
-            FormatOptionArgument(if i == 0 { first } else { Separator::Soft })
-                .fmt_fields(item, f)?;
+    if let Some((head, rest)) = items.split_first() {
+        FormatOptionArgument(first).fmt_fields(head, f)?;
+        for item in rest {
+            option_continuation(item, f)?;
         }
-        return Ok(());
     }
-    between(TextRange::new(f.context().cursor, head.start()), first, f)?;
-    f.context_mut().cursor = head.start();
-    let mut fill = f.fill();
-    for item in items {
-        fill.entry(
-            &Separator::Soft,
-            &format_with(|f| FormatOptionArgument(Separator::Tight).fmt_fields(item, f)),
-        );
-    }
-    fill.finish()
+    Ok(())
 }
