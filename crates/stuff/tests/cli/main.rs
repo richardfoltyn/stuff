@@ -13,6 +13,16 @@ mod ssc;
 mod version;
 
 fn command() -> Command {
+    // Reuse the CLI and LSP tests against the executable extracted from a release archive.
+    if let Some(binary) = std::env::var_os("STUFF_TEST_BINARY") {
+        assert!(std::path::Path::new(&binary).is_absolute());
+        let mut cmd = Command::new(binary);
+        cmd.env_clear();
+        #[cfg(windows)]
+        cmd.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
+        return cmd;
+    }
+
     let mut cmd = common::stuff_command();
     for key in [
         "STUFF_CACHE_DIR",

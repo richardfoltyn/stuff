@@ -1,4 +1,4 @@
-//! The Stuff language server. Adapted from Ruff 0.17.7 (see LICENSE-RUFF).
+//! The Stuff language server. Adapted from Ruff 0.17.7 (see THIRD-PARTY-LICENSES.txt).
 //!
 //! `stuff server` exchanges LSP messages over stdio. Clients synchronize local
 //! `.do` and `.ado` buffers with language ID `stata` through `textDocument/didOpen`,

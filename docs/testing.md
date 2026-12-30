@@ -22,6 +22,18 @@ The [Docker checks for Windows x64 and Linux ARM64](../scripts/README.md) are op
 
 ---
 
+## Continuous integration
+
+The [Build binaries workflow](../.github/workflows/build-binaries.yml) runs on pushes to `main`, pull requests targeting `main` and tags matching `v*`. You can also start it manually. A new push to `main` or an update to a pull request cancels the previous run for that branch or pull request. Tag runs finish independently.
+
+Each of the [six supported platforms](releases.md#supported-platforms) has a native runner. Each job checks the runner architecture and Rust host, runs the offline workspace suite and builds the release executable. Linux x64 also runs rustfmt and Clippy. A failure on one platform leaves the other jobs running.
+
+Each job uploads its archive, downloads it again and verifies the checksum, contents, executable format and CPU architecture. It sets `STUFF_TEST_BINARY` to the absolute path of the extracted executable and reruns the CLI version and server tests in a clean environment. The server tests compare edits to unsaved buffers with CLI output and check that files on disk stay unchanged.
+
+Both Linux jobs build in manylinux 2.28 containers, check that the executable requires no GLIBC symbols newer than 2.28 and run the extracted binary on AlmaLinux 8 with glibc 2.28. Both Windows jobs check that the executable links the Visual C++ runtime statically.
+
+---
+
 ## Unit tests
 
 Unit tests live in each crate's `src/` tree. The `--lib` flag selects library targets across the workspace. The `stuff` executable has a separate binary target with no unit tests of its own.

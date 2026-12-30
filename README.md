@@ -69,4 +69,4 @@ The [testing guide](docs/testing.md) covers the offline Rust suite, individual t
 
 ## License
 
-Stuff uses the [MIT License](LICENSE.txt). Portions adapted from Ruff retain [Ruff's MIT notice](LICENSE-RUFF). [SSC test fixtures](tests/fixtures/ssc/) retain their own licenses.
+Stuff uses the [MIT License](LICENSE.txt). See [third-party licenses](THIRD-PARTY-LICENSES.txt) for Ruff and the SSC test fixtures.

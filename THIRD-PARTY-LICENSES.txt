@@ -1,3 +1,11 @@
+Third-party licenses
+
+Ruff
+----
+
+Stuff includes code adapted from Ruff 0.17.7.
+https://github.com/astral-sh/ruff/tree/0.17.7
+
 MIT License
 
 Copyright (c) 2022 Charles Marsh
@@ -21,3 +29,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+SSC test fixtures
+-----------------
+
+The test suite includes Stata packages from the Statistical Software
+Components (SSC) archive. Each package retains its own license and notices
+in tests/fixtures/ssc/<package>/. See tests/fixtures/ssc/manifest.toml for
+authors, sources, versions and licenses.
+
+Stata tests adapted from SSC examples identify the original authors and
+licenses in their file headers under tests/fixtures/stata/. The release
+executable and binary archives exclude the test fixtures.
