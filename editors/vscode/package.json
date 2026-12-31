@@ -18,12 +18,15 @@
     "vscode": "^1.91.0"
   },
   "categories": [
+    "Linters",
     "Formatters"
   ],
   "keywords": [
     "stata",
     "do",
-    "ado"
+    "ado",
+    "linting",
+    "formatting"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -85,7 +88,7 @@
           "type": "boolean",
           "scope": "window",
           "default": true,
-          "markdownDescription": "Offer the `source.fixAll.stuff` code action, including on save. The manual **Stuff: Fix all auto-fixable problems** command remains available."
+          "markdownDescription": "Offer the `source.fixAll.stuff` code action, including on save. The manual *Fix all auto-fixable problems* command remains available."
         },
         "stuff.path": {
           "type": "array",
