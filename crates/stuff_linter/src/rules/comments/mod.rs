@@ -117,7 +117,11 @@ mod tests {
     #[test]
     fn star_comment_skips_section_fences() {
         let settings = LinterSettings::for_rule(Rule::StarComment);
-        let source = "*******************\n*  -----------\n\t*\t══ \t\n***\n";
+        let source = concat!(
+            "*******************\n*  -----------\n\t*\t══ \t\n***\n",
+            "***A\n    *** Heading\n*******GLOBAL\n***** Table 3***\n",
+            "********************************DEFINE GLOBALS********************************\n",
+        );
         let result = lint_only(Path::new("-"), &settings, Noqa::Enabled, source);
         assert!(result.diagnostics.is_empty());
         let fixed = lint_fix(
@@ -125,10 +129,13 @@ mod tests {
             Noqa::Enabled,
             UnsafeFixes::Hint,
             &settings,
-            "***\n**\n*\n* x\n* --=\n",
+            "***\n*FIGURE 1\n** Heading\n* ** Heading\n**\n*\n* x\n* --=\n",
         )
         .unwrap();
-        assert_eq!(fixed.transformed, "***\n// *\n//\n// x\n// --=\n");
+        assert_eq!(
+            fixed.transformed,
+            "***\n// FIGURE 1\n// * Heading\n// ** Heading\n// *\n//\n// x\n// --=\n"
+        );
     }
 
     #[test]

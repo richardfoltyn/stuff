@@ -439,8 +439,8 @@ fn combined_workflow() {
         }
     }
     assert_eq!(count, 10);
-    assert_eq!(baseline, [860, 2, 36, 262]);
-    assert_eq!(baseline.iter().sum::<usize>(), 1160);
+    assert_eq!(baseline, [860, 2, 36, 259]);
+    assert_eq!(baseline.iter().sum::<usize>(), 1157);
 
     let mut snapshot = String::new();
     let mut ordered = sources;

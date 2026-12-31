@@ -272,6 +272,14 @@ fn section_fences_preserve_spacing_and_blank_lines() {
     assert_format(source, source, &options);
     let tabs = "\r\n\r\n\t//\t══ \t\r\n\r\n\r\n\r\n\t*\t--\t \r\n";
     assert_format(tabs, tabs, &options);
+    let headings =
+        "display 1\n\n\n\n  ***A \n\t*****\tRegressions\t ***\n\n\n    *** Heading\ndisplay 2\n";
+    assert_format(headings, headings, &options);
+    assert_format(
+        "    ** Heading\n    * ** Heading\n    //*** Heading\n",
+        "** Heading\n* ** Heading\n// *** Heading\n",
+        &options,
+    );
     assert_format(
         "display 1 //---  \n\n\n\n//-=-\n// \t\n//x \n",
         "display 1  // ---\n\n// -=-\n//\n// x\n",

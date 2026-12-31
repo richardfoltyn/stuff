@@ -12,6 +12,7 @@
 Stuff leaves ambiguous abbreviations alone. If a program reads the original command text through `e(cmdline)` or `r(cmdline)`, Stuff can mark expansions as unsafe and skip them by default.
 
 `C001` preserves `*!` metadata, continued comments, and star comments under `#delimit ;`.
+Both `C001` and `stuff format` preserve section fences such as `* -----`. They also preserve any standalone comment that starts with three or more consecutive stars, including `*** Heading` and `*****DEFINE GLOBALS*****`.
 
 ## Select or suppress rules
 
