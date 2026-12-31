@@ -234,13 +234,9 @@ fn sweep(dir: &Path, rows: &mut [Record]) -> Vec<String> {
     failures
 }
 
-pub(super) fn run(runner: &mut Runner) -> Result<()> {
+pub(super) fn run(runner: &Runner) -> Result<()> {
     let inventory = inventory::discover(runner)?;
-    let build = runner
-        .build
-        .as_deref()
-        .context("missing Stata build")?
-        .trim();
+    let build = runner.build.get().context("missing Stata build")?.trim();
     verify(&runner.work, build, inventory)
 }
 

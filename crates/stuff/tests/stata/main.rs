@@ -2,6 +2,7 @@
 //! process and working directory per variant. No downloads or user ado paths.
 use anyhow::{Context, Result, bail, ensure};
 use observe::Observations;
+use rayon::prelude::*;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use stage::{Input, Manifest, Tree};
@@ -12,6 +13,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::OnceLock,
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -89,7 +91,7 @@ fn fixtures() -> PathBuf {
 struct Runner {
     executable: PathBuf,
     work: PathBuf,
-    build: Option<String>,
+    build: OnceLock<String>,
     inputs: BTreeMap<String, Vec<u8>>,
 }
 
@@ -117,12 +119,12 @@ impl Runner {
         Ok(Self {
             executable,
             work,
-            build: None,
+            build: OnceLock::new(),
             inputs: BTreeMap::new(),
         })
     }
 
-    fn batch(&mut self, dir: &Path, script: &str) -> Result<()> {
+    fn batch(&self, dir: &Path, script: &str) -> Result<()> {
         let scratch = dir.join("scratch");
         fs::create_dir(&scratch)?;
         fs::copy(fixtures().join("setup.do"), dir.join("setup.do"))?;
@@ -155,7 +157,7 @@ impl Runner {
             .context("Stata did not initialize, check executable and license")?;
         ensure!(!build.trim().is_empty(), "missing Stata build");
         ensure!(
-            self.build.get_or_insert_with(|| build.clone()) == &build,
+            self.build.get_or_init(|| build.clone()) == &build,
             "Stata build changed"
         );
         Ok(())
@@ -187,33 +189,35 @@ impl Runner {
                 .context("could not prepare SSC data")?;
             ensure!(status.success(), "failed to prepare SSC data {missing:?}");
         }
-        for (&name, input) in &setup {
-            if let Input::Cached(file) = input {
-                self.inputs
-                    .insert(name.to_owned(), file.data(&cache, name)?);
-            }
-        }
-        for (name, input) in setup {
-            let dir = self.work.join(format!("data-{}", name.replace(':', "-")));
-            let script = match input {
-                Input::Cached(_) => continue,
-                Input::Generator(path) => {
-                    fs::create_dir(&dir)?;
-                    fs::copy(path, dir.join("generate.do"))?;
-                    "do generate.do".to_owned()
-                }
-                Input::Sysuse(dataset) => {
-                    fs::create_dir(&dir)?;
-                    format!("sysuse {dataset}, clear")
-                }
-            };
-            self.batch(&dir, &format!("{script}\nsave input.dta"))?;
-            let data = fs::read(dir.join("input.dta"))
-                .with_context(|| format!("failed to prepare {name}, see {}", dir.display()))?;
-            ensure!(!data.is_empty(), "empty input {name}");
-            self.inputs.insert(name.to_owned(), data);
-        }
+        self.inputs = setup
+            .into_par_iter()
+            .map(|(name, input)| {
+                let data = self.prepare_input(name, input, &cache)?;
+                Ok((name.to_owned(), data))
+            })
+            .collect::<Result<_>>()?;
         Ok(())
+    }
+
+    fn prepare_input(&self, name: &str, input: Input<'_>, cache: &Path) -> Result<Vec<u8>> {
+        let dir = self.work.join(format!("data-{}", name.replace(':', "-")));
+        let script = match input {
+            Input::Cached(file) => return file.data(cache, name),
+            Input::Generator(path) => {
+                fs::create_dir(&dir)?;
+                fs::copy(path, dir.join("generate.do"))?;
+                "do generate.do".to_owned()
+            }
+            Input::Sysuse(dataset) => {
+                fs::create_dir(&dir)?;
+                format!("sysuse {dataset}, clear")
+            }
+        };
+        self.batch(&dir, &format!("{script}\nsave input.dta"))?;
+        let data = fs::read(dir.join("input.dta"))
+            .with_context(|| format!("failed to prepare {name}, see {}", dir.display()))?;
+        ensure!(!data.is_empty(), "empty input {name}");
+        Ok(data)
     }
 
     fn stage_inputs(&self, case: &Case, dir: &Path) -> Result<()> {
@@ -230,7 +234,7 @@ impl Runner {
         Ok(())
     }
 
-    fn run_driver(&mut self, dir: &Path, case: &Case, marker: &str) -> Result<()> {
+    fn run_driver(&self, dir: &Path, case: &Case, marker: &str) -> Result<()> {
         let mut script = String::new();
         if case.input.is_some() {
             script.push_str("use input.dta\n");
@@ -269,7 +273,7 @@ impl Runner {
     }
 
     fn run(
-        &mut self,
+        &self,
         id: &str,
         case: &Case,
         tree: &Tree,
@@ -353,27 +357,12 @@ impl Runner {
         Ok(observed)
     }
 
-    fn case(&mut self, id: &str, case: &Case, manifest: &Manifest) -> Result<bool> {
+    fn case(&self, id: &str, case: &Case, manifest: &Manifest) -> Result<bool> {
         let driver = fs::read_to_string(fixtures().join("cases").join(format!("{id}.do")))?;
         let tree = Tree::load(case, manifest, &root().join("target/ssc"))?;
-        let original = self
-            .run(id, case, &tree, Variant::Original, &driver)
-            .context("Original")?;
-        let mut completed = vec![Variant::Original];
-        for variant in [
-            Variant::Formatted,
-            Variant::Fixed,
-            Variant::Combined,
-            Variant::Caller,
-        ] {
-            if variant.package() && (tree.blocked() || case.mata.is_some()) {
-                continue;
-            }
+        let completed = case.run_variants(tree.blocked(), |variant| {
             self.run(id, case, &tree, variant, &driver)
-                .and_then(|current| original.compare(&current, case))
-                .with_context(|| format!("{variant:?}"))?;
-            completed.push(variant);
-        }
+        })?;
         let status = if tree.blocked() {
             "BLOCKED package variants, caller matched"
         } else if case.mata.is_some() {
@@ -393,6 +382,29 @@ impl Runner {
     }
 }
 
+impl Case {
+    fn run_variants(
+        &self,
+        blocked: bool,
+        run: impl Fn(Variant) -> Result<Observations> + Sync,
+    ) -> Result<Vec<Variant>> {
+        let original = run(Variant::Original).context("Original")?;
+        let mut variants = vec![Variant::Original];
+        if !blocked && self.mata.is_none() {
+            variants.extend([Variant::Formatted, Variant::Fixed, Variant::Combined]);
+        }
+        variants.push(Variant::Caller);
+
+        // Idle workers can take comparisons from any case with a completed original.
+        variants[1..].par_iter().try_for_each(|&variant| {
+            run(variant)
+                .and_then(|current| original.compare(&current, self))
+                .with_context(|| format!("{variant:?}"))
+        })?;
+        Ok(variants)
+    }
+}
+
 fn complete(dir: &Path, marker: &str) -> Result<()> {
     for name in ["driver.done", "batch.done"] {
         let actual =
@@ -400,6 +412,52 @@ fn complete(dir: &Path, marker: &str) -> Result<()> {
         ensure!(actual == marker, "wrong marker in {name}");
     }
     Ok(())
+}
+
+#[test]
+fn variant_dependencies() -> Result<()> {
+    use Variant::{Caller, Combined, Fixed, Formatted, Original};
+    use std::sync::Mutex;
+
+    let manifest = Manifest::load()?;
+    let cases = cases::load(&manifest)?;
+    for (id, blocked, expected) in [
+        (
+            "estout",
+            false,
+            &[Original, Formatted, Fixed, Combined, Caller][..],
+        ),
+        ("estout", true, &[Original, Caller]),
+        ("moremata", false, &[Original, Caller]),
+    ] {
+        let started = Mutex::new(Vec::new());
+        let completed = cases[id].run_variants(blocked, |variant| {
+            let mut started = started.lock().unwrap();
+            assert_eq!(started.is_empty(), variant == Original);
+            assert!(!started.contains(&variant));
+            started.push(variant);
+            Ok(Observations::default())
+        })?;
+        assert_eq!(completed, expected);
+        let started = started.into_inner().unwrap();
+        assert_eq!(started.len(), expected.len());
+        assert!(started.iter().all(|variant| expected.contains(variant)));
+    }
+    Ok(())
+}
+
+#[test]
+fn variant_failure_keeps_context() {
+    for failed in [Variant::Original, Variant::Fixed] {
+        let result = Case::default().run_variants(false, |variant| {
+            if failed == Variant::Original {
+                assert_eq!(variant, Variant::Original);
+            }
+            ensure!(variant != failed, "batch failed");
+            Ok(Observations::default())
+        });
+        assert_eq!(result.unwrap_err().to_string(), format!("{failed:?}"));
+    }
 }
 
 #[cfg(unix)]
@@ -445,7 +503,7 @@ fn isolated_inputs() -> Result<()> {
 #[cfg(unix)]
 #[test]
 fn successful_exit_without_startup_evidence() -> Result<()> {
-    let mut runner = Runner::with_executable(Path::new("/usr/bin/true"))?;
+    let runner = Runner::with_executable(Path::new("/usr/bin/true"))?;
     let dir = runner.work.clone();
     let result = runner.batch(&dir, "exit 0");
     fs::remove_dir_all(dir)?;
@@ -455,14 +513,14 @@ fn successful_exit_without_startup_evidence() -> Result<()> {
             .to_string()
             .contains("did not initialize")
     );
-    assert!(runner.build.is_none());
+    assert!(runner.build.get().is_none());
     Ok(())
 }
 
 #[test]
 #[ignore = "requires a licensed Stata installation with vendor source files"]
 fn installed_sources() -> Result<()> {
-    installed::run(&mut Runner::new()?)
+    installed::run(&Runner::new()?)
 }
 
 #[test]
@@ -473,26 +531,36 @@ fn packages() -> Result<()> {
     let mut cases = cases::load(&manifest)?;
     let total = cases.len();
     cases::select(&mut cases, env::var_os("STUFF_STATA_CASE").as_deref())?;
+    eprintln!("SSC worker threads: {}", rayon::current_num_threads());
     runner.prepare_inputs(&cases, &manifest)?;
+    // Pull the next case as workers become available. Keep the report in case ID order.
+    let results = cases
+        .iter()
+        .par_bridge()
+        .map(|(id, case)| {
+            let skipped = runner.case(id, case, &manifest).with_context(|| {
+                format!(
+                    "{id} {} on Stata {}. Logs in {}. Reproduce with STUFF_STATA={} STUFF_STATA_CASE={id} cargo test -p stuff --test stata --locked --offline -- --ignored --exact packages --nocapture",
+                    case.version,
+                    runner.build.get().map_or("unknown", |build| build.trim()),
+                    runner.work.display(),
+                    runner.executable.display(),
+                )
+            })?;
+            Ok((id, (case, skipped)))
+        })
+        .collect::<Result<BTreeMap<_, _>>>()?;
     let mut blocked = Vec::new();
     let mut compiled = Vec::new();
     let mut refused = BTreeSet::new();
     let mut exercised = BTreeSet::new();
-    for (id, case) in &cases {
-        let skipped = runner.case(id, case, &manifest).with_context(|| {
-            format!(
-                "{id} {} on Stata {}. Logs in {}. Reproduce with STUFF_STATA={} STUFF_STATA_CASE={id} cargo test -p stuff --test stata --locked --offline -- --ignored --exact packages --nocapture",
-                case.version,
-                runner.build.as_deref().unwrap_or("unknown").trim(),
-                runner.work.display(),
-                runner.executable.display(),
-            )
-        })?;
+    let primary = manifest.primary();
+    for (id, (case, skipped)) in results {
         if skipped {
             blocked.push(id.as_str());
         } else if case.mata.is_some() {
             compiled.push(id.as_str());
-        } else if manifest.primary().contains(case.package.as_str()) {
+        } else if primary.contains(case.package.as_str()) {
             exercised.insert(&case.package);
         }
         for file in &case.refused {
@@ -506,9 +574,9 @@ fn packages() -> Result<()> {
         "Stata {}: {count}/{total} cases, {}/{} primary distributions with changed commands.\n\
          {count} originals, {matched} matched package variants, {count} matched callers, {} comparisons in total.\n\
          {} blocked package variants {blocked:?}. Compiled Mata callers {compiled:?}. Refused files {refused:?}.",
-        runner.build.context("zero executed cases")?.trim(),
+        runner.build.get().context("zero executed cases")?.trim(),
         exercised.len(),
-        manifest.primary().len(),
+        primary.len(),
         matched + count,
         3 * blocked.len()
     );

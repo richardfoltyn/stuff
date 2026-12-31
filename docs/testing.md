@@ -170,7 +170,9 @@ caller results for compiled functions.
 - Where possible, it repeats the run with formatting, safe fixes, and both together.
 - The results must match the original, including when only the script calling the package is formatted.
 
-`STUFF_STATA_CASE` selects one case or a comma-separated list such as `csdid_mpdta,csdid_cov,moremata`. The `packages` test runs the selected cases one at a time.
+`STUFF_STATA_CASE` selects one case or a comma-separated list such as `csdid_mpdta,csdid_cov,moremata`.
+
+Cases run in parallel by default. To run them one at a time, add `RAYON_NUM_THREADS=1` immediately before `cargo test` in the commands below.
 
 **Optional setup check**
 

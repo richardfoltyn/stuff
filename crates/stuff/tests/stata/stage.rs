@@ -113,7 +113,8 @@ pub(super) fn ado_tree(dir: &Path) -> Result<BTreeMap<PathBuf, Option<[u8; 32]>>
 
 pub(super) fn cli(dir: &Path) -> Command {
     let mut command = super::common::stuff_command();
-    command.current_dir(dir);
+    // Each package worker already occupies one slot in the shared Rayon pool.
+    command.current_dir(dir).env("RAYON_NUM_THREADS", "1");
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("STUFF_") {
             command.env_remove(name);

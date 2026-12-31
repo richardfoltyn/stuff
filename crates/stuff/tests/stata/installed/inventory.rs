@@ -14,7 +14,7 @@ pub(super) struct Inventory {
     pub unsupported: BTreeMap<String, usize>,
 }
 
-pub(super) fn discover(runner: &mut Runner) -> Result<Inventory> {
+pub(super) fn discover(runner: &Runner) -> Result<Inventory> {
     let dir = runner.work.join("discovery");
     fs::create_dir(&dir)?;
     runner.batch(
