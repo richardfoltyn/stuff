@@ -1,6 +1,6 @@
 ---
 name: stuff-formatter
-description: Lint, format, or apply safe fixes to Stata .do and .ado files with the stuff CLI. Use it to explain Stuff diagnostics and project settings.
+description: Lint, format, or apply safe fixes to Stata .do and .ado files with the stuff CLI. Use it to explain project settings and diagnostics or report formatting and linting bugs.
 ---
 
 # Lint and format Stata with Stuff
@@ -25,6 +25,28 @@ stuff rule ABR001
 stuff config
 stuff check --show-settings analysis.do
 ```
+
+## Configure a project
+
+Stuff reads the nearest `stuff.toml` or `.stuff.toml`. Check the existing
+settings before editing them. This example uses the default formatting settings
+and keeps abbreviated commands such as `gen` while still reporting them.
+
+```toml
+line-length = 88
+indent-width = 4
+
+[format]
+indent-style = "space"  # Use "tab" for tabs.
+
+[lint]
+unfixable = ["ABR001"]
+```
+
+Use `ignore = ["ABR"]` under `[lint]` to skip all abbreviation checks and
+fixes. The rules cover commands, prefixes, and subcommands (`ABR001`),
+options (`ABR002`), and weight types (`ABR003`). Formatting alone preserves
+abbreviations.
 
 ## Preview and apply changes
 
@@ -73,3 +95,39 @@ stuff format --stdin-filename analysis.do -
 - `1` means lint findings for a review, pending formatting for `format --check`,
   or a nonempty diff for `--diff`. Continue with independent checks.
 - `2` means the command failed. Inspect diagnostics and stderr before retrying.
+
+## Report formatting or linting bugs on GitHub
+
+Reduce the problem to a small, self-contained Stata example. Replace private
+code, data, and paths with synthetic examples. Confirm the problem still occurs.
+Run the relevant command with `--isolated` to rule out project settings.
+
+```sh
+stuff --version
+stuff format --isolated --diff example.do
+stuff check --isolated --no-fix --no-fix-only example.do
+stuff check --isolated --diff --no-unsafe-fixes example.do
+```
+
+If the problem disappears with `--isolated`, rerun without it and identify
+the smallest `stuff.toml` that reproduces the problem.
+
+Draft a report with the Stuff version, exact command, minimal input,
+relevant settings, expected result, and actual result.
+
+- For formatting, show the unexpected diff and the desired layout.
+- For linting, give the rule code and explain which diagnostic was wrong or
+  missing. For an incorrect fix, include the diff and explain how it changes
+  the program's behavior.
+
+Give the user a title and report they can paste into the
+[GitHub issue form](https://github.com/richardfoltyn/stuff/issues/new).
+
+If the user asks you to file the issue and the GitHub CLI (`gh`) is installed
+and authenticated, save the report as `issue.md` and submit it.
+
+```sh
+gh issue create --repo richardfoltyn/stuff --title "Short description of the bug" --body-file issue.md
+```
+
+Return the issue URL to the user.
