@@ -1,11 +1,11 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
-[![Build binaries](https://github.com/richardfoltyn/stuff/actions/workflows/build-binaries.yml/badge.svg?branch=main&event=push)](https://github.com/richardfoltyn/stuff/actions/workflows/build-binaries.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/richardfoltyn/stuff/build-binaries.yml?branch=main&event=push&label=CI)](https://github.com/richardfoltyn/stuff/actions/workflows/build-binaries.yml)
 
 <p align="center">
   <img src="assets/logos/stuff-logo-256x108.png" alt="Stuff">
 </p>
 
-Stuff is a port of [Ruff](https://github.com/astral-sh/ruff) to Stata. It lints and formats `.do` and `.ado` files without requiring Stata.
+Stuff is a Stata code formatter based on [Ruff](https://github.com/astral-sh/ruff). It formats `.do` and `.ado` files and can also expand abbreviations. No Stata installation is required.
 
 **Before**
 
@@ -16,7 +16,7 @@ gen byte large=weight>3000&length>180&displacement>200 if !missing(weight,length
 bys foreign: su price if large==1,d
 ```
 
-**After `stuff format` and `stuff check --fix`**
+**After running `stuff check --fix` and `stuff format`**
 
 ```stata
 // compare prices by origin for large cars
@@ -26,12 +26,16 @@ generate byte large = weight > 3000 & length > 180 & displacement > 200 ///
 bysort foreign: summarize price if large == 1, detail
 ```
 
+Prefer `gen` to `generate`? Running `stuff format` alone leaves abbreviations unchanged. You can also [keep them when applying fixes](#abbreviations).
+
 ## Why Stuff?
 
-- Stuff uses Rust for speed and memory safety. It checks files in parallel and skips unchanged files on repeat runs. On a Ryzen 9 5900X, `stuff format` took about 180 ms to format roughly 4,000 `.ado` files shipped with Stata 19.
-- Stuff is agent-friendly. Its [bundled skill](#agent-skill) shows coding agents how to lint and format Stata files using only the installed binary.
-- GPT-6.3 Astra wrote Stuff.
-- Integration tests compare syntax trees before and after formatting for 26 popular SSC packages (`estout`, `reghdfe`, `ivreghdfe`, etc.) and the `.do` and `.ado` files shipped with Stata 18 and 19. For SSC packages, the tests also compare results in Stata before and after formatting and safe fixes.
+- Stuff uses Rust for memory safety and speed. On a Ryzen 9 5900X, `stuff format` takes about 180 ms to format roughly 4,000 `.ado` files shipped with Stata 19.
+- Stuff processes files in parallel by default. No need to upgrade to Stuff/MP.
+- Stuff integrates with VS Code and compatible editors.
+- Stuff is agent-friendly: its [bundled skill](#agent-skill) shows coding agents how to check and format Stata files using only the installed binary.
+- Integration tests cover 26 popular SSC packages (including `estout`, `reghdfe`, and `ivreghdfe`) and the `.do` and `.ado` files shipped with Stata 18 and 19. They compare syntax trees before and after formatting. For SSC packages, they also verify that formatting and safe fixes preserve the results produced by Stata.
+- GPT-6.3 Astra wrote Stuff, and Gemini 4 Neon reviewed it.
 
 ## Install from source
 
@@ -66,9 +70,42 @@ stuff skills install
 
 See `stuff skills --help` for commands and `stuff skills install --help` for installation options.
 
+## Configuration
+
+Stuff reads the nearest `stuff.toml` or `.stuff.toml` file. This example shows the defaults for line length and indentation.
+
+```toml
+line-length = 88  # Same as Ruff's default.
+indent-width = 4
+
+[format]
+indent-style = "space"  # Use "tab" for tabs.
+```
+
+Run `stuff config` to explore other settings.
+
+### Abbreviations
+
+`stuff check --fix` and the VS Code command *Stuff: Fix all auto-fixable problems* can expand abbreviations. You can control each rule separately.
+
+| Rule | Applies to | Before | After |
+| --- | --- | --- | --- |
+| `ABR001` | Commands, prefixes, and subcommands | `qui sum price` | `quietly summarize price` |
+| `ABR002` | Options | `summarize price, d` | `summarize price, detail` |
+| `ABR003` | Weight types | `[pw=w]` | `[pweight=w]` |
+
+To keep all abbreviations, add this to `stuff.toml`.
+
+```toml
+[lint]
+ignore = ["ABR"]
+```
+
+To keep `gen` and `qui` while still expanding options and weight types, use `ignore = ["ABR001"]`.
+
 ## Testing
 
-The [testing guide](docs/testing.md) covers the offline Rust suite, individual tests and integration tests with licensed Stata.
+The [testing guide](docs/testing.md) covers the offline Rust suite, individual tests, and integration tests that require a Stata license.
 
 ## License
 
