@@ -150,6 +150,8 @@ jobs:
   manifest:
     needs: build
     runs-on: ubuntu-24.04
+    outputs:
+      platforms: ${{ steps.targets.outputs.platforms }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,6 +161,10 @@ jobs:
           pattern: binary-*
           path: target/download/
       - run: python3 scripts/binaries.py manifest
+      - name: Select VSIX targets from the verified manifest
+        id: targets
+        run: |
+          echo "platforms=$(jq -c '[.artifacts[].vscode_target]' target/manifest.json)" >> "${GITHUB_OUTPUT}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: manifest
@@ -166,8 +172,54 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  release:
+  vsix:
+    name: VSIX (${{ matrix.platform }})
     needs: manifest
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.manifest.outputs.platforms) }}
+    defaults:
+      run:
+        working-directory: editors/vscode
+    env:
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: ''
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '{manifest,binary-${{ matrix.platform }}}'
+          path: target/download/
+      - name: Package and verify the extension
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+          npm run stage -- --artifacts ../../target/download --target "${PLATFORM}"
+          npm run vsce-package
+      - name: Test the packaged extension in VS Code
+        if: matrix.platform == 'linux-x64'
+        run: xvfb-run -a npm run test:vsix
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vsix-${{ matrix.platform }}
+          path: editors/vscode/stuff-formatter-${{ matrix.platform }}.vsix
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    needs: vsix
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -182,4 +234,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${GITHUB_REF_NAME}" --verify-tag --generate-notes \
-            assets/manifest/manifest.json assets/binary-*/*.zip assets/binary-*/*.tar.gz
+            assets/manifest/manifest.json assets/binary-*/*.zip assets/binary-*/*.tar.gz \
+            assets/vsix-*/*.vsix

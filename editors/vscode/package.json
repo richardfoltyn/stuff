@@ -1,0 +1,141 @@
+{
+  "name": "stuff-formatter",
+  "displayName": "Stuff Formatter",
+  "icon": "bundled/icon.png",
+  "description": "Format Stata .do and .ado files and apply lint fixes with Stuff.",
+  "version": "0.1.0",
+  "publisher": "richardfoltyn",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/richardfoltyn/stuff.git",
+    "directory": "editors/vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/richardfoltyn/stuff/issues"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Formatters"
+  ],
+  "keywords": [
+    "stata",
+    "do",
+    "ado"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:stata"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Stuff uses only the bundled executable in Restricted Mode.",
+      "restrictedConfigurations": [
+        "stuff.path",
+        "stuff.importStrategy"
+      ]
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "stata",
+        "aliases": [
+          "Stata",
+          "stata"
+        ],
+        "extensions": [
+          ".do",
+          ".ado"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "stuff.executeAutofix",
+        "category": "Stuff",
+        "title": "Fix all auto-fixable problems",
+        "enablement": "config.stuff.enable && editorLangId == stata && resourceScheme == file && (resourceExtname == .do || resourceExtname == .ado) && !editorReadonly"
+      },
+      {
+        "command": "stuff.restart",
+        "category": "Stuff",
+        "title": "Restart Server"
+      },
+      {
+        "command": "stuff.showLogs",
+        "category": "Stuff",
+        "title": "Show Logs"
+      }
+    ],
+    "configuration": {
+      "title": "Stuff",
+      "properties": {
+        "stuff.enable": {
+          "type": "boolean",
+          "scope": "window",
+          "default": true,
+          "description": "Enable Stuff formatting and lint fixes."
+        },
+        "stuff.fixAll": {
+          "type": "boolean",
+          "scope": "window",
+          "default": true,
+          "markdownDescription": "Offer the `source.fixAll.stuff` code action, including on save. The manual **Stuff: Fix all auto-fixable problems** command remains available."
+        },
+        "stuff.path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "scope": "window",
+          "default": [],
+          "markdownDescription": "Absolute paths to Stuff executables, in order of preference. In trusted workspaces the first executable takes precedence over `#stuff.importStrategy#`."
+        },
+        "stuff.importStrategy": {
+          "type": "string",
+          "scope": "window",
+          "default": "fromEnvironment",
+          "enum": [
+            "fromEnvironment",
+            "useBundled"
+          ],
+          "enumDescriptions": [
+            "Look for Stuff on PATH, then use the bundled executable.",
+            "Use the bundled executable."
+          ],
+          "description": "Choose how to find Stuff in trusted workspaces."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "compile": "webpack --mode development",
+    "vscode:prepublish": "webpack --mode production",
+    "stage": "python3 -B ../../scripts/vsix.py stage",
+    "vsce-package": "python3 -B ../../scripts/vsix.py package",
+    "test:vsix": "tsc && node out/test/run.js",
+    "test": "npm run vsce-package && npm run test:vsix"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^12.0.0",
+    "which": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "1.91.0",
+    "@types/which": "^3.0.4",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "prettier": "^3.5.3",
+    "ts-loader": "^9.5.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "webpack": "^5.99.9",
+    "webpack-cli": "^7.0.0"
+  }
+}

@@ -1,0 +1,6 @@
+/.vscode-test/
+/bundled/
+/dist/
+/node_modules/
+/out/
+*.vsix

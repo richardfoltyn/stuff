@@ -19,7 +19,7 @@ TARGETS = {
     'win32-arm64': 'aarch64-pc-windows-msvc',
     'win32-x64': 'x86_64-pc-windows-msvc',
 }
-CARGO_TOML = Path('crates/stuff/Cargo.toml')
+CARGO_TOML = Path(__file__).resolve().parents[1] / 'crates/stuff/Cargo.toml'
 VERSION = tomllib.loads(CARGO_TOML.read_text('utf-8'))['package']['version']
 LICENSE = Path('LICENSE.txt')
 PACKAGE = Path('target/package')
@@ -27,9 +27,9 @@ DOWNLOAD = Path('target/download')
 EXTRACTED = Path('target/extracted')
 
 
-def archive_name(platform: str) -> str:
+def archive_name(platform: str, version: str = VERSION) -> str:
     extension = 'zip' if platform.startswith('win32-') else 'tar.gz'
-    return f'stuff-{VERSION}-{platform}.{extension}'
+    return f'stuff-{version}-{platform}.{extension}'
 
 
 def metadata(archive: Path, platform: str) -> dict[str, str]:
@@ -121,29 +121,33 @@ def check_executable(binary: Path, platform: str) -> None:
         raise ValueError(f'Expected GLIBC requirements up to 2.28, found {versions}')
 
 
-def verify(platform: str) -> None:
-    """Extract only the expected files and verify their contents on the native runner."""
-    data = verify_download(DOWNLOAD, platform)
-    if data != json.loads((PACKAGE / 'metadata.json').read_text('utf-8')):
-        raise ValueError('Downloaded metadata differs from the original')
-
-    archive = DOWNLOAD / data['filename']
-    EXTRACTED.mkdir()
+def extract_archive(archive: Path, directory: Path) -> Path:
+    """Extract the executable and license from a checksum-verified archive."""
     if archive.suffix == '.zip':
-        binary = EXTRACTED / 'stuff.exe'
+        binary = directory / 'stuff.exe'
         with zipfile.ZipFile(archive) as zipped:
             if sorted(zipped.namelist()) != [LICENSE.name, binary.name]:
                 raise ValueError(f'Unexpected members in {archive}')
-            zipped.extractall(EXTRACTED)
+            zipped.extractall(directory)
     else:
-        binary = EXTRACTED / 'stuff'
+        binary = directory / 'stuff'
         with tarfile.open(archive) as tar:
             if sorted(tar.getnames()) != [LICENSE.name, binary.name] or not all(
                 member.isfile() for member in tar
             ):
                 raise ValueError(f'Unexpected members in {archive}')
-            tar.extractall(EXTRACTED, filter='data')
+            tar.extractall(directory, filter='data')
+    return binary
 
+
+def verify(platform: str) -> None:
+    """Verify the downloaded release executable on the native runner."""
+    data = verify_download(DOWNLOAD, platform)
+    if data != json.loads((PACKAGE / 'metadata.json').read_text('utf-8')):
+        raise ValueError('Downloaded metadata differs from the original')
+
+    EXTRACTED.mkdir()
+    binary = extract_archive(DOWNLOAD / data['filename'], EXTRACTED)
     if (EXTRACTED / LICENSE).read_bytes() != LICENSE.read_bytes():
         raise ValueError('Unexpected license contents')
     check_executable(binary, platform)

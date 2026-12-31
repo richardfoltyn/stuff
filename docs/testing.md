@@ -32,6 +32,8 @@ Each job uploads its archive, downloads it again and verifies the checksum, cont
 
 Both Linux jobs build in manylinux 2.28 containers, check that the executable requires no GLIBC symbols newer than 2.28 and run the extracted binary on AlmaLinux 8 with glibc 2.28. Both Windows jobs check that the executable links the Visual C++ runtime statically.
 
+The manifest job verifies that all archives came from the same commit and supplies the VSIX build matrix. Each packaging job runs on Ubuntu, downloads its target's archive and the manifest from that run, and checks the archive checksum before extraction. It verifies the VSIX target, the bundled executable's contents, and Unix execute permissions. Linux x64 also runs the [installed extension tests](../editors/vscode/CONTRIBUTING.md#test-the-installed-extension) under Xvfb in trusted and restricted workspaces. Download individual packages from the [workflow artifacts](releases.md#installing-stuff-formatter).
+
 ---
 
 ## Unit tests

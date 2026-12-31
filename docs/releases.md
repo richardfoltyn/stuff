@@ -1,6 +1,6 @@
-# Binary releases
+# Binary and VSIX releases
 
-Each push to `main` builds and tests all six targets. Download the archives and manifest from the [GitHub Actions run](#github-actions-artifacts). To publish a [GitHub Release](https://github.com/richardfoltyn/stuff/releases), [push a version tag](#publishing-a-release). This starts a new build for the tagged commit.
+Each push to `main` builds and tests the CLI and packages [Stuff Formatter](../editors/vscode/README.md) for all six targets. Download the CLI archives, manifest, and VSIX files from the [GitHub Actions run](#github-actions-artifacts). To publish a [GitHub Release](https://github.com/richardfoltyn/stuff/releases), [push a version tag](#publishing-a-release). This starts a new build for the tagged commit.
 
 ## Supported platforms
 
@@ -12,7 +12,19 @@ Choose the target that matches your operating system and CPU. Both Linux builds 
 | macOS | `darwin-x64` | `darwin-arm64` | `.tar.gz` |
 | Linux | `linux-x64` | `linux-arm64` | `.tar.gz` |
 
-## Downloading binaries
+## Installing Stuff Formatter
+
+Choose the target for the machine that runs the extension. For example, to install the Linux x64 build from a successful [Build binaries run](https://github.com/richardfoltyn/stuff/actions/workflows/build-binaries.yml), replace `RUN_ID` with its numeric ID.
+
+```bash
+platform=linux-x64
+gh run download RUN_ID --repo richardfoltyn/stuff --dir download --name "vsix-${platform}"
+code --install-extension "download/stuff-formatter-${platform}.vsix"
+```
+
+For a tagged release, download `stuff-formatter-<target>.vsix` directly from [GitHub Releases](https://github.com/richardfoltyn/stuff/releases). The extension includes the matching CLI. You can also install the file from the Command Palette with **Extensions: Install from VSIX...**.
+
+## Downloading CLI binaries
 
 Use the Bash commands for either a published release or a specific workflow run. Both examples use the GitHub CLI and a fresh `download` directory. Replace `linux-x64` with your target.
 
@@ -23,7 +35,7 @@ Choose a tag from [GitHub Releases](https://github.com/richardfoltyn/stuff/relea
 ```bash
 platform=linux-x64
 gh release download v0.1.0 --repo richardfoltyn/stuff --dir download \
-  --pattern manifest.json --pattern "*-${platform}.*"
+  --pattern manifest.json --pattern "stuff-[0-9]*-${platform}.*"
 ```
 
 ### GitHub Actions artifacts
@@ -58,4 +70,4 @@ Each archive contains the executable (`stuff` or `stuff.exe`) and `LICENSE.txt` 
 
 ## Publishing a release
 
-Push a tag of the form `v<version>` matching the version in [the CLI package](../crates/stuff/Cargo.toml). Once all six [native jobs](testing.md#continuous-integration) and the manifest checks pass, the release job publishes the verified archives and `manifest.json` to GitHub Releases. Only that job has write access. Manual runs never publish a release.
+Push a tag of the form `v<version>` matching the version in [the CLI package](../crates/stuff/Cargo.toml). Once all [native and extension checks](testing.md#continuous-integration) pass, the release job publishes the six CLI archives, `manifest.json`, and six VSIX files to GitHub Releases. The extension version comes from [its own manifest](../editors/vscode/package.json). Only the release job has write access. Manual runs never publish a release. The workflow does not publish to an extension marketplace.

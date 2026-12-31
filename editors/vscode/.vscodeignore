@@ -1,0 +1,10 @@
+**/*
+!LICENSE
+!README.md
+!package.json
+!dist/extension.js
+!bundled/icon.png
+!bundled/LOGO-NOTICE.txt
+!bundled/libs/bin/stuff
+!bundled/libs/bin/stuff.exe
+!bundled/THIRD-PARTY-LICENSES.txt

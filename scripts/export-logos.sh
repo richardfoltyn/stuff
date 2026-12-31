@@ -12,7 +12,7 @@ inkscape "${full}.svg" \
     --export-filename="${full}-256x108.png"
 
 short="${logos}/stuff-logo-short"
-for size in 64 32; do
+for size in 256 64 32; do
     inkscape "${short}.svg" \
         --export-area-page \
         --export-width="${size}" \
