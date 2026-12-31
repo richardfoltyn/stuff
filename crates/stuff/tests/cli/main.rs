@@ -50,12 +50,16 @@ fn help() -> anyhow::Result<()> {
 }
 
 #[test]
-fn unsupported_option() -> anyhow::Result<()> {
-    let output = command().args(["check", "--unsupported"]).output()?;
-    assert_eq!(output.status.code(), Some(2));
+fn unsupported_option_exits_before_reading_stdin() {
+    // Exceed the pipe capacity so the write cannot finish before argument parsing.
+    let input = vec![b'x'; 2 * 1024 * 1024];
+    let output = CliTest::new().run(&["check", "--unsupported", "-"], &input, 2);
     assert_eq!(output.stdout, b"");
-    assert!(String::from_utf8(output.stderr)?.contains("--unsupported"));
-    Ok(())
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("--unsupported")
+    );
 }
 
 struct CliTest(std::path::PathBuf);
@@ -89,8 +93,16 @@ impl CliTest {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(input).unwrap();
+        let written = child.stdin.take().unwrap().write_all(input);
         let output = child.wait_with_output().unwrap();
+        // The CLI can reject arguments or finish a file-only command before reading stdin.
+        if let Err(error) = written {
+            assert_eq!(
+                error.kind(),
+                std::io::ErrorKind::BrokenPipe,
+                "{args:?}: {error}"
+            );
+        }
         assert_eq!(output.status.code(), Some(status), "{args:?}: {output:?}");
         output
     }
