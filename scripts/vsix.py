@@ -1,4 +1,4 @@
-"""Stage, package, and verify a platform-specific VSIX from editors/vscode."""
+"""Stage, package, and verify VSIX files from editors/vscode."""
 
 import argparse
 import hashlib
@@ -134,6 +134,46 @@ def write_notices() -> None:
     (BUNDLE / 'THIRD-PARTY-LICENSES.txt').write_text('\n\n'.join(notices), 'utf-8')
 
 
+def verify_identity(vsix: zipfile.ZipFile, target: str, version: str) -> None:
+    """Check the XML target and both sources of extension metadata used by vsce."""
+    for path in ('extension.vsixmanifest', 'extension/package.json'):
+        if vsix.namelist().count(path) != 1:
+            raise ValueError(f'Expected exactly one {path} in {vsix.filename}')
+
+    manifest = ET.fromstring(vsix.read('extension.vsixmanifest'))
+    (identity,) = manifest.findall('{*}Metadata/{*}Identity')
+    if (
+        identity.get('TargetPlatform') != target
+        or identity.get('Publisher') != 'richardfoltyn'
+        or identity.get('Id') != 'stuff-formatter'
+        or identity.get('Version') != version
+    ):
+        raise ValueError(f'Unexpected VSIX identity in {vsix.filename}')
+
+    package = json.loads(vsix.read('extension/package.json'))
+    if (
+        package['publisher'] != 'richardfoltyn'
+        or package['name'] != 'stuff-formatter'
+        or package['version'] != version
+    ):
+        raise ValueError(f'Unexpected extension metadata in {vsix.filename}')
+
+
+def verify_artifacts(directory: Path) -> None:
+    """Validate the complete set of downloaded artifacts before publishing."""
+    version = json.loads(Path('package.json').read_text('utf-8'))['version']
+    if set(directory.iterdir()) != {directory / f'vsix-{target}' for target in TARGETS}:
+        raise ValueError(f'Expected one artifact per target in {directory}')
+
+    for target in TARGETS:
+        artifact = directory / f'vsix-{target}'
+        path = artifact / f'stuff-formatter-{target}.vsix'
+        if set(artifact.iterdir()) != {path}:
+            raise ValueError(f'Expected exactly one package at {path}')
+        with zipfile.ZipFile(path) as vsix:
+            verify_identity(vsix, target, version)
+
+
 def package() -> None:
     """Verify the target, executable bytes, and Unix permissions in the final VSIX."""
     staged = json.loads(STAGED.read_text('utf-8'))
@@ -146,11 +186,9 @@ def package() -> None:
         ['vsce', 'package', '--no-dependencies', '--target', target, '--out', filename],
         check=True,
     )
+    version = json.loads(Path('package.json').read_text('utf-8'))['version']
     with zipfile.ZipFile(filename) as vsix:
-        manifest = ET.fromstring(vsix.read('extension.vsixmanifest'))
-        identity = manifest.find('.//{*}Identity')
-        if identity is None or identity.get('TargetPlatform') != target:
-            raise ValueError(f'Unexpected target in {filename}')
+        verify_identity(vsix, target, version)
 
         prefix = 'extension/bundled/libs/bin/'
         executable = 'stuff.exe' if target.startswith('win32-') else 'stuff'
@@ -169,6 +207,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('package')
+    verify = commands.add_parser('verify')
+    verify.add_argument('artifacts', type=Path)
     stage = commands.add_parser('stage')
     stage.add_argument('--target', choices=TARGETS, default='linux-x64')
     source = stage.add_mutually_exclusive_group(required=True)
@@ -178,6 +218,9 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == 'package':
         package()
+        return
+    if args.command == 'verify':
+        verify_artifacts(args.artifacts)
         return
 
     BUNDLE.mkdir(exist_ok=True)

@@ -290,3 +290,46 @@ jobs:
             assets/manifest/manifest.json assets/binary-*/*.zip assets/binary-*/*.tar.gz \
             assets/vsix-*/*.vsix assets/packages-*/*.rpm assets/packages-*/*.deb \
             assets/packages-*/*.sha256
+
+  publish-marketplace:
+    needs: release
+    if: >-
+      github.repository == 'richardfoltyn/stuff' &&
+      github.event_name == 'push' &&
+      github.ref_type == 'tag' &&
+      startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    environment: vscode-marketplace
+    concurrency:
+      group: vscode-marketplace
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: vsix-*
+          path: target/download/
+      - name: Verify all six VSIX packages
+        run: python3 -B ../../scripts/vsix.py verify ../../target/download
+      - name: Install the locked publishing tools
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Publish Stuff Formatter to the Visual Studio Marketplace
+        run: |
+          options=()
+          if [[ "${GITHUB_RUN_ATTEMPT}" -gt 1 ]]; then
+            options+=(--skip-duplicate)
+          fi
+          ./node_modules/.bin/vsce publish --oidc "${options[@]}" \
+            --packagePath ../../target/download/vsix-*/*.vsix

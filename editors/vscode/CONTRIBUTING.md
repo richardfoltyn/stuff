@@ -41,3 +41,7 @@ code --profile "Stuff Test" --install-extension ./stuff-formatter-linux-x64.vsix
 ```
 
 Open a local `.do` file, change its contents without saving, and run **Stuff: Fix all auto-fixable problems**. Undo the edit and run **Format Document With...**. Follow the [setup instructions](README.md) to test both operations on save. Check **Stuff: Show Logs** to confirm which executable ran.
+
+## Releasing Stuff Formatter
+
+The [release guide](../../docs/releases.md#publishing-a-release) covers extension versioning, deployment approval, and retries.

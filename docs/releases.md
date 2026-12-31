@@ -68,6 +68,23 @@ Each archive contains the executable (`stuff` or `stuff.exe`) and `LICENSE.txt` 
 
 `manifest.json` records the source `commit` and CLI `version` shared by all six archives. Its `artifacts` array has one entry per platform with the VS Code target (`vscode_target`), Rust target (`rust_target`), `filename` and `sha256` checksum.
 
+## Marketplace configuration
+
+The [`vscode-marketplace` environment](https://github.com/richardfoltyn/stuff/settings/environments) accepts only `v*` tags. It requires approval from `richardfoltyn` and allows self-review.
+
+The [Marketplace](https://marketplace.visualstudio.com/manage) policy **Stuff Formatter releases** authorizes [`build-binaries.yml`](../.github/workflows/build-binaries.yml) in `richardfoltyn/stuff` to publish through [GitHub OIDC](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing) using that environment.
+
 ## Publishing a release
 
-Push a tag of the form `v<version>` matching the version in [the CLI package](../crates/stuff/Cargo.toml). Once all [native and extension checks](testing.md#continuous-integration) pass, the release job publishes the six CLI archives, `manifest.json`, and six VSIX files to GitHub Releases. The extension version comes from [its own manifest](../editors/vscode/package.json). Only the release job has write access. Manual runs never publish a release. The workflow does not publish to an extension marketplace.
+For custom GitHub release notes, commit a Markdown file named after the tag, such as [`docs/releases/v0.1.0.md`](releases/v0.1.0.md). If the file is absent, GitHub generates the notes.
+
+1. Choose an unpublished version for `richardfoltyn.stuff-formatter`. For the first release, `package.json` and `package-lock.json` already specify `0.1.0`. For each subsequent release, including changes to the bundled CLI, run `npm version patch --no-git-tag-version --ignore-scripts` in `editors/vscode/` to update both files. Use `minor` or `major` as appropriate and commit both files together. The tag `v<version>` must match the [CLI version](../crates/stuff/Cargo.toml).
+2. Record user-visible changes for the extension version in [CHANGELOG.md](../editors/vscode/CHANGELOG.md). Before the first release, check the [listing](../editors/vscode/README.md) on `main` and open both public screenshots ([before](https://raw.githubusercontent.com/richardfoltyn/stuff/main/assets/vscode/before.png) and [after](https://raw.githubusercontent.com/richardfoltyn/stuff/main/assets/vscode/after.png)).
+3. Check the [Build binaries run](https://github.com/richardfoltyn/stuff/actions/workflows/build-binaries.yml) for the intended commit on `main`. Confirm that all six VSIX artifacts and the [installed extension tests](testing.md#continuous-integration) passed and that `publish-marketplace` was skipped.
+4. Push the release tag for that commit. The tag starts a fresh build. After the checks pass, `release` publishes the CLI archives, Linux packages, manifest, and six VSIX files to [GitHub Releases](https://github.com/richardfoltyn/stuff/releases).
+5. Review the tagged run and GitHub Release. In Actions, select **Review deployments**, check `vscode-marketplace`, and choose **Approve and deploy**. The job verifies all six packages from that run and publishes them as one extension version. Marketplace deployments run one at a time.
+6. After Marketplace validation, check the [listing](https://marketplace.visualstudio.com/items?itemName=richardfoltyn.stuff-formatter) and all six targets. Install the extension in a clean VS Code profile and [test formatting and fixes](../editors/vscode/CONTRIBUTING.md#test-the-installed-extension) with the bundled executable. Link the listing from the project README after the first publication.
+
+## Retrying a Marketplace deployment
+
+If publication fails after the GitHub Release succeeds, check the job log and correct the cause. In the same tagged run, select **Re-run failed jobs** and approve the deployment again. The retry verifies the same six artifacts and passes `--skip-duplicate` to `vsce` so it skips targets already published for that version. If the packages need changes, prepare a new release with a new extension version.
