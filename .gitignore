@@ -1,4 +1,5 @@
 /.references/*
 !/.references/ruff/
 /.ruff_cache/
+__pycache__/
 /target/

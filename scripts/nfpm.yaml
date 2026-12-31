@@ -1,0 +1,38 @@
+name: stuff
+arch: ${STUFF_ARCH}
+version: ${STUFF_VERSION}
+release: "1"
+maintainer: Richard Foltyn
+description: Stata code formatter and linter
+homepage: https://github.com/richardfoltyn/stuff
+license: MIT
+overrides:
+  rpm:
+    depends: [glibc >= 2.28, libgcc]
+  deb:
+    depends: [libc6 (>= 2.28), libgcc1 | libgcc-s1]
+contents:
+  - src: target/extracted/stuff
+    dst: /usr/bin/stuff
+    file_info:
+      mode: 0755
+  - src: target/extracted/LICENSE.txt
+    dst: /usr/share/licenses/stuff/LICENSE.txt
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: target/extracted/THIRD-PARTY-LICENSES.txt
+    dst: /usr/share/licenses/stuff/THIRD-PARTY-LICENSES.txt
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: target/extracted/LICENSE.txt
+    dst: /usr/share/doc/stuff/LICENSE.txt
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: target/extracted/THIRD-PARTY-LICENSES.txt
+    dst: /usr/share/doc/stuff/THIRD-PARTY-LICENSES.txt
+    packager: deb
+    file_info:
+      mode: 0644

@@ -140,6 +140,33 @@ def extract_archive(archive: Path, directory: Path) -> Path:
     return binary
 
 
+def extract_verified_archive(
+    manifest_path: Path, archives: Path, commit: str, target: str, directory: Path
+) -> tuple[Path, str]:
+    """Verify a manifest entry and extract its archive.
+
+    Returns
+    -------
+    binary
+        Path to the extracted executable.
+    version
+        CLI version from the manifest.
+    """
+    manifest = json.loads(manifest_path.read_text('utf-8'))
+    version = manifest['version']
+    if manifest['commit'] != commit or not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        raise ValueError('Unexpected commit or version in manifest')
+    (entry,) = (a for a in manifest['artifacts'] if a['vscode_target'] == target)
+    archive = archives / archive_name(target, version)
+    if entry['filename'] != archive.name or entry['rust_target'] != TARGETS[target]:
+        raise ValueError(f'Unexpected archive for {target}')
+    with archive.open('rb') as stream:
+        if hashlib.file_digest(stream, 'sha256').hexdigest() != entry['sha256']:
+            raise ValueError(f'Checksum mismatch for {archive.name}')
+
+    return extract_archive(archive, directory), version
+
+
 def verify(platform: str) -> None:
     """Verify the downloaded release executable on the native runner."""
     data = verify_download(DOWNLOAD, platform)

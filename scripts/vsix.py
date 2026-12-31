@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from binaries import TARGETS, archive_name, extract_archive
+from binaries import TARGETS, archive_name, extract_verified_archive
 
 REPO = 'richardfoltyn/stuff'
 BUNDLE = Path('bundled')
@@ -88,19 +88,9 @@ def stage_binary(
     manifest_path: Path, archives: Path, commit: str, target: str, directory: Path
 ) -> None:
     """Only stage the archive bound to this run, target, and CLI version."""
-    manifest = json.loads(manifest_path.read_text('utf-8'))
-    version = manifest['version']
-    if manifest['commit'] != commit or not re.fullmatch(r'\d+\.\d+\.\d+', version):
-        raise ValueError('Unexpected commit or version in manifest')
-    (entry,) = (a for a in manifest['artifacts'] if a['vscode_target'] == target)
-    archive = archives / archive_name(target, version)
-    if entry['filename'] != archive.name or entry['rust_target'] != TARGETS[target]:
-        raise ValueError(f'Unexpected archive for {target}')
-    with archive.open('rb') as stream:
-        if hashlib.file_digest(stream, 'sha256').hexdigest() != entry['sha256']:
-            raise ValueError(f'Checksum mismatch for {archive.name}')
-
-    binary = extract_archive(archive, directory)
+    binary, version = extract_verified_archive(
+        manifest_path, archives, commit, target, directory
+    )
     # Windows release archives use CRLF, even when packaging on Linux.
     if (directory / 'LICENSE.txt').read_text('utf-8') != Path('LICENSE').read_text(
         'utf-8'
