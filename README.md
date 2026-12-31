@@ -32,7 +32,7 @@ Prefer `gen` to `generate`? Running `stuff format` alone leaves abbreviations un
 
 - Stuff uses Rust for memory safety and speed. On a Ryzen 9 5900X, `stuff format` takes about 180 ms to format roughly 4,000 `.ado` files shipped with Stata 19.
 - Stuff processes files in parallel by default. No need to upgrade to Stuff/MP.
-- Stuff integrates with VS Code and compatible editors.
+- Stuff integrates with [VS Code](https://marketplace.visualstudio.com/items?itemName=richardfoltyn.stuff-formatter) and compatible editors.
 - Stuff is agent-friendly: its [bundled skill](#agent-skill) shows coding agents how to check and format Stata files using only the installed binary.
 - Integration tests cover 26 popular SSC packages (including `estout`, `reghdfe`, and `ivreghdfe`) and the `.do` and `.ado` files shipped with Stata 18 and 19. They compare syntax trees before and after formatting. For SSC packages, they also verify that formatting and safe fixes preserve the results produced by Stata.
 - GPT-6.3 Astra wrote Stuff, and Gemini 4 Neon reviewed it.
